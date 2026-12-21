@@ -33,7 +33,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import DateTime, String, UniqueConstraint
+from sqlalchemy import Index, DateTime, String, UniqueConstraint
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -46,7 +46,7 @@ KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 
 class IdempotencyRecord(Base):
     __tablename__ = "idempotency_records"
-    __table_args__ = (UniqueConstraint("scope", "idempotency_key", name="uq_idempotency_scope_key"),)
+    __table_args__ = (UniqueConstraint("scope", "idempotency_key", name="uq_idempotency_scope_key"), Index("ix_idempotency_records_subject", "subject"), Index("ix_idempotency_records_created_at", "created_at"))
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     # The endpoint. Keys are only unique within one, so a key reused on a
@@ -103,6 +103,19 @@ class Idempotency:
             if existing is None:  # pragma: no cover - the row must exist for the constraint to have fired
                 raise
             self._resolve(existing)
+
+    def release(self, scope: str, key: str | None) -> None:
+        """Give an unfinished claim back after the work failed, so the caller's
+        retry with the same key is attempted again instead of answered "already
+        being processed" for the rest of the replay window. A finished claim
+        is never released."""
+        if not key:
+            return
+        (self.db.query(IdempotencyRecord)
+         .filter(IdempotencyRecord.scope == scope, IdempotencyRecord.idempotency_key == key,
+                 IdempotencyRecord.entity_id.is_(None))
+         .delete(synchronize_session=False))
+        self.db.flush()
 
     def complete(self, scope: str, key: str | None, entity_id: str) -> None:
         if not key:

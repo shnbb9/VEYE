@@ -152,7 +152,7 @@ export default function MemberDashboard() {
 
           <article className="card dash-companion-card fade-in d3">
             <h2 className="dash-companion-card__title">
-              <img className="dash-companion-card__icon" src="/mascot.png" alt="" />
+              <img className="dash-companion-card__icon" src="/mascot-icon.png" alt="" />
               Veye Companion
             </h2>
             <p>

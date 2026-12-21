@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import DateTime, Index, String
+from sqlalchemy import DateTime, Index, String, func
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db.base import Base
@@ -39,7 +39,7 @@ class RateLimitEvent(Base):
     """One attempt at one bucket by one subject. Pruned by housekeeping."""
 
     __tablename__ = "rate_limit_events"
-    __table_args__ = (Index("ix_rate_limit_events_lookup", "bucket", "subject", "created_at"),)
+    __table_args__ = (Index("ix_rate_limit_events_lookup", "bucket", "subject", "created_at"), Index("ix_rate_limit_events_created_at", "created_at"))
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     bucket: Mapped[str] = mapped_column(String(48), nullable=False)
@@ -110,6 +110,9 @@ LIMITS = {
     # Proving the current password again before a sensitive change (creating
     # one's own member profile, deleting one's member data).
     "reauthenticate": Limit("reauthenticate", per_subject=10, window_minutes=60, per_address=50),
+    # Changing one's email address mails a confirmation link to whatever
+    # address was typed.
+    "email_change": Limit("email_change", per_subject=5, window_minutes=60),
     # A test of the sharing-request email goes to the administrator's own
     # address; a handful an hour is plenty.
     "template_test": Limit("template_test", per_subject=10, window_minutes=60),
@@ -162,13 +165,13 @@ class RateLimiter:
         since = datetime.now(timezone.utc) - limit.window
 
         if subject:
-            hits = self._events(limit.bucket, subject, since)
-            if len(hits) >= self._allowance(limit.per_subject):
-                return Refusal(self._retry_after(hits[0], limit), "subject")
+            count, oldest = self._window(limit.bucket, subject, since)
+            if count >= self._allowance(limit.per_subject):
+                return Refusal(self._retry_after(oldest, limit), "subject")
         if limit.per_address and address:
-            hits = self._events(limit.bucket, f"ip:{address}", since)
-            if len(hits) >= self._allowance(limit.per_address):
-                return Refusal(self._retry_after(hits[0], limit), "address")
+            count, oldest = self._window(limit.bucket, f"ip:{address}", since)
+            if count >= self._allowance(limit.per_address):
+                return Refusal(self._retry_after(oldest, limit), "address")
         return None
 
     def record(self, bucket: str, *, subject: str, address: str = "") -> None:
@@ -195,16 +198,22 @@ class RateLimiter:
         self.record(bucket, subject=subject, address=address)
 
     # ---- internals -----------------------------------------------------------
-    def _events(self, bucket: str, subject: str, since: datetime) -> list[RateLimitEvent]:
-        return (self.db.query(RateLimitEvent)
-                .filter(RateLimitEvent.bucket == bucket, RateLimitEvent.subject == subject,
-                        RateLimitEvent.created_at >= since)
-                .order_by(RateLimitEvent.created_at).all())
+    def _window(self, bucket: str, subject: str, since: datetime) -> tuple[int, datetime | None]:
+        """How many attempts are in the window, and when the oldest was. One
+        aggregate row from the lookup index, rather than every attempt loaded
+        into Python on every Companion message."""
+        count, oldest = (self.db.query(func.count(RateLimitEvent.id), func.min(RateLimitEvent.created_at))
+                         .filter(RateLimitEvent.bucket == bucket, RateLimitEvent.subject == subject,
+                                 RateLimitEvent.created_at >= since)
+                         .one())
+        return int(count or 0), oldest
 
     @staticmethod
-    def _retry_after(oldest: RateLimitEvent, limit: Limit) -> int:
+    def _retry_after(oldest: datetime | None, limit: Limit) -> int:
         """When the oldest attempt leaves the window, one more is allowed."""
-        at = oldest.created_at
+        if oldest is None:
+            return 1
+        at = oldest
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
         seconds = (at + limit.window - datetime.now(timezone.utc)).total_seconds()

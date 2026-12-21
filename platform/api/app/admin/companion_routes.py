@@ -47,14 +47,30 @@ router = APIRouter(prefix="/api/v1/admin/companion", tags=["admin-companion"], d
 WITHHELD_REPLY = "Hidden. Sprout wrote this from health information this member does not share with the team."
 
 
-def _member_user(db: Session, member_id: UUID) -> tuple[Member | None, UserAccount | None]:
+People = dict[UUID, tuple["Member | None", "UserAccount | None"]]
+
+
+def _member_user(db: Session, member_id: UUID, people: People | None = None) -> tuple[Member | None, UserAccount | None]:
+    if people is not None and member_id in people:
+        return people[member_id]
     member = db.get(Member, member_id)
     user = db.query(UserAccount).filter(UserAccount.member_id == member_id).one_or_none()
     return member, user
 
 
-def summary_out(db: Session, conversation: CompanionConversation) -> ConversationSummaryOut:
-    member, user = _member_user(db, conversation.member_id)
+def people_for(db: Session, member_ids) -> People:
+    """Every member and account a list screen names, in two queries rather
+    than two per row (a list is up to 200 rows)."""
+    ids = {m for m in member_ids if m is not None}
+    if not ids:
+        return {}
+    members = {m.id: m for m in db.query(Member).filter(Member.id.in_(ids)).all()}
+    users = {u.member_id: u for u in db.query(UserAccount).filter(UserAccount.member_id.in_(ids)).all()}
+    return {m: (members.get(m), users.get(m)) for m in ids}
+
+
+def summary_out(db: Session, conversation: CompanionConversation, people: People | None = None) -> ConversationSummaryOut:
+    member, user = _member_user(db, conversation.member_id, people)
     messages = conversation.messages
     first = next((m.content for m in messages if m.role == "member"), "")
     feedback = next((m.feedback.rating for m in messages if m.feedback is not None), None)
@@ -90,7 +106,8 @@ def overview(db: Session = Depends(get_db), runtime: Runtime = Depends(get_runti
 @router.get("/conversations", response_model=list[ConversationSummaryOut])
 def conversations(filter: str = Query(default="needs_review", pattern="^(needs_review|reviewed|unresolved|all)$"), q: str = "",
                   db: Session = Depends(get_db)) -> list[ConversationSummaryOut]:
-    query = (db.query(CompanionConversation).options(selectinload(CompanionConversation.messages))
+    query = (db.query(CompanionConversation)
+             .options(selectinload(CompanionConversation.messages).selectinload(CompanionMessage.feedback))
              .filter(CompanionConversation.message_count > 0))
     if filter == "needs_review":
         query = query.filter(CompanionConversation.flagged.is_(True), CompanionConversation.reviewed_at.is_(None))
@@ -133,7 +150,9 @@ def conversations(filter: str = Query(default="needs_review", pattern="^(needs_r
                   .join(CompanionConversation, CompanionConversation.id == CompanionMessage.conversation_id)
                   .where(holds(CompanionMessage.content), readable))
         query = query.filter(or_(CompanionConversation.member_id.in_(named), CompanionConversation.id.in_(spoken)))
-    return [summary_out(db, c) for c in query.order_by(CompanionConversation.last_message_at.desc()).limit(200).all()]
+    rows = query.order_by(CompanionConversation.last_message_at.desc()).limit(200).all()
+    people = people_for(db, (c.member_id for c in rows))
+    return [summary_out(db, c, people) for c in rows]
 
 
 def _decision_out(decision: CompanionPolicyDecision | None) -> PolicyDecisionOut | None:
@@ -146,7 +165,13 @@ def _decision_out(decision: CompanionPolicyDecision | None) -> PolicyDecisionOut
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetailOut)
 def conversation_detail(conversation_id: UUID, db: Session = Depends(get_db)) -> ConversationDetailOut:
-    conversation = db.get(CompanionConversation, conversation_id)
+    # Each message shows its sources, feedback and policy decision: loaded
+    # with the messages, not three queries per message.
+    conversation = (db.query(CompanionConversation)
+                    .options(selectinload(CompanionConversation.messages).selectinload(CompanionMessage.sources),
+                             selectinload(CompanionConversation.messages).selectinload(CompanionMessage.feedback),
+                             selectinload(CompanionConversation.messages).selectinload(CompanionMessage.policy_decision))
+                    .filter(CompanionConversation.id == conversation_id).one_or_none())
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     member, user = _member_user(db, conversation.member_id)
@@ -170,7 +195,7 @@ def conversation_detail(conversation_id: UUID, db: Session = Depends(get_db)) ->
                                         safety_result=m.safety_result, context_scopes=m.context_scopes if shares else [], trace_id=m.trace_id,
                                         policy_decision=_decision_out(m.policy_decision), withheld=withheld))
     return ConversationDetailOut(
-        summary=summary_out(db, conversation),
+        summary=summary_out(db, conversation, {conversation.member_id: (member, user)}),
         member=MemberContextCardOut(name=user.display_name if user else (member.display_name if member else "Member"),
                                     email=user.email if user else (member.email if member else ""),
                                     member_since=member.created_at if member else conversation.started_at, health_number=hn,
@@ -296,11 +321,13 @@ def feedback(filter: str = Query(default="all", pattern="^(all|unreviewed|review
     elif filter == "reviewed":
         query = query.filter(CompanionFeedback.reviewed_at.is_not(None))
     sharing = HealthPermissionService(db).sharing_member_ids()
-    return [_feedback_row(db, fb, sharing) for fb in query.order_by(CompanionFeedback.submitted_at.desc()).limit(200).all()]
+    rows = query.order_by(CompanionFeedback.submitted_at.desc()).limit(200).all()
+    people = people_for(db, (fb.member_id for fb in rows))
+    return [_feedback_row(db, fb, sharing, people) for fb in rows]
 
 
-def _feedback_row(db: Session, fb: CompanionFeedback, sharing: set[UUID]) -> FeedbackRowOut:
-    member, user = _member_user(db, fb.member_id)
+def _feedback_row(db: Session, fb: CompanionFeedback, sharing: set[UUID], people: People | None = None) -> FeedbackRowOut:
+    member, user = _member_user(db, fb.member_id, people)
     withheld = bool(fb.message is not None and fb.message.from_records and fb.member_id not in sharing)
     return FeedbackRowOut(
         id=fb.id, conversation_id=fb.conversation_id, message_id=fb.message_id,

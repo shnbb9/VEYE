@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal
@@ -555,7 +555,10 @@ class CompanionService:
         left out: an answer Sprout gave yesterday is still their information in
         front of it today. What somebody said when they were not all right is
         never put in a prompt."""
+        # The policy decision is read for every earlier message below: loaded
+        # with them, not one query per message on every turn.
         earlier = (self.db.query(CompanionMessage)
+                   .options(selectinload(CompanionMessage.policy_decision))
                    .filter(CompanionMessage.conversation_id == conversation.id, CompanionMessage.id != member_message.id,
                            CompanionMessage.role.in_(("member", "sprout")))
                    .order_by(CompanionMessage.created_at).all())

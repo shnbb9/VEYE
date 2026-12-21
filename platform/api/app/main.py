@@ -229,5 +229,39 @@ app.include_router(admin_erasure_router)
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
+    # async on purpose: a sync endpoint waits for a worker thread, and under
+    # Sprout load (each turn holds one for up to ~40 s) the liveness probe
+    # would queue behind them, time out, and get a healthy instance killed.
     return {"status": "ok", "service": "veye-api"}
+
+
+def _database_answers() -> bool:
+    from sqlalchemy import text
+
+    from app.db.session import SessionLocal
+
+    try:
+        with SessionLocal() as session:
+            session.execute(text("SELECT 1"))
+        return True
+    except Exception:  # noqa: BLE001 — any failure means "not ready"
+        log.warning("readiness check: the database did not answer")
+        return False
+
+
+@app.get("/ready")
+async def ready() -> JSONResponse:
+    """Readiness for an uptime check or a load balancer: the process is up AND
+    the database answers. /health stays a liveness answer only, so a database
+    outage never gets every instance restarted at once."""
+    import anyio
+
+    try:
+        with anyio.fail_after(3):
+            answered = await anyio.to_thread.run_sync(_database_answers, abandon_on_cancel=True)
+    except TimeoutError:
+        answered = False
+    status = 200 if answered else 503
+    return JSONResponse({"status": "ok" if answered else "unavailable", "database": "ok" if answered else "unavailable"},
+                        status_code=status)

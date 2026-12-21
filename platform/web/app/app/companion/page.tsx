@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
 import { useSession } from "@/components/session";
 import { askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source } from "@/lib/companion-api";
@@ -275,6 +275,20 @@ function CompanionView() {
   const name = session?.name ?? "Sprout";
   const flowsAvailable = guided?.flows ?? [];
 
+  // Said once, not under every answer in a run of them: a Sprout reply shows
+  // the "without your health information" note only when the Sprout reply
+  // before it did not. One pass over the conversation, instead of re-scanning
+  // everything before each row on every keystroke in the message box.
+  const healthNoteAt = useMemo(() => {
+    let previousWithout = false;
+    return rows.map((row) => {
+      if (row.role !== "sprout") return false;
+      const show = row.withoutHealth === true && !previousWithout;
+      previousWithout = row.withoutHealth === true;
+      return show;
+    });
+  }, [rows]);
+
   return (
     <>
       <header className="bot-hero fade-in">
@@ -324,7 +338,7 @@ function CompanionView() {
               ? <UserRow key={row.id} row={row} initial={initial} onCopy={copy} />
               : <BotRow key={row.id} row={row} content={row.content} typed={row.typed !== false} onTypingChange={setSpeaking}
                         // Said once, not under every answer in a run of them.
-                        withoutHealth={row.withoutHealth === true && rows.slice(0, index).reverse().find((r) => r.role === "sprout")?.withoutHealth !== true}
+                        withoutHealth={healthNoteAt[index]}
                         onRate={row.guided ? undefined : (rating, reason) => void rate(row, rating, reason)} onCopy={copy} />)}
             {thinking && (
               <div className="msg-row bot msg-typing" id="typingIndicator">

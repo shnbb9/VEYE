@@ -61,6 +61,24 @@ def _reindex_knowledge(db: Session, dry_run: bool) -> dict:
     return KnowledgeService(db, runtime.object_store, runtime.embeddings).reindex(dry_run=dry_run)
 
 
+def _housekeeping(db: Session, dry_run: bool) -> dict:
+    """Rows that only ever accumulate: rate-limit events, idempotency claims,
+    sign-in attempts, and dead sessions and spent tokens. Each Sprout message
+    alone writes three of them. All have prune functions; until this job,
+    nothing called them."""
+    from app.auth.housekeeping import prune_dead_credentials, prune_sign_in_attempts
+    from app.core.config import settings
+    from app.core.idempotency import prune_idempotency_records
+    from app.core.rate_limit import prune_rate_limit_events
+
+    counts = {"rate_limit_events": prune_rate_limit_events(db),
+              "idempotency_records": prune_idempotency_records(db),
+              "sign_in_attempts": prune_sign_in_attempts(db, settings)}
+    counts.update(prune_dead_credentials(db, settings))
+    db.flush()
+    return counts
+
+
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
@@ -91,6 +109,7 @@ JOBS: dict[str, JobFn] = {
     "purge-prospects": _purge_prospects,
     "deliver-outbox": _deliver_outbox,
     "process-erasures": _process_erasures,
+    "housekeeping": _housekeeping,
 }
 # Run on demand (`python -m app.jobs run replay-erasures`) as part of every
 # restore runbook, not on a schedule: it reads the whole ledger.

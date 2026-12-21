@@ -122,12 +122,25 @@ export async function veyeFetch(input: string, init?: RequestInit): Promise<Resp
   }
 }
 
+/** The event the session provider listens for when the API answers 401. */
+export const UNAUTHORIZED_EVENT = "veye:unauthorized";
+
+export function announceUnauthorized(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+}
+
 export async function apiJson<T>(path: string, options?: RequestInit): Promise<T> {
   const method = (options?.method ?? "GET").toUpperCase();
   const token = method === "GET" || method === "HEAD" ? null : csrfToken();
   const headers = token ? { ...(options?.headers ?? {}), "X-Veye-Csrf": token } : options?.headers;
   const response = await veyeFetch(apiPath(path), { credentials: "include", ...options, headers });
   if (!response.ok) {
+    // The session this page was built on is gone (expired, signed out
+    // elsewhere, deactivated). Said once to the session provider, which asks
+    // the API who is signed in and lets the route guard take the person to
+    // sign-in, instead of every card showing the refusal in place.
+    if (response.status === 401) announceUnauthorized();
     const detail = await response.json().catch(() => null) as { detail?: unknown } | null;
     throw new ApiError(response.status, describeDetail(detail?.detail) ?? "This Veye result is not available right now.");
   }

@@ -64,6 +64,10 @@ def sign_up(
 ) -> SignUpResponse:
     # Unlimited, this endpoint is a way to post mail to strangers.
     RateLimiter(db).enforce("signup", subject=f"ip:{client_address(request)}")
+    # Counted whatever happens next. Left in the request's transaction, a
+    # refused sign-up ("that address already has an account") rolled its own
+    # count back, so probing which addresses are members was unlimited.
+    db.commit()
     if payload.confirm_password is not None and payload.confirm_password != payload.password:
         raise HTTPException(status_code=422, detail="The two passwords do not match.")
     try:
@@ -142,6 +146,11 @@ def admin_sign_in(
 ) -> SessionResponse:
     """ADMIN portal sign-in (/admin/login). Same password check, then
     administrator access is required. Issues the admin cookie only."""
+    if runtime.settings.uses_identity_platform:
+        # On Identity Platform the console's second factor is checked only on
+        # the token path; a password here would walk around it.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="The Veye console signs in through your Google account with a second factor.")
     return _portal_sign_in(PORTAL_ADMIN, payload, request, response, db, auth, runtime)
 
 
@@ -331,11 +340,21 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db),
     return OkResponse(ok=True, message="Your password has been changed. Sign in with your new password.")
 
 
+@router.post("/admin-invitation/preview", response_model=InvitationPreviewOut)
+def preview_admin_invitation_from_body(payload: TokenRequest, db: Session = Depends(get_db),
+                                       auth: AuthService = Depends(get_auth_service)) -> InvitationPreviewOut:
+    """The same preview with the token in the body, as the member invitation
+    does: a token in a query string is written into every access log on the
+    way. The console's activation screen uses this one."""
+    return preview_admin_invitation(payload.token, db, auth)
+
+
 @router.get("/admin-invitation", response_model=InvitationPreviewOut)
 def preview_admin_invitation(token: str, db: Session = Depends(get_db),
                              auth: AuthService = Depends(get_auth_service)) -> InvitationPreviewOut:
     """What the activation screen may show before a password is set. Only the
-    holder of the link sees it, and it reveals nothing beyond the invitation."""
+    holder of the link sees it, and it reveals nothing beyond the invitation.
+    Kept for links already sent; the screen asks with POST .../preview."""
     try:
         user = auth.invitation_for(token)
     except AuthError as exc:

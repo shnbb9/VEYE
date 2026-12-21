@@ -25,7 +25,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import Index, Boolean, DateTime, String, func
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.core.config import Settings
@@ -35,6 +35,7 @@ from app.core.rate_limit import client_address  # noqa: F401 - the one place an 
 
 class SignInAttempt(Base):
     __tablename__ = "auth_sign_in_attempts"
+    __table_args__ = (Index("ix_auth_sign_in_attempts_created_at", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
@@ -43,6 +44,11 @@ class SignInAttempt(Base):
     succeeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False,
                                                  default=lambda: datetime.now(timezone.utc))
+
+
+# Many client addresses together may fail this many times the per-address
+# identity limit before the identity is locked for everyone.
+IDENTITY_CEILING_FACTOR = 10
 
 
 @dataclass(frozen=True)
@@ -79,13 +85,22 @@ class SignInThrottle:
             return None
         since = datetime.now(timezone.utc) - self._window
         if email:
-            identity = self._failures(since, email=email)
-            if len(identity) >= self.settings.sign_in_max_failures:
-                return Lockout(scope="identity", retry_after=self._retry_after(identity))
+            # The tight limit counts an identity FROM ONE ADDRESS. Counted on
+            # the email alone, anybody who knew an administrator's address
+            # could keep that administrator locked out indefinitely with ten
+            # requests every quarter of an hour. Many addresses guessing one
+            # identity still meet a ceiling, ten times higher.
+            count, oldest = self._failures(since, email=email, client_ip=client_ip if client_ip else None)
+            if count >= self.settings.sign_in_max_failures:
+                return Lockout(scope="identity", retry_after=self._retry_after(oldest))
+            if client_ip:
+                count, oldest = self._failures(since, email=email)
+                if count >= self.settings.sign_in_max_failures * IDENTITY_CEILING_FACTOR:
+                    return Lockout(scope="identity", retry_after=self._retry_after(oldest))
         if client_ip:
-            address = self._failures(since, client_ip=client_ip)
-            if len(address) >= self.settings.sign_in_max_failures_per_address:
-                return Lockout(scope="address", retry_after=self._retry_after(address))
+            count, oldest = self._failures(since, client_ip=client_ip)
+            if count >= self.settings.sign_in_max_failures_per_address:
+                return Lockout(scope="address", retry_after=self._retry_after(oldest))
         return None
 
     def record(self, *, email: str | None, client_ip: str, portal: str, succeeded: bool) -> None:
@@ -102,19 +117,25 @@ class SignInThrottle:
         self.db.flush()
 
     # ---- internals ------------------------------------------------------------------
-    def _failures(self, since: datetime, *, email: str | None = None, client_ip: str | None = None) -> list[SignInAttempt]:
-        query = (self.db.query(SignInAttempt)
+    def _failures(self, since: datetime, *, email: str | None = None,
+                  client_ip: str | None = None) -> tuple[int, datetime | None]:
+        """How many failures match, and the oldest of them: one aggregate row,
+        not every attempt loaded on every sign-in."""
+        query = (self.db.query(func.count(SignInAttempt.id), func.min(SignInAttempt.created_at))
                  .filter(SignInAttempt.succeeded.is_(False), SignInAttempt.created_at >= since))
         if email is not None:
             query = query.filter(SignInAttempt.email == email.strip().lower())
         if client_ip is not None:
             query = query.filter(SignInAttempt.client_ip == client_ip)
-        return query.order_by(SignInAttempt.created_at).all()
+        count, oldest = query.one()
+        return int(count or 0), oldest
 
-    def _retry_after(self, failures: list[SignInAttempt]) -> int:
+    def _retry_after(self, oldest_at: datetime | None) -> int:
         """When the oldest failure leaves the window, the attempt that follows
         it is allowed again."""
-        oldest = _aware(failures[0].created_at)
+        if oldest_at is None:
+            return 1
+        oldest = _aware(oldest_at)
         seconds = (oldest + self._window - datetime.now(timezone.utc)).total_seconds()
         return max(1, int(seconds) + 1)
 

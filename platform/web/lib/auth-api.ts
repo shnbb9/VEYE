@@ -160,7 +160,8 @@ export function sessionNotKept(portal: Portal, done: string, path?: string, base
 export type InvitationPreview = { email: string; first_name: string; last_name: string; invited_by: string | null };
 
 export async function previewAdminInvitation(token: string) {
-  return apiJson<InvitationPreview>(`/api/v1/auth/admin-invitation?token=${encodeURIComponent(token)}`);
+  // In the body, never the address: a query string is kept by every log.
+  return postJson<InvitationPreview>("/api/v1/auth/admin-invitation/preview", { token });
 }
 
 /* Becoming a member by invitation: the token travels in the body, never in an

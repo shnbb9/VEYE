@@ -207,6 +207,8 @@ def test_an_unknown_bucket_is_not_silently_unlimited():
         "reauthenticate", "template_test", "member_invitation", "member_invitation_token",
         # 26 Nov 2026: each member request now emails the team's support address.
         "member_request",
+        # 21 Dec 2026: changing one's email mails a confirmation link to the address typed.
+        "email_change",
     }
     for name, limit in LIMITS.items():
         assert limit.bucket == name, f"{name} declares itself as {limit.bucket}"

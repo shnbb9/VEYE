@@ -7,6 +7,7 @@ synthetic conversations) and even then it is scrubbed first."""
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
 import hmac
 import logging
@@ -134,13 +135,18 @@ class DatabaseTraceExporter:
 
 
 class TelemetryRecorder:
+    KEEP_EXTERNAL_IDS = 10_000
+
     def __init__(self, exporters: list[TelemetryExporter], *, pseudonym_key: str, environment: str,
                  capture_content: bool = False) -> None:
         self.exporters = exporters
         self.pseudonym_key = pseudonym_key.encode("utf-8")
         self.environment = environment
         self.capture_content = capture_content
-        self._external_ids: dict[str, dict[str, str]] = {}
+        # trace_id -> {exporter: its own id}, for attaching feedback later.
+        # Bounded and insertion-ordered: one entry per Sprout reply for the
+        # life of the process was a slow leak.
+        self._external_ids: "OrderedDict[str, dict[str, str]]" = OrderedDict()
 
     def pseudonym(self, value: str) -> str:
         return hmac.new(self.pseudonym_key, value.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
@@ -182,8 +188,13 @@ class TelemetryRecorder:
         for exporter in self.exporters:
             try:
                 external_id = exporter.export(payload, internal)
-                if external_id:
+                # The database exporter's id is the trace id itself and is never
+                # looked up again, so only external exporters are remembered.
+                if external_id and exporter.name != "database":
                     self._external_ids.setdefault(trace.trace_id, {})[exporter.name] = external_id
+                    self._external_ids.move_to_end(trace.trace_id)
+                    while len(self._external_ids) > self.KEEP_EXTERNAL_IDS:
+                        self._external_ids.popitem(last=False)
             except Exception as exc:  # telemetry must never break a member response
                 log.warning("telemetry exporter %s failed: %s", exporter.name, exc)
         return payload

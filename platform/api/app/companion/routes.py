@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth.dependencies import get_notification_service
 from app.auth.principal import CurrentPrincipal, require_member
@@ -50,6 +50,18 @@ def message_out(message: CompanionMessage) -> MessageOut:
     )
 
 
+def loaded_for_display(db: Session, conversation_id: UUID) -> CompanionConversation:
+    """The conversation as it now stands, with every message's sources and
+    feedback in two more queries, instead of two per message: the whole
+    conversation is shown on every app open and it has no length limit."""
+    return (db.query(CompanionConversation)
+            .options(selectinload(CompanionConversation.messages).selectinload(CompanionMessage.sources),
+                     selectinload(CompanionConversation.messages).selectinload(CompanionMessage.feedback))
+            .populate_existing()
+            .filter(CompanionConversation.id == conversation_id)
+            .one())
+
+
 def conversation_out(conversation: CompanionConversation) -> ConversationOut:
     return ConversationOut(id=conversation.id, started_at=conversation.started_at, message_count=conversation.message_count,
                            flagged=conversation.flagged, messages=[message_out(m) for m in conversation.messages])
@@ -66,7 +78,7 @@ def session(principal: CurrentPrincipal = Depends(require_member), db: Session =
     returning = conversation.message_count > 0 or service.has_previous_conversations(principal)
     settings = service.settings
     db.commit()
-    db.refresh(conversation)
+    conversation = loaded_for_display(db, conversation.id)
     return CompanionSessionOut(
         enabled=settings.enabled, name=settings.name,
         welcome=settings.returning_welcome if returning else settings.welcome,
@@ -136,9 +148,18 @@ def ask(payload: AskRequest, request: Request, background: BackgroundTasks,
 
     try:
         reply = service.ask(principal, payload.message, conversation_id=payload.conversation_id)
-    except CompanionError as exc:
+    except Exception as exc:
         db.rollback()
-        _raise(exc)
+        # The claim was committed before the work; a failed attempt gives it
+        # back, or every retry with this key would be refused for two days.
+        try:
+            idempotency.release("companion_message", payload.idempotency_key)
+            db.commit()
+        except Exception:  # pragma: no cover - the original error is the one to report
+            db.rollback()
+        if isinstance(exc, CompanionError):
+            _raise(exc)
+        raise
     idempotency.complete("companion_message", payload.idempotency_key, str(reply.reply_message_id))
     db.commit()
     if reply.outbox_ids:
@@ -163,8 +184,7 @@ def clear(principal: CurrentPrincipal = Depends(require_member), db: Session = D
           service: CompanionService = Depends(get_companion_service)) -> ConversationOut:
     conversation = service.clear_conversation(principal)
     db.commit()
-    db.refresh(conversation)
-    return conversation_out(conversation)
+    return conversation_out(loaded_for_display(db, conversation.id))
 
 
 class PersonalTipOut(BaseModel):

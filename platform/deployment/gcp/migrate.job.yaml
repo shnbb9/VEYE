@@ -16,6 +16,10 @@ spec:
     metadata:
       annotations:
         run.googleapis.com/cloudsql-instances: ${PROJECT_ID}:${REGION}:veye-${ENV}
+        # Cloud SQL has a private IP only: the job needs the same Direct VPC
+        # egress as the service, or it cannot reach the database at all.
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: private-ranges-only
     spec:
       taskCount: 1
       template:

@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { UNAUTHORIZED_EVENT } from "@/lib/api";
 import { adminSignOut as apiAdminSignOut, me, signOut as apiSignOut, type Account, type Portal, type PortalSessions } from "@/lib/auth-api";
 
 /* The browser never decides who is signed in: it asks the API (`/auth/me`)
@@ -9,7 +10,10 @@ import { adminSignOut as apiAdminSignOut, me, signOut as apiSignOut, type Accoun
    member application and the admin console are separate portals with
    separate sessions; a person may be signed into both at once, and signing
    out of one never touches the other. This provider caches the answer for the
-   current page tree and re-asks when the route changes. */
+   current page tree, and asks again when the API refuses a request as signed
+   out (401) or when the tab comes back into view: a session that expired, or
+   was ended on another device, then leads to sign-in instead of leaving every
+   card saying "Please sign in to continue." with no way there. */
 
 type SessionState = {
   /** "unreachable": the API could not be asked. That is not an answer — nobody
@@ -63,6 +67,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
+    // Only when somebody is believed signed in: an anonymous page's 401 (a
+    // wrong password) has nothing to correct, and must never become a loop.
+    let asking = false;
+    const recheck = () => {
+      if (asking || leaving || !(latest.current.member || latest.current.admin)) return;
+      asking = true;
+      void refresh().finally(() => { asking = false; });
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
+    window.addEventListener(UNAUTHORIZED_EVENT, recheck);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, recheck);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refresh]);
+  useEffect(() => {
     if (status !== "unreachable") return;
     const timer = setInterval(() => void refresh(), 10_000);
     return () => clearInterval(timer);
@@ -104,7 +125,13 @@ export function RequirePortal({ portal, children, fallback }: { portal: Portal; 
 
   useEffect(() => {
     if (leaving) return;
-    if (status === "ready" && !account) router.replace(`${SIGN_IN[portal]}?next=${encodeURIComponent(pathname || "/")}`);
+    // The query string too: links in emails (a sharing request to review, a
+    // conversation to read) carry what to open in it, and without it the
+    // person landed on the right page with nothing selected.
+    if (status === "ready" && !account) {
+      const target = (pathname || "/") + (typeof window !== "undefined" ? window.location.search : "");
+      router.replace(`${SIGN_IN[portal]}?next=${encodeURIComponent(target)}`);
+    }
   }, [status, account, portal, router, pathname]);
 
   if (status === "unreachable") {

@@ -32,6 +32,8 @@ from tests.route_table import (ADMIN_GUARD, MEMBER_GUARD, OPTIONAL_GUARD, call a
 # product, a published read, or the public site writing in.
 PUBLIC_ROUTES: set[tuple[str, str]] = {
     ("GET", "/health"),
+    ("GET", "/ready"),
+    ("POST", "/api/v1/auth/admin-invitation/preview"),
     # Entering, leaving and recovering an account.
     ("POST", "/api/v1/auth/sign-up"),
     ("POST", "/api/v1/auth/sign-in"),

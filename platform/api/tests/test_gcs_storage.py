@@ -13,22 +13,36 @@ from app.storage.gcs import GcsObjectStorage, ObjectStorageNotConfigured
 from app.storage.object_storage import LocalFileObjectStorage, build_media_storage
 
 
+class NotFound(Exception):
+    """Shaped like google.api_core.exceptions.NotFound."""
+    code = 404
+
+
 class FakeBlob:
     def __init__(self, store: dict, name: str):
         self.store = store
         self.name = name
+        self.timeouts: list = []
 
-    def upload_from_string(self, data, content_type=None):
+    def upload_from_string(self, data, content_type=None, timeout=None):
+        self.timeouts.append(timeout)
         self.store[self.name] = (data, content_type)
 
-    def download_as_bytes(self):
+    def download_as_bytes(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.name not in self.store:
+            raise NotFound(self.name)
         return self.store[self.name][0]
 
-    def exists(self):
+    def exists(self, timeout=None):
+        self.timeouts.append(timeout)
         return self.name in self.store
 
-    def delete(self):
-        self.store.pop(self.name, None)
+    def delete(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.name not in self.store:
+            raise NotFound(self.name)
+        self.store.pop(self.name)
 
 
 class FakeBucket:
@@ -174,3 +188,31 @@ def test_s3_is_no_longer_a_knowledge_target_but_does_not_crash_a_deployment():
     described = store.describe()
     assert described["configured"] is False
     assert "Google Cloud Storage" in described["reason"]
+
+
+def test_every_call_to_the_bucket_is_bounded_and_a_missing_object_is_one_round_trip():
+    """A storage brownout must cost a request seconds, not the library's 60 s
+    default; and a missing object is the store's own ObjectNotFound."""
+    from app.storage.object_storage import ObjectNotFound
+
+    seen: list = []
+
+    class Recording(FakeBucket):
+        def blob(self, name):
+            made = FakeBlob(self.store, name)
+            seen.append(made)
+            return made
+
+    class RecordingClient(FakeClient):
+        def bucket(self, name):
+            return Recording(self.store)
+
+    cloud = GcsObjectStorage("veye-media", client=RecordingClient())
+    key = "profile-photos/abc/20261109T120000.jpg"
+    with pytest.raises(ObjectNotFound):
+        cloud.get(key)
+    cloud.delete(key)  # deleting what is not there is not an error
+    cloud.put(key, b"bytes", "image/jpeg")
+    assert cloud.get(key) == b"bytes"
+    timeouts = [t for blob in seen for t in blob.timeouts]
+    assert timeouts and all(t is not None for t in timeouts)

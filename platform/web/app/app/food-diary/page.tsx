@@ -135,6 +135,7 @@ function FoodDiary() {
   const captureInput = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const estimateTurn = useRef(0);
+  const estimateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const open = useRef(date);
   const body = useRef<HTMLDivElement>(null);
@@ -173,15 +174,24 @@ function FoodDiary() {
 
   useEffect(() => { keepView(history); }, [history]);
 
-  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
+  useEffect(() => () => {
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+    if (estimateTimer.current) clearTimeout(estimateTimer.current);
+  }, []);
 
   // refreshMacroPreview: the estimate follows the description as it is typed.
+  // Asked once typing pauses (250 ms), not on every keystroke: each estimate
+  // is a request the API answers with a session lookup. The turn counter
+  // still drops any answer that is not for the newest text.
   function preview(what: string) {
     const turn = ++estimateTurn.current;
+    if (estimateTimer.current) clearTimeout(estimateTimer.current);
     if (!what.trim()) { setMacros(null); return; }
-    estimateMacros(what)
-      .then((result) => { if (turn === estimateTurn.current) setMacros(result.estimate); })
-      .catch(() => { if (turn === estimateTurn.current) setMacros(null); });
+    estimateTimer.current = setTimeout(() => {
+      estimateMacros(what)
+        .then((result) => { if (turn === estimateTurn.current) setMacros(result.estimate); })
+        .catch(() => { if (turn === estimateTurn.current) setMacros(null); });
+    }, 250);
   }
 
   function onWhat(value: string) {

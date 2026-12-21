@@ -8,7 +8,7 @@ estimate is calculated by the API when an entry is saved and stored with it."""
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Index, JSON, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -23,6 +23,7 @@ def utcnow() -> datetime:
 
 class FoodDiaryEntry(Base):
     __tablename__ = "food_diary_entries"
+    __table_args__ = (Index("ix_food_diary_entries_member_date", "member_id", "entry_date", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), index=True, nullable=False)

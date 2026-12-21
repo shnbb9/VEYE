@@ -43,11 +43,20 @@ export default function MoodPage() {
   const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
   const todayKey = localDateKey();
 
+  // The month the grid is showing. Paging quickly sends several requests;
+  // only the answer for the month still on screen may fill it, or an older
+  // month's late reply would show its moods and stats under this month.
+  const shownMonth = useRef(monthKey);
+  shownMonth.current = monthKey;
   const load = useCallback(async () => {
+    const asked = monthKey;
     try {
-      setData(await getMood(monthKey));
+      const answer = await getMood(asked);
+      if (shownMonth.current !== asked) return;
+      setData(answer);
       setError("");
     } catch (reason) {
+      if (shownMonth.current !== asked) return;
       setError(reason instanceof Error ? reason.message : "Your moods could not be loaded.");
     }
   }, [monthKey]);
