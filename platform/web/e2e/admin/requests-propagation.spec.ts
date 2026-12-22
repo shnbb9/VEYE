@@ -198,6 +198,37 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     await expect(tipAgain()).not.toContainText(`E2E daily tip ${stamp}`);
   });
 
+  test("the development sections' status line is the published Member copy entry", async ({ browser, page }) => {
+    await adminSignIn(page, ADMIN.email, ADMIN.password);
+    await expectAdminHome(page);
+    await open(page, "/admin/content?group=member_copy");
+    const row = () => page.getByTestId("content-table").locator("tr", { hasText: "development_section_note" });
+    await expect(row().locator(".chip")).toHaveText("Published");
+    await row().getByRole("button", { name: "Edit" }).click();
+    // A run stopped half-way leaves its own words behind; never keep those.
+    const found = await page.locator("#ce-body").inputValue();
+    const original = /\(E2E [a-z0-9]+\)/.test(found) ? "Under development \u2014 more coming." : found;
+    await page.locator("#ce-body").fill(`Coming in the spring (E2E ${stamp}).`);
+    await page.getByTestId("content-save").click();
+    await expect(page.getByTestId("content-save")).toHaveCount(0);
+
+    // Every development section reads it: three with content, one holding screen.
+    const aditya = await memberBrowser(browser, ADITYA.email, ADITYA.password);
+    for (const path of ["/app/supplements", "/app/fitness", "/app/resources", "/app/mindfulness"]) {
+      await open(aditya, path);
+      await expect(aditya.locator(".dev-more")).toHaveText(`Coming in the spring (E2E ${stamp}).`);
+    }
+
+    // Put the approved wording back, and the screens follow it.
+    await row().getByRole("button", { name: "Edit" }).click();
+    await page.locator("#ce-body").fill(original);
+    await page.getByTestId("content-save").click();
+    await expect(page.getByTestId("content-save")).toHaveCount(0);
+    await open(aditya, "/app/fitness");
+    await expect(aditya.locator(".dev-more")).toHaveText(original);
+    await aditya.context().close();
+  });
+
   test("a second administrator has the same plain capability; the console never grants member access", async ({ page }) => {
     await adminSignIn(page, ADMIN_TWO.email, ADMIN_TWO.password);
     await expectAdminHome(page);

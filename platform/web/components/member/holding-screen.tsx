@@ -1,3 +1,4 @@
+import { DevelopmentNote } from "@/components/member/published-copy";
 import { NavIcon } from "@/components/member/nav-icons";
 
 /* A member section that has no production vertical slice yet, drawn exactly
@@ -14,7 +15,7 @@ export function HoldingScreen({ title, icon }: { title: string; icon: string }) 
       <div className="mind-card" data-testid="holding-screen">
         <span className="mind-card__icon" aria-hidden="true"><NavIcon name={icon} /></span>
         <h2>In Development</h2>
-        <p className="dev-more">Under development &mdash; more coming.</p>
+        <DevelopmentNote />
       </div>
     </>
   );

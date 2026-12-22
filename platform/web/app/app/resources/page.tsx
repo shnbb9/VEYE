@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DevelopmentNote } from "@/components/member/published-copy";
 import { getPublishedCare, type MemberCareItem } from "@/lib/api";
 import { useToast } from "@/components/member/member-chrome";
 
@@ -63,7 +64,7 @@ export default function ResourcesPage() {
         </aside>
       </div>
       <p className="sr-only" id="resSoonNote">This section is coming soon and cannot be opened yet.</p>
-      <p className="dev-more">Under development &mdash; more coming.</p>
+      <DevelopmentNote />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DevelopmentNote } from "@/components/member/published-copy";
 import { getPublishedCare, type MemberCareItem } from "@/lib/api";
 import { prefersReducedMotion } from "@/lib/member-format";
 
@@ -100,7 +101,7 @@ export default function SupplementsPage() {
       )}
 
       <p className="rec-disclaimer dev-disclaimer">{intro?.cautions ?? "For educational purposes only. Not medical advice. Consult your healthcare provider."}</p>
-      <p className="dev-more">Under development &mdash; more coming.</p>
+      <DevelopmentNote />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { DevelopmentNote } from "@/components/member/published-copy";
 import { getPublishedCare, type MemberCareItem } from "@/lib/api";
 import { FitnessLibrarySection } from "@/components/member/fitness-library";
 
@@ -95,7 +96,7 @@ export default function FitnessPage() {
 
       <FitnessLibrarySection tabs={FIT_TABS} />
 
-      <p className="dev-more">Under development &mdash; more coming.</p>
+      <DevelopmentNote />
     </div>
   );
 }
