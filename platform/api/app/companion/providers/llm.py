@@ -165,6 +165,15 @@ def leaves_veye(provider) -> bool:
     return bool(provider.describe().get("external", True))
 
 
+MOCK_TIPS = (
+    "Fill half of your lunch plate with vegetables today, and notice how steady your energy feels through the afternoon.",
+    "Keep a glass of water beside you while you work this morning, and take a few sips each time you finish a task.",
+    "After dinner tonight, take a ten-minute walk outside and let your meal settle before you sit down again.",
+    "Put your phone in another room for the last half hour before bed, and give your mind a quiet way into sleep.",
+    "Eat your next meal sitting down, without a screen, and put your fork down between bites.",
+)
+
+
 class MockLLMProvider:
     """Deterministic stand-in. It composes an answer from the context it was
     handed — the retrieved passages and the structured summaries inside the
@@ -193,6 +202,13 @@ class MockLLMProvider:
         if len(self.requests) > self.KEEP_REQUESTS:
             del self.requests[: len(self.requests) - self.KEEP_REQUESTS]
         user_turn = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
+        if request.metadata.get("topic") == "daily_tip":
+            # A stand-in tip: one of a few, never one the prompt lists as recent,
+            # so the console's draft, publish and discard can be tried offline.
+            text = next((t for t in MOCK_TIPS if t not in request.system), MOCK_TIPS[0])
+            return LLMResponse(text=text, provider=self.name, model=self.model, input_tokens=max(1, len(request.system) // 4),
+                               output_tokens=max(1, len(text) // 4), latency_ms=int((time.perf_counter() - started) * 1000),
+                               finish_reason="stop")
         passages = _section(request.system, "APPROVED KNOWLEDGE")
         context = _section(request.system, "MEMBER CONTEXT")
         parts = ["Hey {{MEMBER_FIRST_NAME}}, here is what I can share."]

@@ -316,6 +316,25 @@ export const getSupportSettings = () => apiJson<SupportDetails>(`${CONSOLE}/sett
 export const saveSupportSettings = (input: { support_email: string; support_phone: string }) => postJson<SupportDetails>(`${CONSOLE}/settings/product`, input, "PUT");
 export const getFeatureStates = () => apiJson<FeatureState[]>(`${CONSOLE}/settings/features`);
 
+/* The Daily Health tip switch: the team writes it, AI drafts it, or AI publishes it. */
+export type DailyTipMode = "team" | "ai_review" | "ai_auto";
+export type DailyTip = {
+  id: string; written_for: string; origin: "daily" | "manual"; status: "writing" | "draft" | "published" | "discarded" | "failed";
+  body: string; provider: string | null; model: string | null; note: string; created_at: string;
+  requested_by: string | null; decided_by: string | null; decided_at: string | null;
+};
+export type DailyTipState = {
+  mode: DailyTipMode; mode_label: string; modes: { key: DailyTipMode; label: string }[];
+  updated_at: string | null; updated_by: string | null;
+  writer: { provider: string; model: string | null; configured: boolean; own: boolean };
+  tips: DailyTip[];
+};
+export const getDailyTip = () => apiJson<DailyTipState>(`${CONSOLE}/daily-tip`);
+export const setDailyTipMode = (mode: DailyTipMode) => postJson<DailyTipState>(`${CONSOLE}/daily-tip/mode`, { mode }, "PUT");
+export const writeDailyTip = () => postJson<DailyTip>(`${CONSOLE}/daily-tip/write`, {});
+export const publishDailyTip = (id: string) => postJson<DailyTip>(`${CONSOLE}/daily-tip/${id}/publish`, {});
+export const discardDailyTip = (id: string) => postJson<DailyTip>(`${CONSOLE}/daily-tip/${id}/discard`, {});
+
 /* ---- Care Studio --------------------------------------------------------- */
 
 export type CareKind = "fitness" | "supplement" | "resource";

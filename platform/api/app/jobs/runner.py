@@ -105,7 +105,23 @@ def _refuse_laptop_settings() -> None:
         raise RuntimeError("Not configured for production: " + ", ".join(local) + " still has its development default.")
 
 
+def _daily_tip(db: Session, dry_run: bool) -> dict:
+    """Today's Daily Health tip, when the switch says a model writes it. The
+    first dashboard of the day also asks; whichever comes first writes it."""
+    from app.core.runtime import get_runtime
+    from app.daily_tip.routes import due_today, tip_llm
+    from app.daily_tip.service import DailyTipService
+
+    if not due_today(db):
+        return {"written": 0}
+    if dry_run:
+        return {"would_write": 1}
+    row = DailyTipService(db, tip_llm(get_runtime())).ensure_today()
+    return {"written": int(row is not None and row.status in ("draft", "published")), "status": row.status if row else "claimed"}
+
+
 JOBS: dict[str, JobFn] = {
+    "daily-tip": _daily_tip,
     "purge-prospects": _purge_prospects,
     "deliver-outbox": _deliver_outbox,
     "process-erasures": _process_erasures,

@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError as PoolTimeout
 
+from app.daily_tip.routes import admin_router as admin_daily_tip_router
 from app.admin.account_routes import peers_router as admin_peer_photos_router, router as admin_account_router
 from app.admin.administrators_routes import router as admin_administrators_router
 from app.admin.advanced_routes import router as admin_advanced_router
@@ -226,6 +227,7 @@ app.include_router(admin_privacy_settings_router)
 app.include_router(member_erasure_router)
 app.include_router(erasure_status_router)
 app.include_router(admin_erasure_router)
+app.include_router(admin_daily_tip_router)
 
 
 @app.get("/health")

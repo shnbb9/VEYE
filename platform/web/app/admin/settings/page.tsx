@@ -8,6 +8,7 @@ import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-
 import { Drawer, Field } from "@/components/admin/drawer";
 import { PrivacyProspectsCard } from "@/components/admin/privacy-prospects-card";
 import { HealthSharingCard } from "@/components/admin/health-sharing-card";
+import { DailyTipCard } from "@/components/admin/daily-tip-card";
 import dynamic from "next/dynamic";
 import { useSession } from "@/components/session";
 import { forgotPassword } from "@/lib/auth-api";
@@ -395,11 +396,12 @@ function ProductSection() {
       <div className="card">
         <div className="card__head"><div><h2 className="card__title">Beta defaults</h2><p className="t-support">Behaviour the console could switch once it exists.</p></div></div>
         <div className="card__body card__body--flush"><div className="rows">
-          <div className="rowitem"><span className="rowitem__icon"><Icon name="edit" size={18} /></span><div><div className="rowitem__title">Daily health tip</div><div className="rowitem__meta">Written and published in <Link href="/admin/content?group=member_copy">Content → Member copy</Link> (key <code>daily_health_tip</code>); the dashboard shows the published text.</div></div><Chip label="Content" tone="live" /></div>
+          <div className="rowitem"><span className="rowitem__icon"><Icon name="edit" size={18} /></span><div><div className="rowitem__title">Daily health tip</div><div className="rowitem__meta">Written by the team in <Link href="/admin/content?group=member_copy">Content → Member copy</Link> (key <code>daily_health_tip</code>), or by AI: choose in <a href="#daily-tip">Daily health tip</a> below. The dashboard shows the published text.</div></div><Chip label="Switch" tone="live" /></div>
           <div className="rowitem"><span className="rowitem__icon rowitem__icon--off"><Icon name="bell" size={18} /></span><div><div className="rowitem__title">Tracker reminders</div><div className="rowitem__meta">No reminder is sent yet; members see the same &ldquo;not connected&rdquo; note in their Settings. A switch will appear here with the reminder release.</div></div><Chip label="Not built" tone="draft" /></div>
           <div className="rowitem"><span className="rowitem__icon"><Icon name="sprout" size={18} /></span><div><div className="rowitem__title">Companion review queue</div><div className="rowitem__meta">Sensitive replies are held for review in <Link href="/admin/companion/settings">Companion → Settings</Link>, where Sprout&rsquo;s wording and topic rules live.</div></div><Chip label="Companion" tone="live" /></div>
         </div></div>
       </div>
+      <div id="daily-tip" style={{ gridColumn: "1 / -1" }}><DailyTipCard /></div>
       <PrivacyProspectsCard />
       <HealthSharingCard />
     </div>

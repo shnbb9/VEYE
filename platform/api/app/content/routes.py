@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -210,10 +210,18 @@ for _action in ("publish", "unpublish", "archive", "restore"):
 
 
 @public_router.get("/{group}", response_model=list[PublishedEntry])
-def published(group: str, db: Session = Depends(get_db)) -> list[PublishedEntry]:
+def published(group: str, background: BackgroundTasks, db: Session = Depends(get_db)) -> list[PublishedEntry]:
     """Published entries of a group. Public: the Help page is public."""
     if group not in GROUPS:
         raise HTTPException(status_code=404, detail="Unknown content group.")
+    if group == "member_copy":
+        # The dashboard reads this. When a model writes the Daily Health tip,
+        # the first read of the day asks for one after the response: nobody
+        # waits for it, and it is there by the next load.
+        from app.daily_tip.routes import due_today, write_todays_tip
+
+        if due_today(db):
+            background.add_task(write_todays_tip)
     rows = (db.query(ContentEntry).filter(ContentEntry.group == group, ContentEntry.status == STATUS_PUBLISHED)
             .order_by(ContentEntry.display_order, ContentEntry.title).all())
     return [PublishedEntry(key=r.key, category=r.category, title=r.title, body=r.body, display_order=r.display_order) for r in rows]

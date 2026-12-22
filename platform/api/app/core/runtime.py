@@ -41,6 +41,8 @@ class Runtime:
     media_store: ObjectStorage
     telemetry: TelemetryRecorder
     langfuse_status: str
+    # The Daily Health tip's writer; None means it asks `llm`.
+    tip_llm: LLMProvider | None = None
     # "Now", for the rules whose correctness is about time — retention expiry,
     # token lifetimes. Real UTC time in every deployment; tests replace it to
     # walk a record past its expiry without waiting fifteen days.
@@ -48,6 +50,23 @@ class Runtime:
 
 
 _runtime: Runtime | None = None
+
+
+def build_tip_llm(config: Settings) -> LLMProvider | None:
+    """The Daily Health tip's own writer, or None to ask the Companion's.
+
+    The developer key is refused on a hosted deployment, and stays refused for
+    Sprout; VEYE_DAILY_TIP_HOSTED_DEVELOPER_KEY lets this one general sentence,
+    which never carries anybody's data, use it there."""
+    if config.daily_tip_provider == "gemini-developer":
+        return build_llm_provider("gemini", groq_api_key=None, groq_model="", timeout_seconds=config.llm_timeout_seconds,
+                                  gemini={"backend": "developer", "project": "", "location": "", "model": config.daily_tip_model,
+                                          "api_key": reveal(config.gemini_api_key),
+                                          "local": config.is_local or config.daily_tip_hosted_developer_key,
+                                          "member_data_cleared": False})
+    if config.daily_tip_provider != "companion":
+        log.warning("VEYE_DAILY_TIP_PROVIDER=%s is not known; the daily tip asks the Companion's provider", config.daily_tip_provider)
+    return None
 
 
 def build_runtime(config: Settings | None = None) -> Runtime:
@@ -75,6 +94,7 @@ def build_runtime(config: Settings | None = None) -> Runtime:
                                      "location": config.gcp_location, "model": config.gemini_model,
                                      "api_key": reveal(config.gemini_api_key), "local": config.is_local,
                                      "member_data_cleared": config.gemini_member_data_cleared})
+    tip_llm = build_tip_llm(config)
     embeddings = build_embedding_provider(config.embedding_provider,
                                           dimensions=config.embedding_dimensions, settings=config)
     object_store = build_object_store(config.knowledge_object_store, local_root=config.knowledge_object_root,
@@ -97,7 +117,8 @@ def build_runtime(config: Settings | None = None) -> Runtime:
     telemetry = TelemetryRecorder(exporters, pseudonym_key=reveal(config.telemetry_pseudonym_key) or "", environment=config.environment,
                                   capture_content=config.ai_telemetry_capture_content)
     return Runtime(settings=config, auth_provider=auth_provider, identity=identity, email=email, llm=llm, embeddings=embeddings,
-                   object_store=object_store, media_store=media_store, telemetry=telemetry, langfuse_status=langfuse_status)
+                   object_store=object_store, media_store=media_store, telemetry=telemetry, langfuse_status=langfuse_status,
+                   tip_llm=tip_llm)
 
 
 def get_runtime() -> Runtime:

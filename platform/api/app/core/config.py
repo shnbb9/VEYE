@@ -140,6 +140,15 @@ class Settings(BaseSettings):
     # The developer backend's, and nothing else's. Refused outside local
     # development, and never permitted to carry member data.
     gemini_api_key: SecretStr | None = None
+    # The Daily Health tip's writer (app/daily_tip). "companion" asks the same
+    # provider as Sprout; "gemini-developer" asks Gemini through
+    # VEYE_GEMINI_API_KEY with VEYE_DAILY_TIP_MODEL, for this tip only. The tip
+    # is one general sentence and never carries anybody's data.
+    daily_tip_provider: str = "companion"
+    daily_tip_model: str = "gemini-3.5-flash-lite"
+    # A hosted deployment refuses the developer key; this lets the daily tip,
+    # and nothing else, use it there. Owner's decision for staging, 22 Dec 2026.
+    daily_tip_hosted_developer_key: bool = False
     # Sending a member's health summaries to an external model is a disclosure,
     # and whether it is a permitted one is a BAA/covered-service question
     # nobody has answered. Until a deployment says otherwise, a prompt carrying

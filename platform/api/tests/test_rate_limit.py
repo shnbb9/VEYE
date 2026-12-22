@@ -199,6 +199,8 @@ def test_an_unknown_bucket_is_not_silently_unlimited():
     so that a typo in a bucket name is visible here rather than in production."""
     assert set(LIMITS) == {
         "companion_message", "companion_safety", "personal_tip", "signup", "forgot_password",
+        # The Daily Health tip's "Write one now" (22 Dec 2026).
+        "daily_tip_write",
         "resend_verification", "public_request", "photo_upload",
         # Food Diary photos (15 Nov 2026): uploads, and links the API fetches.
         "meal_photo", "meal_photo_link",

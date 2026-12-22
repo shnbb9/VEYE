@@ -36,6 +36,7 @@ from app.progress.blood_markers import models as blood_marker_models  # noqa: F4
 from app.progress.body_composition import models as body_composition_models  # noqa: F401
 from app.progress.health_assessment import models as health_assessment_models  # noqa: F401
 from app.progress.simple_quiz import models as simple_quiz_models  # noqa: F401
+from app.daily_tip import models as daily_tip_models  # noqa: F401
 from app.prospects import models as prospect_models  # noqa: F401
 from app.requests import models as request_models  # noqa: F401
 from app.sprout_permission import models as sprout_permission_models  # noqa: F401
