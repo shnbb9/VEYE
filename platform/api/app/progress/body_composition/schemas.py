@@ -40,10 +40,6 @@ class BodyCompositionInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_measurements_for_sex(self):
-        for key, (low, high, label, unit) in LIMITS.items():
-            value = getattr(self, key)
-            if value is not None and not low <= value <= high:
-                raise ValueError(f"{label} must be between {_number(low)} and {_number(high)} {unit}.")
         if self.sex == "Woman":
             if self.abdomen is None or self.hips is None:
                 raise ValueError("Women need abdomen and hips measurements.")
@@ -58,8 +54,21 @@ class BodyCompositionInput(BaseModel):
 
 
 class BodyCompositionRequest(BaseModel):
+    """What a member sends. The limits belong here, not on the input: the
+    engine keeps taking whatever its tables define (the shared contract
+    vectors reach table columns with a 30 in wrist), and a person is held to
+    what a body measures."""
+
     model_config = ConfigDict(extra="forbid")
     input: BodyCompositionInput
+
+    @model_validator(mode="after")
+    def measurements_a_body_has(self):
+        for key, (low, high, label, unit) in LIMITS.items():
+            value = getattr(self.input, key)
+            if value is not None and not low <= value <= high:
+                raise ValueError(f"{label} must be between {_number(low)} and {_number(high)} {unit}.")
+        return self
 
 
 class BodyCompositionResult(BaseModel):

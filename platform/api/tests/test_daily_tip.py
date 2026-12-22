@@ -158,3 +158,20 @@ def test_the_developer_key_reaches_a_hosted_deployment_only_for_the_tip():
 def test_members_cannot_reach_the_switch(member_client):
     assert member_client.get(STATE).status_code in (401, 403)
     assert member_client.post(f"{STATE}/write").status_code in (401, 403)
+
+
+def test_a_stuck_tip_taken_over_is_stamped_so_nobody_else_takes_it(admin_client, writer):
+    """A tip left "writing" past the hour is claimed again once: the claim
+    refreshes its time, so the next request does not see it stale too."""
+    admin_client.put(f"{STATE}/mode", json={"mode": "ai_review"})
+    with SessionLocal() as db:
+        today = datetime.now(timezone.utc).date()
+        stale = datetime.now(timezone.utc) - timedelta(hours=2)
+        db.add(DailyTip(written_for=today, origin="daily", claim="day", status="writing", prompt_version="x",
+                        created_at=stale, updated_at=stale))
+        db.commit()
+        service = DailyTipService(db, writer)
+        claimed = service._claim("daily", today, None)
+        assert claimed is not None
+        db.commit()
+        assert service._claim("daily", today, None) is None

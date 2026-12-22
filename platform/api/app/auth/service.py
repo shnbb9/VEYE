@@ -146,7 +146,11 @@ class AuthService:
         if user is None or not user.password_hash:
             verify_password(_timing_hash(), password)
             raise AuthError(401, "That email address and password do not match.")
-        if not user.is_active or not verify_password(user.password_hash, password):
+        # The password is checked first, always: answering a deactivated
+        # account before the hash would make it the fast one, and the delay
+        # would say which addresses those are (security review, 22 Dec 2026).
+        password_ok = verify_password(user.password_hash, password)
+        if not password_ok or not user.is_active:
             raise AuthError(401, "That email address and password do not match.")
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(password)

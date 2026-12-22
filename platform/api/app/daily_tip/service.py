@@ -234,7 +234,12 @@ class DailyTipService:
             if existing is not None:
                 stale = existing.updated_at if existing.updated_at.tzinfo else existing.updated_at.replace(tzinfo=timezone.utc)
                 if existing.status in (STATUS_FAILED, STATUS_WRITING) and stale < datetime.now(timezone.utc) - RETRY_AFTER:
+                    # Stamped by hand: a row already "writing" with no note
+                    # would otherwise be an UPDATE of nothing, keep its old
+                    # time, and look stale to every request while the model
+                    # thinks (security review, 22 Dec 2026).
                     existing.status, existing.note = STATUS_WRITING, ""
+                    existing.updated_at = datetime.now(timezone.utc)
                     self.db.flush()
                     return existing
                 self.db.rollback()
