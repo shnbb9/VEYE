@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthFrame, FormError, PasswordField } from "@/components/auth/auth-frame";
 import { acceptAdminInvitation, previewAdminInvitation, type InvitationPreview } from "@/lib/auth-api";
 
@@ -17,7 +16,8 @@ export default function AcceptInvitationPage() {
 }
 
 function AcceptInvitation() {
-  const token = useSearchParams().get("token") ?? "";
+  const link = useRef<string | null>(null);
+  const [token, setToken] = useState("");
   const [invitation, setInvitation] = useState<InvitationPreview | null>(null);
   const [loadError, setLoadError] = useState("");
   const [password, setPassword] = useState("");
@@ -27,11 +27,20 @@ function AcceptInvitation() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    if (!token) { setLoadError("This link is missing its invitation token."); return; }
-    previewAdminInvitation(token)
-      .then(setInvitation)
-      .catch((reason) => setLoadError(reason instanceof Error ? reason.message : "This invitation link is not valid."));
-  }, [token]);
+    // As the member invitation does: the single-use token leaves the address
+    // bar (and so the browser history) as soon as it is read, and travels in
+    // a request body rather than a query string that access logs keep.
+    link.current ??= new URLSearchParams(window.location.search).get("token") ?? "";
+    const raw = link.current;
+    if (!raw) { setLoadError("This link is missing its invitation token."); return; }
+    window.history.replaceState(null, "", "/admin/accept-invitation");
+    setToken(raw);
+    let live = true;
+    previewAdminInvitation(raw)
+      .then((next) => { if (live) setInvitation(next); })
+      .catch((reason) => { if (live) setLoadError(reason instanceof Error ? reason.message : "This invitation link is not valid."); });
+    return () => { live = false; };
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

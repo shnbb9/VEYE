@@ -30,6 +30,19 @@ from app.storage.object_storage import ObjectNotFound, StoredObject, validate_ke
 
 log = logging.getLogger("veye.storage.gcs")
 
+# Every call is bounded: (connect, read) seconds. The library default is a
+# 60 s request and a 120 s retry deadline, inside a request handler holding a
+# database session; a storage brownout then became a 504 for every photo while
+# the worker thread lived on.
+READ_TIMEOUT = (3, 15)
+WRITE_TIMEOUT = (3, 30)
+
+
+def is_not_found(exc: Exception) -> bool:
+    """google.api_core.exceptions.NotFound, without importing the optional
+    extra here."""
+    return getattr(exc, "code", None) == 404 or type(exc).__name__ == "NotFound"
+
 
 class ObjectStorageNotConfigured(RuntimeError):
     pass
@@ -71,25 +84,32 @@ class GcsObjectStorage:
     # ---- ObjectStorage -------------------------------------------------------
     def put(self, key: str, data: bytes, content_type: str) -> StoredObject:
         blob = self._ensure_bucket().blob(self._blob_name(key))
-        blob.upload_from_string(data, content_type=content_type)
+        blob.upload_from_string(data, content_type=content_type, timeout=WRITE_TIMEOUT)
         return StoredObject(key=key, byte_size=len(data), sha256=hashlib.sha256(data).hexdigest(),
                             content_type=content_type)
 
     def get(self, key: str) -> bytes:
         blob = self._ensure_bucket().blob(self._blob_name(key))
-        if not blob.exists():
-            # The same error the local store raises, so a caller cannot tell
-            # the two apart — which is the point of the interface.
-            raise ObjectNotFound(key)
-        return blob.download_as_bytes()
+        # One round trip, not exists() and then a download.
+        try:
+            return blob.download_as_bytes(timeout=READ_TIMEOUT)
+        except Exception as exc:
+            if is_not_found(exc):
+                # The same error the local store raises, so a caller cannot
+                # tell the two apart — which is the point of the interface.
+                raise ObjectNotFound(key) from exc
+            raise
 
     def delete(self, key: str) -> None:
         blob = self._ensure_bucket().blob(self._blob_name(key))
-        if blob.exists():
-            blob.delete()
+        try:
+            blob.delete(timeout=WRITE_TIMEOUT)
+        except Exception as exc:
+            if not is_not_found(exc):
+                raise
 
     def exists(self, key: str) -> bool:
-        return bool(self._ensure_bucket().blob(self._blob_name(key)).exists())
+        return bool(self._ensure_bucket().blob(self._blob_name(key)).exists(timeout=READ_TIMEOUT))
 
     def list_keys(self, prefix: str) -> list[str]:
         full = f"{self.prefix}/{prefix}" if self.prefix else prefix

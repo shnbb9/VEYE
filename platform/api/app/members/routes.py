@@ -140,8 +140,13 @@ def export_my_data(principal: CurrentPrincipal = Depends(require_member), db: Se
 # with their current password, and nothing here can be done to another account.
 
 @router.post("/password", response_model=OkResponse)
-def change_my_password(payload: PasswordChangeRequest, principal: CurrentPrincipal = Depends(require_member),
+def change_my_password(payload: PasswordChangeRequest, request: Request, principal: CurrentPrincipal = Depends(require_member),
                        db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
+    # The current password is checked here, so a stolen session must not be
+    # able to guess it without limit. Committed before the check: a wrong
+    # guess counts too.
+    RateLimiter(db).enforce("reauthenticate", subject=str(principal.user_id), address=client_address(request))
+    db.commit()
     user = _user(db, principal)
     try:
         ended = auth.change_password(user, current_password=payload.current_password,
@@ -181,10 +186,14 @@ def sign_out_everywhere_else(principal: CurrentPrincipal = Depends(require_membe
 
 
 @router.post("/email", response_model=DeliveryOut, status_code=status.HTTP_202_ACCEPTED)
-def request_email_change(payload: EmailChangeRequest, principal: CurrentPrincipal = Depends(require_member),
+def request_email_change(payload: EmailChangeRequest, request: Request, principal: CurrentPrincipal = Depends(require_member),
                          db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> DeliveryOut:
     """Ask to move this account to another address. The confirmation link goes
     to the NEW address and nothing changes until it is used."""
+    limiter = RateLimiter(db)
+    limiter.enforce("reauthenticate", subject=str(principal.user_id), address=client_address(request))
+    limiter.enforce("email_change", subject=str(principal.user_id))
+    db.commit()
     user = _user(db, principal)
     try:
         delivery = auth.request_email_change(user, new_email=str(payload.new_email), password=payload.password)

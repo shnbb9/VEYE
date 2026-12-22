@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session, selectinload
 
-from app.admin.companion_routes import summary_out
+from app.admin.companion_routes import people_for, summary_out
 from app.admin.models import AdminAuditEntry
 from app.admin.schemas import (
     AiMonitoringOut,
@@ -59,7 +59,13 @@ def _count_by(rows, attr: str) -> dict[str, int]:
 @router.get("/ai-monitoring", response_model=AiMonitoringOut)
 def ai_monitoring(days: int = Query(default=30, ge=1, le=365), db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime)) -> AiMonitoringOut:
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    events = db.query(AiTraceEvent).filter(AiTraceEvent.created_at >= since).order_by(AiTraceEvent.created_at.desc()).all()
+    # The figures need seven small columns, not every row's masked payload
+    # JSON: up to a year of traces was loaded whole on each visit.
+    events = (db.query(AiTraceEvent.provider, AiTraceEvent.error_category, AiTraceEvent.policy_outcome, AiTraceEvent.latency_ms,
+                       AiTraceEvent.input_tokens, AiTraceEvent.output_tokens, AiTraceEvent.feedback)
+              .filter(AiTraceEvent.created_at >= since).all())
+    recent = (db.query(AiTraceEvent).filter(AiTraceEvent.created_at >= since)
+              .order_by(AiTraceEvent.created_at.desc()).limit(50).all())
     answered = [e for e in events if e.provider and e.error_category is None and e.policy_outcome == "allow"]
     latencies = sorted(e.latency_ms for e in answered)
     p95 = latencies[min(len(latencies) - 1, int(round(0.95 * (len(latencies) - 1))))] if latencies else None
@@ -69,7 +75,7 @@ def ai_monitoring(days: int = Query(default=30, ge=1, le=365), db: Session = Dep
         input_tokens=sum(e.input_tokens or 0 for e in events), output_tokens=sum(e.output_tokens or 0 for e in events),
         by_provider=_count_by(answered, "provider"), by_outcome=_count_by(events, "policy_outcome"),
         by_error=_count_by([e for e in events if e.error_category], "error_category"), feedback=_count_by([e for e in events if e.feedback], "feedback"),
-        telemetry=runtime.telemetry.describe(), langfuse_status=runtime.langfuse_status, recent=[trace_row(e) for e in events[:50]],
+        telemetry=runtime.telemetry.describe(), langfuse_status=runtime.langfuse_status, recent=[trace_row(e) for e in recent],
     )
 
 
@@ -105,13 +111,19 @@ def retrieval_query(payload: DiagnosticQueryIn, db: Session = Depends(get_db), r
 @router.get("/safety-analytics", response_model=SafetyAnalyticsOut)
 def safety_analytics(days: int = Query(default=30, ge=1, le=365), db: Session = Depends(get_db)) -> SafetyAnalyticsOut:
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    decisions = db.query(CompanionPolicyDecision).filter(CompanionPolicyDecision.created_at >= since).all()
-    replies = db.query(CompanionMessage).filter(CompanionMessage.role == "sprout", CompanionMessage.created_at >= since).all()
-    escalated = (db.query(CompanionConversation).options(selectinload(CompanionConversation.messages))
+    # Only the columns that are counted: not every decision and every reply
+    # Sprout wrote in the window, loaded whole.
+    decisions = (db.query(CompanionPolicyDecision.outcome, CompanionPolicyDecision.category)
+                 .filter(CompanionPolicyDecision.created_at >= since).all())
+    replies = (db.query(CompanionMessage.safety_result)
+               .filter(CompanionMessage.role == "sprout", CompanionMessage.created_at >= since).all())
+    escalated = (db.query(CompanionConversation)
+                 .options(selectinload(CompanionConversation.messages).selectinload(CompanionMessage.feedback))
                  .filter(CompanionConversation.flagged.is_(True)).order_by(CompanionConversation.last_message_at.desc()).limit(50).all())
+    people = people_for(db, (c.member_id for c in escalated))
     return SafetyAnalyticsOut(
         window_days=days, decisions_by_outcome=_count_by(decisions, "outcome"), decisions_by_category=_count_by(decisions, "category"),
-        safety_results=_count_by(replies, "safety_result"), escalations=[summary_out(db, c) for c in escalated],
+        safety_results=_count_by(replies, "safety_result"), escalations=[summary_out(db, c, people) for c in escalated],
         policy_version=str(get_or_create_settings(db).policy.get("version", "")),
     )
 

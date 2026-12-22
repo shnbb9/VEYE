@@ -23,9 +23,19 @@ spec:
       annotations:
         autoscaling.knative.dev/minScale: "1"      # no cold start on a sign-in
         autoscaling.knative.dev/maxScale: "10"
-        run.googleapis.com/cpu-throttling: "true"
-        # Private IP to Cloud SQL through the connector; no public IP.
+        # Off: crisis-escalation emails to the team, and the outbox sends
+        # after a response, run as background tasks AFTER the answer is sent.
+        # With throttling on, Cloud Run starves the CPU the moment the response
+        # is out, and an alert could wait for the next request or the next
+        # scheduler tick (up to ~25 min at night). minScale 1 already keeps one
+        # instance up, so the cost difference is small.
+        run.googleapis.com/cpu-throttling: "false"
+        # Private IP to Cloud SQL; no public IP. Cloud SQL's private IP is only
+        # reachable from inside the VPC, so the revision needs Direct VPC
+        # egress (network-interfaces). Without it every database call fails
+        # while /health stays green.
         run.googleapis.com/cloudsql-instances: ${PROJECT_ID}:${REGION}:veye-${ENV}
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
         run.googleapis.com/vpc-access-egress: private-ranges-only
     spec:
       # Its own identity, least privilege: Cloud SQL Client, Secret Manager
@@ -33,7 +43,12 @@ spec:
       # bucket ONLY, Vertex AI User once Gemini is to be tested (synthetic members
       # only, until VEYE_GEMINI_MEMBER_DATA_CLEARED below). No JSON keys.
       serviceAccountName: veye-api@${PROJECT_ID}.iam.gserviceaccount.com
-      containerConcurrency: 80
+      # Matches the API's worker-thread pool (40): beyond it requests only
+      # queue inside the instance, where the autoscaler cannot see them. With
+      # the database pool (5 + 5 per instance, VEYE_DB_POOL_SIZE /
+      # VEYE_DB_MAX_OVERFLOW) and maxScale 10, at most 100 connections reach
+      # Cloud SQL: keep that under the tier's max_connections.
+      containerConcurrency: 40
       timeoutSeconds: 60
       containers:
         - image: ${REGION}-docker.pkg.dev/${PROJECT_ID}/veye/api:${IMAGE_SHA}
@@ -44,10 +59,13 @@ spec:
               cpu: "1"
               memory: 1Gi        # image decoding (profile pictures) needs headroom
           env:
-            # Cloud Run appends the real client address as the last entry. Two with
-            # an external load balancer in front.
+            # Ingress is load-balancer only, and the external HTTPS load balancer
+            # appends "<client>, <load balancer>" to X-Forwarded-For. With 1 every
+            # visitor looked like the load balancer: one sign-up limit and one
+            # sign-in lockout for the whole internet. Confirm on staging that the
+            # second-last entry in a request log is the real client address.
             - name: VEYE_TRUSTED_PROXY_HOPS
-              value: "1"
+              value: "2"
             - name: VEYE_ENVIRONMENT
               value: production   # "staging" builds still run production rules
             - name: VEYE_WEB_BASE_URL
@@ -112,5 +130,9 @@ spec:
             periodSeconds: 5
             failureThreshold: 12
           livenessProbe:
+            # Liveness only (the process answers). /ready also checks the
+            # database: use it for the uptime check, never here, or a database
+            # outage restarts every instance at once.
             httpGet: {path: /health, port: 8080}
             periodSeconds: 30
+            timeoutSeconds: 5

@@ -22,7 +22,7 @@ from app.assessments.service import CALCULATION_VERSION as HEALTH_NUMBER_VERSION
 from app.admin.audit import AccountActivityRow, account_activity, record_audit
 from app.admin.attention_routes import items as attention_items, WAITING as ATTENTION_WAITING
 from app.admin.retention import RetentionOut, retention
-from app.admin.trends import NOT_SHARED, TREND_STATES, Trend, trends_for
+from app.admin.trends import NOT_SHARED, TREND_STATES, Trend, newest_attempts, trends_for
 from app.auth.dependencies import get_auth_service
 from app.auth.models import AuthSession, UserAccount
 from app.auth.principal import PORTAL_MEMBER, CurrentPrincipal, require_admin
@@ -392,33 +392,41 @@ def _tracker_counts(db: Session, distinct: bool, allowed: set[UUID] | None = Non
     )
 
 
-def _member_accounts(db: Session) -> list[tuple[Member, UserAccount]]:
-    rows = (db.query(Member, UserAccount).join(UserAccount, UserAccount.member_id == Member.id)
-            .order_by(Member.created_at.desc()).all())
-    return [(member, user) for member, user in rows]
+def _member_accounts(db: Session, member_id: UUID | None = None) -> list[tuple[Member, UserAccount]]:
+    query = db.query(Member, UserAccount).join(UserAccount, UserAccount.member_id == Member.id)
+    if member_id is not None:
+        query = query.filter(Member.id == member_id)
+    return [(member, user) for member, user in query.order_by(Member.created_at.desc()).all()]
 
 
 def _initials(user: UserAccount) -> str:
     return f"{(user.first_name or ' ')[0]}{(user.last_name or ' ')[0]}".strip().upper() or "M"
 
 
-def _latest_per_member(db: Session, model, column="completed_at") -> dict[UUID, datetime]:
-    rows = db.query(model.member_id, func.max(getattr(model, column))).group_by(model.member_id).all()
+def _latest_per_member(db: Session, model, column="completed_at", member_id: UUID | None = None) -> dict[UUID, datetime]:
+    query = db.query(model.member_id, func.max(getattr(model, column)))
+    if member_id is not None:
+        query = query.filter(model.member_id == member_id)
+    rows = query.group_by(model.member_id).all()
     return {member_id: _aware(at) for member_id, at in rows}
 
 
-def _member_rows(db: Session) -> list[MemberRow]:
-    latest_hn: dict[UUID, HealthNumberAttempt] = {}
-    for attempt in db.query(HealthNumberAttempt).order_by(HealthNumberAttempt.completed_at.desc()).all():
-        latest_hn.setdefault(attempt.member_id, attempt)
-    tracker_latest = [_latest_per_member(db, model) for model in
+def _member_rows(db: Session, member_id: UUID | None = None) -> list[MemberRow]:
+    """Every member's row, or one member's when `member_id` is given (Member
+    360 used to build every member's row to show one)."""
+    latest_hn = {owner: attempts[0] for owner, attempts in newest_attempts(
+        db, per_member=1, member_ids=[member_id] if member_id is not None else None).items()}
+    tracker_latest = [_latest_per_member(db, model, member_id=member_id) for model in
                       (HealthNumberAttempt, BodyCompositionAttempt, BloodMarkerAttempt, HealthAssessmentAttempt, SimpleQuizAttempt)]
-    conversations = _latest_per_member(db, CompanionConversation, "last_message_at")
-    sessions = {user_id: _aware(at) for user_id, at in
-                db.query(AuthSession.user_id, func.max(AuthSession.last_seen_at)).group_by(AuthSession.user_id).all()}
+    conversations = _latest_per_member(db, CompanionConversation, "last_message_at", member_id=member_id)
+    accounts = _member_accounts(db, member_id)
+    session_query = db.query(AuthSession.user_id, func.max(AuthSession.last_seen_at))
+    if member_id is not None:
+        session_query = session_query.filter(AuthSession.user_id.in_([user.id for _, user in accounts]))
+    sessions = {user_id: _aware(at) for user_id, at in session_query.group_by(AuthSession.user_id).all()}
 
     rows: list[MemberRow] = []
-    for member, user in _member_accounts(db):
+    for member, user in accounts:
         hn = latest_hn.get(member.id)
         candidates = [d.get(member.id) for d in tracker_latest] + [conversations.get(member.id), sessions.get(user.id)]
         candidates = [c for c in candidates if c is not None]
@@ -521,8 +529,9 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
     now = _now()
     week = now - timedelta(days=7)
     month = now - timedelta(days=30)
-    rows = _active_rows(db)
-    names = {row.member_id: row.name for row in _member_rows(db)}
+    every = _member_rows(db)  # built once: it was built twice per visit
+    rows = [row for row in every if row.archived_at is None]
+    names = {row.member_id: row.name for row in every}
     # A row here is a member's name beside their health result, which is the
     # plainest disclosure in the console. Nothing enters this feed, or the
     # totals below it, for a member who has not shared.
@@ -688,7 +697,7 @@ def member_360(member_id: UUID, principal: CurrentPrincipal = Depends(require_ad
                db: Session = Depends(get_db),
                runtime: Runtime = Depends(get_runtime)) -> Member360Out:
     member, user = _member_or_404(db, member_id)
-    profile = next((r for r in _member_rows(db) if r.member_id == member_id), None)
+    profile = next(iter(_member_rows(db, member_id)), None)
     if profile is None:
         raise HTTPException(status_code=404, detail="That member was not found.")
     _apply_sharing(db, [profile])

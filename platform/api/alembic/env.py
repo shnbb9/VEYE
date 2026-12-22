@@ -8,7 +8,9 @@ from app.db.base import Base
 from app.db import registry  # noqa: F401 — every model, so the metadata is complete
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# ConfigParser treats "%" as interpolation, and a URL-encoded password
+# (%40, %2F ...) would make every migration fail before it starts.
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 if config.config_file_name:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata

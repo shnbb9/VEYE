@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -60,6 +61,13 @@ class SignUpInput:
     password: str
     phone: str | None = None
     postal_code: str | None = None
+
+
+@lru_cache(maxsize=1)
+def _timing_hash() -> str:
+    """A hash nobody's password matches, checked when there is no account, so
+    an unknown address costs the same argon2 time as a wrong password."""
+    return hash_password(new_token())
 
 
 def normalise_email(value: str) -> str:
@@ -132,8 +140,13 @@ class AuthService:
         if portal not in PORTALS:
             raise AuthError(400, "Unknown sign-in portal.")
         user = self.find_by_email(email)
-        # Same failure for an unknown address and a wrong password.
-        if user is None or not user.is_active or not verify_password(user.password_hash, password):
+        # Same failure for an unknown address and a wrong password, in the same
+        # time: without a hash to check, an unknown address answered at once
+        # and the delay alone said which addresses have an account.
+        if user is None or not user.password_hash:
+            verify_password(_timing_hash(), password)
+            raise AuthError(401, "That email address and password do not match.")
+        if not user.is_active or not verify_password(user.password_hash, password):
             raise AuthError(401, "That email address and password do not match.")
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(password)
@@ -219,6 +232,14 @@ class AuthService:
         # The address is proven by the provider now, so the account's own
         # verification is settled too.
         if user.email_verified_at is None:
+            # Never verified means whoever registered it never proved the
+            # mailbox. If that was somebody else, they still hold its password
+            # and a "remember me" session; the person who does own the address
+            # must not inherit an account a stranger can keep reading. Same
+            # rule as an invitation accepted over an unverified registration.
+            user.password_hash = hash_password(new_token())
+            user.pending_email = None
+            self.provider.revoke_all(self.db, user.id)
             user.email_verified_at = user.identity_linked_at
         self.db.flush()
         return user

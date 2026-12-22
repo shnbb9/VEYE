@@ -49,11 +49,14 @@ def _user(db: Session, principal: CurrentPrincipal) -> UserAccount:
 
 
 @router.post("/password", response_model=OkResponse)
-def change_my_password(payload: PasswordChangeRequest, principal: CurrentPrincipal = Depends(require_admin),
+def change_my_password(payload: PasswordChangeRequest, request: Request, principal: CurrentPrincipal = Depends(require_admin),
                        db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     """Change the console password from inside the console. This session
     survives; every other session of the account ends — including a member
     session the same person holds, because the password is shared."""
+    # Limited and counted before the current password is checked.
+    RateLimiter(db).enforce("reauthenticate", subject=str(principal.user_id), address=client_address(request))
+    db.commit()
     user = _user(db, principal)
     try:
         ended = auth.change_password(user, current_password=payload.current_password,

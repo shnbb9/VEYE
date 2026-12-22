@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, JSON, String
+from sqlalchemy import Index, DateTime, JSON, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +15,7 @@ class AdminAuditEntry(Base):
     reviews). Details never include member health content."""
 
     __tablename__ = "admin_audit_log"
+    __table_args__ = (Index("ix_admin_audit_log_entity", "entity_type", "entity_id", "created_at"), Index("ix_admin_audit_log_created", "created_at", "id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)

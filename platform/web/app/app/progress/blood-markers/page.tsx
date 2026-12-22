@@ -78,10 +78,13 @@ export default function BloodMarkersPage() {
   useEffect(() => {
     const input = toInput(form);
     if (!Object.keys(input).length) { setPreview(null); return; }
+    // A slow answer for what was typed earlier must not overwrite the
+    // calculation for what is in the form now.
+    let live = true;
     const timer = setTimeout(() => {
-      previewBloodMarkers(input).then(setPreview).catch(() => setPreview(null));
+      previewBloodMarkers(input).then((answer) => { if (live) setPreview(answer); }).catch(() => { if (live) setPreview(null); });
     }, 250);
-    return () => clearTimeout(timer);
+    return () => { live = false; clearTimeout(timer); };
   }, [form]);
 
   useEffect(() => {

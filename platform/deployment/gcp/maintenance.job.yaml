@@ -1,7 +1,8 @@
 # Scheduled maintenance as a Cloud Run Job — TEMPLATE, never applied here.
 #
-# `python -m app.jobs run all`: the prospect retention purge, outbox retries
-# and pending erasures. Every job is idempotent, so an overlapping or repeated
+# `python -m app.jobs run all`: the prospect retention purge, outbox retries,
+# pending erasures and housekeeping (rate-limit, idempotency, sign-in attempt,
+# dead session and spent token rows). Every job is idempotent, so an overlapping or repeated
 # execution does the work once. Exit status is non-zero when any job failed,
 # which marks the execution failed for alerting. Cloud Scheduler triggers it:
 #   gcloud scheduler jobs create http veye-maintenance --schedule="*/15 * * * *" \
@@ -20,6 +21,10 @@ spec:
     metadata:
       annotations:
         run.googleapis.com/cloudsql-instances: ${PROJECT_ID}:${REGION}:veye-${ENV}
+        # Cloud SQL has a private IP only: the job needs the same Direct VPC
+        # egress as the service, or it cannot reach the database at all.
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: private-ranges-only
     spec:
       taskCount: 1
       template:

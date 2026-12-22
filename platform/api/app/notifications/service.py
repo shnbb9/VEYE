@@ -130,8 +130,19 @@ class NotificationService:
             outbox.provider_message_id = result.message_id
             outbox.last_error = None
         else:
-            outbox.status = "failed"
+            # Not given up on: a relay that is briefly down, or credentials
+            # that are rotated an hour later, must not lose a verification or
+            # reset email for good. The scheduled delivery retries it with the
+            # same backoff as any other row, and only marks it failed after
+            # MAX_ATTEMPTS.
             outbox.last_error = result.error
+            if outbox.attempts >= MAX_ATTEMPTS:
+                outbox.status = FAILED
+                outbox.next_attempt_at = None
+            else:
+                outbox.status = RETRY
+                outbox.next_attempt_at = datetime.now(timezone.utc) + timedelta(
+                    minutes=BACKOFF_MINUTES[min(outbox.attempts, len(BACKOFF_MINUTES)) - 1])
         self.db.flush()
         return outbox
 

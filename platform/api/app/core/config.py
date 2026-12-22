@@ -42,6 +42,17 @@ class Settings(BaseSettings):
     # X-Forwarded-For (Cloud Run or the reference Nginx: 1). 0 = none: the
     # header is ignored, because then only a caller could have written it.
     trusted_proxy_hops: int = 0
+    # PostgreSQL connection pool, per process. Sized so that
+    # (db_pool_size + db_max_overflow) x the most instances stays below the
+    # Cloud SQL tier's max_connections; the defaults (5 + 5) x maxScale 10 = 100.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
+    db_pool_timeout_seconds: int = 10
+    # Server-side ceilings, PostgreSQL only: a runaway query or a request
+    # stuck on a row lock gives its connection back instead of holding it
+    # after Cloud Run has already answered 504.
+    db_statement_timeout_ms: int = 30_000
+    db_lock_timeout_ms: int = 10_000
     member_invitation_hours: int = 168  # a week: this one is an offer, not a key
     # Confirming a new email address: the link goes to the NEW address.
     email_change_hours: int = 24
@@ -234,7 +245,15 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        return self.environment.lower() in {"production", "prod"}
+        """Production rules (Secure cookies, HSTS, the real prospect key, no
+        demo seed, no QA cleanup, limits as written). A staging deployment
+        runs them too, and so does anything on Cloud Run whatever its
+        environment name says: a template once invited `staging` here, and
+        under the old test that silently meant development keys and
+        clear-text session cookies on a public host."""
+        if os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB"):
+            return True
+        return self.environment.strip().lower() in {"production", "prod", "staging", "stage"}
 
     @property
     def is_local(self) -> bool:

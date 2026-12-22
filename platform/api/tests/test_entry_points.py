@@ -34,7 +34,8 @@ def _run(args: list[str], env: dict) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, *args], cwd=API, env=env, capture_output=True, text=True, timeout=180)
 
 
-@pytest.mark.parametrize("job", ["purge-prospects", "deliver-outbox", "process-erasures", "replay-erasures", "reindex-knowledge", "all"])
+@pytest.mark.parametrize("job", ["purge-prospects", "deliver-outbox", "process-erasures", "housekeeping", "replay-erasures",
+                                 "reindex-knowledge", "all"])
 def test_every_scheduled_job_starts_on_its_own(job, own_database):
     result = _run(["-m", "app.jobs", "run", job, "--dry-run"], own_database)
     assert result.returncode == 0, result.stderr[-1500:]
@@ -44,7 +45,7 @@ def test_every_scheduled_job_starts_on_its_own(job, own_database):
 def test_the_whole_schedule_runs_for_real_too(own_database):
     result = _run(["-m", "app.jobs", "run", "all"], own_database)
     assert result.returncode == 0, result.stderr[-1500:] + result.stdout
-    assert result.stdout.count(": ok ") == 3, result.stdout
+    assert result.stdout.count(": ok ") == 4, result.stdout
 
 
 def test_a_production_job_refuses_to_run_on_laptop_defaults(own_database):

@@ -174,6 +174,12 @@ class MockLLMProvider:
     name = "mock"
     model = "veye-mock-1"
 
+    # The mock is a process-wide singleton and the deployed default, so what it
+    # remembers for tests has to stop growing: every request carries a whole
+    # prompt with a member's health summaries, and an unbounded list grew the
+    # instance until it was killed. The newest ones are all a test reads.
+    KEEP_REQUESTS = 100
+
     def __init__(self) -> None:
         self.requests: list[LLMRequest] = []
 
@@ -184,6 +190,8 @@ class MockLLMProvider:
     def complete(self, request: LLMRequest) -> LLMResponse:
         started = time.perf_counter()
         self.requests.append(request)
+        if len(self.requests) > self.KEEP_REQUESTS:
+            del self.requests[: len(self.requests) - self.KEEP_REQUESTS]
         user_turn = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
         passages = _section(request.system, "APPROVED KNOWLEDGE")
         context = _section(request.system, "MEMBER CONTEXT")

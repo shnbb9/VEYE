@@ -19,6 +19,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.assessments.models import HealthNumberAttempt
@@ -59,13 +60,30 @@ def compare(attempts: list[HealthNumberAttempt]) -> Trend:
     return Trend(state="improved" if delta < 0 else "worsened" if delta > 0 else "unchanged", delta=delta, **now, **then)
 
 
+def newest_attempts(db: Session, *, per_member: int, member_ids=None) -> dict[UUID, list[HealthNumberAttempt]]:
+    """Each member's newest Health Number attempts, newest first, at most
+    `per_member` of them.
+
+    Chosen in the database with a window function. Loading every attempt of
+    every member (answers JSON included) to keep one or two per member made
+    the Members list, Home and Member 360 grow with the whole history."""
+    ranked_query = select(HealthNumberAttempt.id.label("id"), func.row_number().over(
+        partition_by=HealthNumberAttempt.member_id,
+        order_by=(HealthNumberAttempt.completed_at.desc(), HealthNumberAttempt.created_at.desc(), HealthNumberAttempt.id),
+    ).label("rn"))
+    if member_ids is not None:
+        ranked_query = ranked_query.where(HealthNumberAttempt.member_id.in_(member_ids))
+    ranked = ranked_query.subquery()
+    found: dict[UUID, list[HealthNumberAttempt]] = {}
+    for attempt, _ in db.execute(
+            select(HealthNumberAttempt, ranked.c.rn).join(ranked, ranked.c.id == HealthNumberAttempt.id)
+            .where(ranked.c.rn <= per_member).order_by(HealthNumberAttempt.member_id, ranked.c.rn)).all():
+        found.setdefault(attempt.member_id, []).append(attempt)
+    return found
+
+
 def trends_for(db: Session, member_ids: set[UUID]) -> dict[UUID, Trend]:
     if not member_ids:
         return {}
-    found: dict[UUID, list[HealthNumberAttempt]] = {}
-    for attempt in (db.query(HealthNumberAttempt).filter(HealthNumberAttempt.member_id.in_(member_ids))
-                    .order_by(HealthNumberAttempt.completed_at.desc(), HealthNumberAttempt.created_at.desc()).all()):
-        kept = found.setdefault(attempt.member_id, [])
-        if len(kept) < 2:
-            kept.append(attempt)
+    found = newest_attempts(db, per_member=2, member_ids=member_ids)
     return {member_id: compare(found.get(member_id, [])) for member_id in member_ids}

@@ -72,6 +72,11 @@ const nextConfig: NextConfig = {
      from the environment so the local build, `next dev` and the acceptance
      suite are completely unaffected by it. */
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
+  /* The public pages read their approved HTML from content/public at request
+     time (/help renders on every request). The standalone image copies only
+     what the build traced; named here so the files are in it for certain and
+     /help cannot answer 500 in production for a file the trace missed. */
+  outputFileTracingIncludes: { "/*": ["./content/public/**/*"] },
   // The Docker preview is intentionally reachable on the local loopback host
   // as well as localhost; permit its development client to hydrate there.
   allowedDevOrigins: ["127.0.0.1"],

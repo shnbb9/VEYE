@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, and_, cast, false, func
+from sqlalchemy import Index, Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, and_, cast, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -68,6 +68,7 @@ class CompanionConversation(Base):
 
 class CompanionMessage(Base):
     __tablename__ = "companion_messages"
+    __table_args__ = (Index("ix_companion_messages_conversation_created", "conversation_id", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companion_conversations.id", ondelete="CASCADE"), index=True, nullable=False)
@@ -131,6 +132,7 @@ class CompanionPolicyDecision(Base):
     """Audit record of every policy gate evaluation."""
 
     __tablename__ = "companion_policy_decisions"
+    __table_args__ = (Index("ix_companion_policy_decisions_created_at", "created_at"), Index("ix_companion_policy_decisions_member_created", "member_id", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(index=True, nullable=False)

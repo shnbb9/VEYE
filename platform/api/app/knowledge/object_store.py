@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from app.storage.gcs import READ_TIMEOUT, WRITE_TIMEOUT, is_not_found
+
 _SAFE_KEY = re.compile(r"^[A-Za-z0-9._/-]+$")
 
 
@@ -124,18 +126,21 @@ class GcsKnowledgeObjectStore:
 
     def put(self, key: str, data: bytes, content_type: str) -> StoredObject:
         blob = self._ensure_bucket().blob(self._blob_name(key))
-        blob.upload_from_string(data, content_type=content_type)
+        blob.upload_from_string(data, content_type=content_type, timeout=WRITE_TIMEOUT)
         return StoredObject(key=key, byte_size=len(data), sha256=hashlib.sha256(data).hexdigest(),
                             content_type=content_type)
 
     def get(self, key: str) -> bytes:
         blob = self._ensure_bucket().blob(self._blob_name(key))
-        if not blob.exists():
-            raise ObjectNotFound(key)
-        return blob.download_as_bytes()
+        try:
+            return blob.download_as_bytes(timeout=READ_TIMEOUT)
+        except Exception as exc:
+            if is_not_found(exc):
+                raise ObjectNotFound(key) from exc
+            raise
 
     def exists(self, key: str) -> bool:
-        return bool(self._ensure_bucket().blob(self._blob_name(key)).exists())
+        return bool(self._ensure_bucket().blob(self._blob_name(key)).exists(timeout=READ_TIMEOUT))
 
     def describe(self) -> dict[str, object]:
         return {"provider": self.name, "bucket": self.bucket_name, "prefix": self.prefix or "(none)",

@@ -72,4 +72,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # Migrations are NOT run here. A container that migrates on start races every
 # other container in the revision; `alembic upgrade head` is a separate,
 # single-run job. See PRODUCTION_INFRASTRUCTURE.md.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*'"]
+#
+# No --proxy-headers / --forwarded-allow-ips='*': with '*' uvicorn replaces the
+# client address with the LEFTMOST X-Forwarded-For entry, which the caller
+# writes. The API reads X-Forwarded-For itself (VEYE_TRUSTED_PROXY_HOPS counts
+# only the entries our own proxies appended) and builds no URL from the
+# request's scheme, so uvicorn has nothing to rewrite.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

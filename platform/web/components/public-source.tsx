@@ -89,6 +89,15 @@ async function sourceMarkup(page: PublicPage) {
   );
 }
 
+/* The approved pages carry dozens of large pictures (the home page about
+   4 MB, Why Veye about 6.5 MB), all fetched at once. Every picture after the
+   first (the hero, which should arrive at once) waits until it is near the
+   screen. Nothing about how a page looks changes. */
+export function lazyImages(markup: string): string {
+  let seen = 0;
+  return markup.replace(/<img\b(?![^>]*\bloading=)/gi, (tag) => (seen++ === 0 ? tag : `${tag} loading="lazy" decoding="async"`));
+}
+
 function PublicFooter() {
   return <footer className="footer"><div className="container"><div className="footer__top">
     <div className="footer__brand"><img className="footer__logo" src="/assets/web/svg/veye-logo-footer.svg" alt="Veye" /></div>
@@ -100,7 +109,7 @@ function PublicFooter() {
 }
 
 export async function PublicSourcePage({ page }: { page: PublicPage }) {
-  const markup = await sourceMarkup(page);
+  const markup = lazyImages(await sourceMarkup(page));
   // `site` is the prototype's own body class; its scoped rules (.site a.btn--…) must still apply.
   const sheets = ["/marketing-css/website.css", ...(page !== "home" ? ["/marketing-css/pages.css"] : []), ...(page === "why" ? ["/marketing-css/why.css"] : [])];
   return <ScreenStyles sheets={sheets} fonts="https://fonts.googleapis.com/css2?family=Jost:wght@100;200&family=Kumbh+Sans:wght@100;200;300;400;500;600;700&family=Teachers:wght@400;500;600&family=Outfit:wght@500&display=swap"><div className="public-site site">
