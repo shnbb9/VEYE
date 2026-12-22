@@ -288,3 +288,23 @@ def test_qa_cleanup_removes_only_stamped_synthetic_members(admin_client):
     assert admin_sign_in(other_admin, "priya.ops@demo.veye.test", "PriyaOps!2026-local").status_code == 200
     assert other_admin.get("/api/v1/admin/requests").status_code == 200
     assert other_admin.get("/api/v1/auth/me").json()["admin"]["member_access"] is False
+
+
+def test_an_empty_sprout_conversation_is_not_listed_in_the_console(member_client, admin_client):
+    """Opening Sprout starts an empty conversation. The Conversations screen
+    does not list it, so Member 360 and the Home activity feed must not either:
+    their Open link used to land on a conversation nobody could see."""
+    assert member_client.get("/api/v1/companion/session").status_code == 200
+    member_id = member_client.account["member_id"]
+    empty = admin_client.get(f"/api/v1/admin/members/{member_id}").json()
+    assert empty["conversations"] == []
+    feed = admin_client.get("/api/v1/admin/overview").json()["recent_activity"]
+    assert not [row for row in feed if row["kind"] == "companion" and row["member_id"] == member_id]
+
+    assert member_client.post("/api/v1/companion/messages", json={"message": "What is inflammation?"}).status_code == 201
+    spoken = admin_client.get(f"/api/v1/admin/members/{member_id}").json()["conversations"]
+    assert len(spoken) == 1 and spoken[0]["message_count"] >= 2
+    listed = admin_client.get("/api/v1/admin/companion/conversations", params={"filter": "all"}).json()
+    assert spoken[0]["id"] in [row["id"] for row in listed]
+    feed = admin_client.get("/api/v1/admin/overview").json()["recent_activity"]
+    assert [row for row in feed if row["kind"] == "companion" and row["member_id"] == member_id]

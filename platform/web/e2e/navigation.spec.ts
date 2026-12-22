@@ -363,8 +363,9 @@ test.describe("Admin navigation crawl", () => {
     const id = await adityaId();
     for (const url of [`/admin/members/${id}`, `/admin/members/${id}?tab=journal`, "/admin/requests?view=all", "/admin/settings?section=product", "/admin/companion/settings/advanced/audit"]) {
       await open(page, url);
-      const pathname = url.split("?")[0];
-      await expect(page).toHaveURL((u) => u.pathname === "/admin/login" && u.searchParams.get("next") === pathname);
+      // The whole address comes back after sign-in, query included: an emailed
+      // link's ?tab= or ?conversation= is what it was sent to open.
+      await expect(page).toHaveURL((u) => u.pathname === "/admin/login" && u.searchParams.get("next") === url);
     }
     // the member sign-in never receives an admin destination and vice versa
     await open(page, "/app/settings");

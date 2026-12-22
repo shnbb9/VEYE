@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN, ADITYA } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, open } from "../fixtures/helpers";
+import { adminSignIn, expectAdminHome, memberSignIn, open } from "../fixtures/helpers";
 
 /* Shape guards for console screens whose defects a content test cannot see:
    a table wider than the card holding it, a date broken across lines, a window
@@ -76,7 +76,20 @@ test("the audit log says which window of itself it is showing", async ({ page })
   }
 });
 
-test("Member 360 keeps a date and a member's name on one line", async ({ page }) => {
+test("Member 360 keeps a date and a member's name on one line", async ({ browser, page }) => {
+  // The Companion tab lists only conversations with messages, so Aditya says
+  // something first rather than relying on what earlier tests left behind.
+  const member = await (await browser.newContext()).newPage();
+  await memberSignIn(member, ADITYA.email, ADITYA.password);
+  await expect(member).toHaveURL(/\/app/);
+  await open(member, "/app/companion");
+  await expect(member.locator(".msg-row.bot").first()).toBeVisible();
+  const answered = member.waitForResponse((r) => r.url().endsWith("/api/v1/companion/messages") && r.request().method() === "POST");
+  await member.locator("#chatInput").fill("What is inflammation?");
+  await member.locator("#chatInput").press("Enter");
+  expect((await answered).ok()).toBeTruthy();
+  await member.context().close();
+
   await open(page, "/admin/members");
   await page.getByRole("link", { name: ADITYA.firstName, exact: false }).first().click();
   await expect(page).toHaveURL(/\/admin\/members\/[0-9a-f-]{36}/);

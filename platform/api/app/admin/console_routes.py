@@ -546,7 +546,10 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
             result, _ = _attempt_result(kind, attempt)
             activity.append(ActivityRow(at=_aware(attempt.completed_at), member_id=attempt.member_id,
                                         member_name=names.get(attempt.member_id, "Member"), kind=kind, summary=result))
-    for conversation in db.query(CompanionConversation).order_by(CompanionConversation.last_message_at.desc()).limit(12).all():
+    # Opening Sprout starts an empty conversation; it is not activity, and the
+    # Conversations screen does not list it, so no link may lead to it.
+    for conversation in (db.query(CompanionConversation).filter(CompanionConversation.message_count > 0)
+                         .order_by(CompanionConversation.last_message_at.desc()).limit(12).all()):
         activity.append(ActivityRow(at=_aware(conversation.last_message_at), member_id=conversation.member_id,
                                     member_name=names.get(conversation.member_id, "Member"), kind="companion",
                                     summary=f"Sprout conversation · {conversation.message_count} messages"))
@@ -681,10 +684,13 @@ def members(
         "trend": lambda r: r.trend.delta,
     }
     # A member with nothing to sort by goes last whichever way the column runs,
-    # and the id settles ties, so a row is on exactly one page.
+    # and the id settles ties, so a row is on exactly one page. Ties turn
+    # round with the column: equal values (several members on 1.0) once stayed
+    # put, and pressing a header twice then changed nothing on screen.
     key = keys[sort]
     rows.sort(key=lambda r: str(r.member_id))
-    present = sorted((r for r in rows if key(r) is not None), key=key, reverse=(direction == "desc"))
+    present = sorted((r for r in rows if key(r) is not None), key=lambda r: (key(r), str(r.member_id)),
+                     reverse=(direction == "desc"))
     rows = present + [r for r in rows if key(r) is None]
     total = len(rows)
     start = (page - 1) * page_size
@@ -704,7 +710,8 @@ def member_360(member_id: UUID, principal: CurrentPrincipal = Depends(require_ad
     titles = {flow.key: flow.title for flow in db.query(GuidedFlow).all()}
     sessions = (db.query(MemberGuidedFlowSession).filter(MemberGuidedFlowSession.member_id == member_id)
                 .order_by(MemberGuidedFlowSession.updated_at.desc()).all())
-    conversations = (db.query(CompanionConversation).filter(CompanionConversation.member_id == member_id)
+    conversations = (db.query(CompanionConversation).filter(CompanionConversation.member_id == member_id,
+                                                            CompanionConversation.message_count > 0)
                      .order_by(CompanionConversation.last_message_at.desc()).limit(20).all())
 
     # The member's decision, read now rather than remembered: withdrawing has
