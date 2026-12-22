@@ -91,11 +91,12 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     await expect(page.locator(".fdx-photo-btn")).toBeEnabled();
     await expect(page.locator(".fdx-photo")).not.toContainText("In Development");
 
-    // Typing shows the prototype estimate (yoghurt + nut rows of its fixed table).
+    // No nutrition figure anywhere: the prototype's estimate is a fixed table,
+    // not the food entered, and is hidden until a real source exists (owner,
+    // 22 Dec 2026).
     await page.locator("#fdxWhat").fill("Greek yoghurt with walnuts");
-    await expect(page.locator("#fdxMacros")).toBeVisible();
-    await expect(page.locator("#fdxMacK")).toHaveText("282");
-    await expect(page.locator("#fdxMacros")).toContainText("Prototype estimate from your description");
+    await expect(page.locator("#fdxMacros")).toHaveCount(0);
+    await expect(page.locator(".fdx-blurb").first()).not.toContainText("macronutrient");
 
     // Required time is enforced, with the prototype's wording.
     await page.getByRole("button", { name: "Add Entry" }).click();
@@ -109,11 +110,10 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     const meals = page.getByTestId("diary-meals");
     await expect(meals.locator(".fdx-meal")).toHaveCount(1);
     await expect(meals).toContainText("Greek yoghurt with walnuts");
-    await expect(meals.locator(".fdx-meal-macros").first()).toHaveText("P 16g · C 14g · F 18g · 282 kcal");
+    await expect(meals.locator(".fdx-meal-macros")).toHaveCount(0);
     await expect(meals).toContainText("Hungry");
     await expect(meals).toContainText("Relaxed");
-    await expect(page.locator("#fdxSummary")).toContainText("1 meal logged · Protein 16g · Carbs 14g · Fat 18g · 282 kcal (prototype estimates)");
-    await expect(page.locator("#fdxMacros")).toBeHidden();   // the form clears
+    await expect(page.locator("#fdxSummary")).toHaveText("1 meal logged");
 
     await page.locator("#fdxWhat").fill("Baked salmon, broccoli and quinoa");
     await page.locator("#fdxTime").fill("19:10");
@@ -128,12 +128,12 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     await page.locator("#fdxWhat").fill("Greek yoghurt with walnuts and blueberries");
     await page.getByRole("button", { name: "Update Entry" }).click();
     await expect(meals).toContainText("blueberries");
-    await expect(meals.locator(".fdx-meal-macros").first()).toHaveText("P 17g · C 34g · F 18g · 366 kcal");
     await expect(page.getByRole("button", { name: "Add Entry" })).toBeVisible();
 
     // Give me feedback: the prototype's fixed rules over the saved entries.
     await page.getByRole("button", { name: "Give me feedback" }).click();
-    await expect(page.locator("#fdxFeedbackText")).toContainText("You logged 2 meals — roughly 47g protein, 72g carbs and 27g fat (719 kcal).");
+    await expect(page.locator("#fdxFeedbackText")).toContainText("You logged 2 meals for this day.");
+    await expect(page.locator("#fdxFeedbackText")).not.toContainText("kcal");
     // Save marks the day; History says so.
     await page.getByRole("button", { name: "Save", exact: true }).click();
     // visible, not only present: the words are in the page before the server has answered
@@ -145,7 +145,8 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     await expect(meals.locator(".fdx-meal")).toHaveCount(2);
     await page.getByRole("button", { name: /^History/ }).click();
     await expect(page.locator(".fdx-hist-row")).toHaveCount(1);
-    await expect(page.locator(".fdx-hist-row").first()).toContainText("2 meals · ~719 kcal · saved");
+    await expect(page.locator(".fdx-hist-row").first()).toContainText("2 meals · saved");
+    await expect(page.locator(".fdx-hist-row").first()).not.toContainText("kcal");
 
     // Remove one.
     await meals.locator(".fdx-meal").last().getByRole("button", { name: "Remove" }).click();

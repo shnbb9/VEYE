@@ -72,7 +72,14 @@ export function sleepHoursValid(hours: string): boolean {
 /** Per Arnold's Figma review comments: a step can't be advanced until answered. */
 export function isAnswered(screen: Screen, a: Answers): boolean {
   switch (screen.type) {
-    case "checkbox": return (a[screen.id] as string[]).length > 0;
+    case "checkbox": {
+      // "Other" needs its write-in, as the dietary-preference question already
+      // asks (UAT 22 Dec 2026: an empty Other on goals and plans went through).
+      const chosen = a[screen.id] as string[];
+      if (chosen.length === 0) return false;
+      const other = screen.id === "goals" ? a.goalsOther : a.plansOther;
+      return !chosen.includes("Other") || (other ?? "").trim() !== "";
+    }
     case "radio": return a.activity !== "";
     case "yesno": return a[screen.id] === "yes" || a[screen.id] === "no";
     case "sleep": return !!a.sleep.enough && !!a.sleep.well && sleepHoursValid(a.sleep.hours);

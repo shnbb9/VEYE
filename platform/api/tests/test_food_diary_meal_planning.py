@@ -104,13 +104,14 @@ def test_feedback_is_the_prototype_text(member_client):
     _meal(member_client, day, "08:00", "Eggs", ["Tired", "Hungry"])
     _meal(member_client, day, "12:00", "chicken", ["Hungry"])
     text = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()["text"]
-    assert text == ('You logged 2 meals — roughly 32g protein, 1g carbs and 8g fat (204 kcal). '
+    # No nutrition figure: the estimate is not the food entered (owner, 22 Dec 2026).
+    assert text == ('You logged 2 meals for this day. '
                     'Before eating you most often felt "hungry" — noting that pattern over time is exactly what the diary is for. '
                     'Keep logging each day and your entries build the picture your Veye plan works from.')
     single = "2026-10-07"
     _meal(member_client, single, "08:00", "Eggs")
     assert member_client.get(f"{DIARY}/feedback", params={"date": single}).json()["text"] == (
-        "You logged 1 meal — roughly 6g protein, 1g carbs and 5g fat (73 kcal). "
+        "You logged 1 meal for this day. "
         "Keep logging each day and your entries build the picture your Veye plan works from.")
 
 

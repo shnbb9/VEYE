@@ -97,6 +97,12 @@ function useReveal(name: string) {
   return [ref, reveal] as const;
 }
 
+/* The prototype's per-meal macro estimate is a fixed food table, not the food
+   entered ("a glass of water" came out at 297 kcal in UAT). Hidden until a real
+   nutrition source is chosen (owner, 22 Dec 2026); the entries, feelings, notes
+   and photos are untouched. Turning this back on restores the approved screen. */
+const SHOW_ESTIMATES = false;
+
 export default function FoodDiaryPage() {
   return <Suspense fallback={null}><FoodDiary /></Suspense>;
 }
@@ -108,6 +114,8 @@ function FoodDiary() {
   const toast = useToast();
   const today = localDateKey();
   const [date, setDate] = useState(dayInAddress);
+  // Day keys compare as text (YYYY-MM-DD). A meal is eaten today or earlier.
+  const future = date > today;
   const [day, setDay] = useState<DiaryDay | null>(null);
   // Every logged or saved day, kept while another day loads so neither the
   // list nor the month empties in between.
@@ -184,6 +192,7 @@ function FoodDiary() {
   // is a request the API answers with a session lookup. The turn counter
   // still drops any answer that is not for the newest text.
   function preview(what: string) {
+    if (!SHOW_ESTIMATES) return;
     const turn = ++estimateTurn.current;
     if (estimateTimer.current) clearTimeout(estimateTimer.current);
     if (!what.trim()) { setMacros(null); return; }
@@ -381,7 +390,9 @@ function FoodDiary() {
   return (
     <>
       <h1 className="fd-title">Food Diary</h1>
-      <p className="fdx-blurb">Note the time, macronutrient content, and how you felt before you ate on the left, and your day summary will update on the right.</p>
+      <p className="fdx-blurb">{SHOW_ESTIMATES
+        ? "Note the time, macronutrient content, and how you felt before you ate on the left, and your day summary will update on the right."
+        : "Note the time and how you felt before you ate on the left, and your day summary will update on the right."}</p>
       <p className="fdx-blurb fdx-visible" data-testid="diary-visible">The Veye team can see your food diary and its photos, so they can help you.</p>
 
       <div className="fdx-layout">
@@ -440,7 +451,7 @@ function FoodDiary() {
 
           {/* Deterministic macro ESTIMATE from the description (the prototype's
               fixed food table and fallback), clearly labelled. */}
-          <div className="fdx-macros" id="fdxMacros" hidden={!macros}>
+          {SHOW_ESTIMATES && <div className="fdx-macros" id="fdxMacros" hidden={!macros}>
             <span className="fdx-label">Estimated macros</span>
             <div className="fdx-macro-chips">
               <span className="fdx-chip fdx-chip--p">Protein <b id="fdxMacP">{macros?.protein_g ?? 0}</b>g</span>
@@ -449,7 +460,7 @@ function FoodDiary() {
               <span className="fdx-chip fdx-chip--k"><b id="fdxMacK">{macros?.kcal ?? 0}</b> kcal</span>
             </div>
             <p className="fdx-macro-note">Prototype estimate from your description &mdash; not a nutritional analysis or a live AI service.</p>
-          </div>
+          </div>}
 
           <fieldset className="fdx-feelings">
             <legend className="fdx-label">How did you feel before you ate? <span className="fdx-req">&mdash; choose all that apply</span></legend>
@@ -468,10 +479,11 @@ function FoodDiary() {
           <textarea className="fdx-input fdx-textarea" id="fdxNotes" rows={2} placeholder="Anything worth remembering about this meal" maxLength={2000}
                     value={form.notes} onChange={(event) => { const value = event.target.value; setForm((current) => ({ ...current, notes: value })); }} />
 
-          {date !== today && (
+          {date !== today && !future && (
             <p className="fdx-macro-note fdx-target" data-testid="diary-target">{editing ? "From" : "This will be added to"} {shortDay(date)}.</p>
           )}
-          <button className="btn-primary fdx-add" id="fdxAdd" type="button" disabled={saving} aria-busy={saving} onClick={() => void submit()}>{saving ? "Saving…" : editing ? "Update Entry" : "Add Entry"}</button>
+          {future && <p className="fdx-macro-note fdx-target" data-testid="diary-future">{shortDay(date)} has not happened yet. Meals are logged for today or an earlier day.</p>}
+          <button className="btn-primary fdx-add" id="fdxAdd" type="button" disabled={saving || future} aria-busy={saving} onClick={() => void submit()}>{saving ? "Saving…" : editing ? "Update Entry" : "Add Entry"}</button>
           <p className="fdx-err" id="fdxErr" role="alert" hidden={!error}>{error}</p>
         </section>
 
@@ -481,9 +493,9 @@ function FoodDiary() {
             <h2 className="fdx-panel-title" id="fdxRightTitle" ref={dayTitle}>Your day</h2>
             <div className="fdx-date-nav">
               <button className="fdx-date-arrow" id="fdxPrevDay" type="button" aria-label="Previous day" onClick={() => void goTo(addDays(date, -1))}>&lsaquo;</button>
-              <input className="fdx-input fdx-date" id="fdxDate" type="date" aria-label="Diary date" value={date}
+              <input className="fdx-input fdx-date" id="fdxDate" type="date" aria-label="Diary date" value={date} max={today}
                      onChange={(event) => { if (isDayKey(event.target.value)) void goTo(event.target.value); }} />
-              <button className="fdx-date-arrow" id="fdxNextDay" type="button" aria-label="Next day" onClick={() => void goTo(addDays(date, 1))}>&rsaquo;</button>
+              <button className="fdx-date-arrow" id="fdxNextDay" type="button" aria-label="Next day" disabled={date >= today} onClick={() => void goTo(addDays(date, 1))}>&rsaquo;</button>
             </div>
           </div>
 
@@ -500,7 +512,8 @@ function FoodDiary() {
 
           <div className="fdx-summary" id="fdxSummary" aria-live="polite">
             {/* one text node per run, as the prototype's innerHTML has, so the text shapes (kerns) identically */}
-            {meals.length > 0 && totals && <><b>{meals.length}</b>{` meal${meals.length === 1 ? "" : "s"} logged · Protein `}<b>{`${totals.protein_g}g`}</b>{" · Carbs "}<b>{`${totals.carbs_g}g`}</b>{" · Fat "}<b>{`${totals.fat_g}g`}</b>{" · "}<b>{totals.kcal}</b>{" kcal "}<span className="fdx-summary-note">(prototype estimates)</span></>}
+            {meals.length > 0 && !SHOW_ESTIMATES && <><b>{meals.length}</b>{` meal${meals.length === 1 ? "" : "s"} logged`}</>}
+            {meals.length > 0 && totals && SHOW_ESTIMATES && <><b>{meals.length}</b>{` meal${meals.length === 1 ? "" : "s"} logged · Protein `}<b>{`${totals.protein_g}g`}</b>{" · Carbs "}<b>{`${totals.carbs_g}g`}</b>{" · Fat "}<b>{`${totals.fat_g}g`}</b>{" · "}<b>{totals.kcal}</b>{" kcal "}<span className="fdx-summary-note">(prototype estimates)</span></>}
           </div>
 
           <div className="fdx-empty" id="fdxEmpty" hidden={!ready || meals.length > 0}>
@@ -513,7 +526,7 @@ function FoodDiary() {
               <article className={`fdx-meal${editing === meal.id ? " is-editing" : ""}`} key={meal.id}>
                 <div className="fdx-meal-top">
                   <span className="fdx-meal-time">{meal.meal_time}</span>
-                  <span className="fdx-meal-macros">{`P ${meal.protein_g}g · C ${meal.carbs_g}g · F ${meal.fat_g}g · ${meal.kcal} kcal`}</span>
+                  {SHOW_ESTIMATES && <span className="fdx-meal-macros">{`P ${meal.protein_g}g · C ${meal.carbs_g}g · F ${meal.fat_g}g · ${meal.kcal} kcal`}</span>}
                 </div>
                 <p className="fdx-meal-what">{meal.description}</p>
                 {meal.photo_version && (
@@ -570,7 +583,7 @@ function FoodDiary() {
                 <button className={`fdx-hist-row${row.entry_date === date ? " is-open" : ""}`} key={row.entry_date} data-fdx-day={row.entry_date} type="button"
                         aria-current={row.entry_date === date ? "date" : undefined}
                         onClick={() => void goTo(row.entry_date).then((opened) => { if (opened || row.entry_date === date) setHistory((now) => ({ ...now, open: false })); })}>
-                  <b>{row.entry_date}</b><span>{`${row.meals} meal${row.meals === 1 ? "" : "s"} · ~${row.kcal} kcal${row.saved ? " · saved" : ""}`}</span>
+                  <b>{row.entry_date}</b><span>{`${row.meals} meal${row.meals === 1 ? "" : "s"}${SHOW_ESTIMATES ? ` · ~${row.kcal} kcal` : ""}${row.saved ? " · saved" : ""}`}</span>
                 </button>
               )) : days && <p className="fdx-macro-note">No saved days yet.</p>}
             </div>

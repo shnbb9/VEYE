@@ -240,7 +240,7 @@ test.describe("the diary's calendar", () => {
     ["America/Los_Angeles", "2026-03-01T07:30:00Z", "2026-02-28"],   // still February there
     ["Pacific/Auckland", "2026-02-28T11:30:00Z", "2026-03-01"],      // already March there
     ["America/New_York", "2026-03-08T16:00:00Z", "2026-03-08"],      // the clocks went forward that morning
-    ["Asia/Kolkata", "2026-12-31T19:00:00Z", "2027-01-01"],          // the new year, there only
+    ["Asia/Kolkata", "2025-12-31T19:00:00Z", "2026-01-01"],          // the new year, there only (a past one: the API refuses a day that has not come)
   ] as const) {
     test(`today is the member's own day in ${timezoneId}`, async ({ browser }) => {
       const page = await member(browser, { timezoneId, now });
@@ -329,6 +329,23 @@ test.describe("the diary's calendar", () => {
 });
 
 test.describe("opening another day", () => {
+  test("a day that has not happened yet takes no meal, on the screen or through the API", async ({ browser }) => {
+    // UAT 22 Dec 2026: meals were saved for tomorrow and for March.
+    const page = await member(browser, { timezoneId: "UTC", now: NOON });
+    await openDiary(page);
+    await openDay(page, "2026-11-25");
+    await expect(page.locator("#fdxNextDay")).toBeDisabled();
+    await expect(page.locator("#fdxDate")).toHaveAttribute("max", "2026-11-25");
+    await openDiary(page, "?date=2026-11-26");
+    await openDay(page, "2026-11-26");
+    await expect(page.getByTestId("diary-future")).toBeVisible();
+    await expect(page.locator("#fdxAdd")).toBeDisabled();
+    const refused = await sendAs(page, "POST", "/api/v1/members/me/food-diary",
+      { entry_date: "2030-03-01", meal_time: "13:00", description: "Lunch", feelings: [], notes: "" });
+    expect(refused.status).toBe(422);
+    await page.context().close();
+  });
+
   test("a meal being edited asks before it is left, and a new one keeps its words and says its day", async ({ browser }) => {
     const page = await member(browser, { timezoneId: "UTC", now: NOON });
     await openDiary(page);

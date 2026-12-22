@@ -52,6 +52,10 @@ class InvitationOut(BaseModel):
     member_id: UUID | None
     delivery: str | None            # queued | sending | retry | sent | failed
     delivery_error: str | None
+    # The address already has a member account nobody has verified. The
+    # invitation then lets the mailbox's owner confirm that account; no second
+    # one is made (UAT 22 Dec 2026: the console said only "on its way").
+    confirms_existing: bool = False
 
 
 class InvitationsPage(BaseModel):
@@ -97,9 +101,17 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _out(row: MemberInvitation, outbox: NotificationOutbox | None) -> InvitationOut:
+def _unverified_members(db: Session, emails) -> set[str]:
+    wanted = {e for e in emails if e}
+    if not wanted:
+        return set()
+    return {u.email for u in db.query(UserAccount).filter(UserAccount.email.in_(wanted), UserAccount.member_id.is_not(None),
+                                                          UserAccount.email_verified_at.is_(None)).all()}
+
+
+def _out(row: MemberInvitation, outbox: NotificationOutbox | None, existing: set[str] | None = None) -> InvitationOut:
     status = row.status(_now())
-    return InvitationOut(
+    return InvitationOut(confirms_existing=row.email in (existing or set()),
         id=row.id, email=row.email, name=f"{row.first_name} {row.last_name}".strip(), status=status,
         status_label=STATUS_LABELS[status], invited_by=row.invited_by_name, created_at=aware(row.created_at),
         last_sent_at=aware(row.last_sent_at), sent_count=row.sent_count, expires_at=aware(row.expires_at),
@@ -140,7 +152,8 @@ def list_invitations(
     shown = rows[start:start + page_size]
     ids = [r.outbox_id for r in shown if r.outbox_id]
     boxes = {b.id: b for b in db.query(NotificationOutbox).filter(NotificationOutbox.id.in_(ids)).all()} if ids else {}
-    return InvitationsPage(rows=[_out(r, boxes.get(r.outbox_id)) for r in shown], total=len(rows), page=page,
+    existing = _unverified_members(db, [r.email for r in shown])
+    return InvitationsPage(rows=[_out(r, boxes.get(r.outbox_id), existing) for r in shown], total=len(rows), page=page,
                            page_size=page_size, counts=counts)
 
 
@@ -151,7 +164,7 @@ def _send_and_answer(db: Session, notifications: NotificationService, row: Membe
     if row.outbox_id:
         notifications.dispatch(row.outbox_id)
     db.refresh(row)
-    return _out(row, db.get(NotificationOutbox, row.outbox_id) if row.outbox_id else None)
+    return _out(row, db.get(NotificationOutbox, row.outbox_id) if row.outbox_id else None, _unverified_members(db, [row.email]))
 
 
 @admin_router.post("", response_model=InvitationOut, status_code=201)

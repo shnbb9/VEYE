@@ -145,7 +145,9 @@ function MemberFrame({ children }: { children: ReactNode }) {
             <div className="topbar-actions">
               <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash("Notifications are not connected yet — nothing is waiting for you")}>
                 <NavIcon name="bell" />
-                <span className="badge-dot" />
+                {/* No unread dot while notifications are not connected: it told
+                    every member something was waiting when nothing was (UAT
+                    22 Dec 2026). It comes back with the feature. */}
               </button>
               <Link className="icon-btn" href="/app/companion" aria-label="Open Veye Companion chat">
                 <NavIcon name="chat" />

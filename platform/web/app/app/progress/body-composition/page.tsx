@@ -71,6 +71,16 @@ export default function BodyCompositionPage() {
     }).catch((reason: Error) => setError(reason.message));
   }, []);
 
+  // Each field updates from the latest values, and marks the measurement as
+  // begun in the same step. The first edit used to be lost: a listener on the
+  // whole section set "touched" from the input event while the field wrote a
+  // copy of the values from before it (found 22 Dec 2026: typing 150 into 145
+  // gave 14550).
+  function edit(patch: Partial<Values>) {
+    setTouched(true);
+    setValues((current) => ({ ...current, ...patch }));
+  }
+
   function chooseSex(next: Sex) {
     setSex(next);
     // image shows both tape points; only the fourth input changes meaning
@@ -92,7 +102,12 @@ export default function BodyCompositionPage() {
       : { sex: "Man", weight, height, waist, wrist: fourth };
     setSaving(true);
     try {
-      const saved = await calculateBodyComposition(input);
+      const result = await calculateBodyComposition(input);
+      // The calculation answers with the result, not the measurements; the
+      // card reads the weight from them, so keep what was just submitted
+      // (UAT 22 Dec: the Weight row showed "—" until a reload).
+      const { sex: _sex, ...measurements } = input;
+      const saved = { ...result, measurements };
       setHistory((current) => ({ member_id: saved.member_id, latest: saved, history: [saved, ...(current?.history ?? [])] }));
       setShowResult(true);
       setTouched(false);
@@ -113,7 +128,7 @@ export default function BodyCompositionPage() {
       </header>
 
       {!showResult && (
-        <section className="bmi-wrap fade-in d1" onInputCapture={() => setTouched(true)} onClickCapture={(event) => { if ((event.target as HTMLElement).closest("button")) setTouched(true); }}>
+        <section className="bmi-wrap fade-in d1" onClickCapture={(event) => { if ((event.target as HTMLElement).closest("button")) setTouched(true); }}>
           <h2 className="bmi-title">Choose the biology that best describes you</h2>
           <div className="bmi-toggle" role="group" aria-label="Biology">
             <button className={`bmi-toggle-btn${sex === "female" ? " active" : ""}`} type="button" aria-pressed={sex === "female"} onClick={() => chooseSex("female")}>Woman</button>
@@ -122,8 +137,8 @@ export default function BodyCompositionPage() {
 
           <div className="bmi-stage">
             <div className="bmi-col bmi-col-left">
-              <Field id="bmi_weight" label="Weight" hint={COPY.weight} step={5} value={values.weight} onChange={(weight) => setValues({ ...values, weight })} />
-              <Field id="bmi_waist" label="Waist" hint={sex === "female" ? COPY.waistFemale : COPY.waistMale} step={0.5} value={values.waist} onChange={(waist) => setValues({ ...values, waist })} />
+              <Field id="bmi_weight" label="Weight" hint={COPY.weight} step={5} value={values.weight} onChange={(weight) => edit({ weight })} />
+              <Field id="bmi_waist" label="Waist" hint={sex === "female" ? COPY.waistFemale : COPY.waistMale} step={0.5} value={values.waist} onChange={(waist) => edit({ waist })} />
             </div>
 
             {/* ILLUSTRATION NOTE (client, 20 Aug 2026): the female figure needs
@@ -134,8 +149,8 @@ export default function BodyCompositionPage() {
             </div>
 
             <div className="bmi-col bmi-col-right">
-              <Field id="bmi_height" label="Height" hint={COPY.height} step={0.5} value={values.height} onChange={(height) => setValues({ ...values, height })} />
-              <Field id="bmi_fourth" label={sex === "female" ? "Hips" : "Wrist"} hint={sex === "female" ? COPY.hips : COPY.wrist} step={0.5} value={values.fourth} onChange={(fourth) => setValues({ ...values, fourth })} />
+              <Field id="bmi_height" label="Height" hint={COPY.height} step={0.5} value={values.height} onChange={(height) => edit({ height })} />
+              <Field id="bmi_fourth" label={sex === "female" ? "Hips" : "Wrist"} hint={sex === "female" ? COPY.hips : COPY.wrist} step={0.5} value={values.fourth} onChange={(fourth) => edit({ fourth })} />
             </div>
           </div>
 

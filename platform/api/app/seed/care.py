@@ -99,6 +99,14 @@ CARE_ITEMS = [
 ]
 
 
+# UAT 22 Dec 2026: password reset by email has existed since September; the
+# answer still told members to wait for it.
+FAQ_BODIES_BEFORE = {
+    "i_forgot_my_password": ("Use the show/hide control in the password field to confirm what you have typed. Password resets "
+                             "will be available from the sign-in screen; until then, email us and we will help you back in."),
+}
+
+
 def seed_care(db: Session | None = None) -> dict[str, int]:
     own = db is None
     db = db or SessionLocal()
@@ -142,6 +150,15 @@ def seed_care(db: Session | None = None) -> dict[str, int]:
                                     updated_by=SEED_BY, published_at=now if status == STATUS_PUBLISHED else None,
                                     published_by=SEED_BY if status == STATUS_PUBLISHED else None))
                 created["content_entries"] += 1
+        # Help answers this seed wrote whose words have since gone out of date.
+        # Only a row nobody has edited follows: a console edit stays as written.
+        for key, before in FAQ_BODIES_BEFORE.items():
+            current = next((e["body"] for e in HELP_FAQ if e["key"] == key), None)
+            row = db.query(ContentEntry).filter(ContentEntry.group == "help_faq", ContentEntry.key == key).first()
+            if current is None or row is None or row.updated_by != SEED_BY or row.body != before:
+                continue
+            row.body = current
+            created["content_entries_upgraded"] = created.get("content_entries_upgraded", 0) + 1
         # Sprout's welcome lines are edited in Companion → Settings (companion_settings)
         # and were duplicated here by the 19 Sep seed; retire the copies so there is
         # one place to change them. Only untouched seed rows are archived.

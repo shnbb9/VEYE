@@ -516,6 +516,13 @@ class AuthService:
     def check_password(self, password: str) -> None:
         if len(password) < self.settings.password_min_length:
             raise AuthError(422, f"Choose a password of at least {self.settings.password_min_length} characters.")
+        # Length alone let twelve spaces, or one letter twelve times, through
+        # (UAT 22 Dec 2026). These are refused; anything with some variety is
+        # still the person's choice.
+        if not password.strip():
+            raise AuthError(422, "A password cannot be only spaces.")
+        if len(set(password)) < 5:
+            raise AuthError(422, "Choose a password with at least 5 different characters, not one character repeated.")
         if len(password) > 256:
             raise AuthError(422, "That password is too long.")
 

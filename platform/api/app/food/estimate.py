@@ -88,7 +88,10 @@ def day_feedback(meals: list[tuple[MacroEstimate, list[str]]]) -> str:
     f = sum(m.fat_g for m, _ in meals)
     k = sum(m.kcal for m, _ in meals)
     count = len(meals)
-    bits = [f"You logged {count} meal{'' if count == 1 else 's'} — roughly {p}g protein, {c}g carbs and {f}g fat ({k} kcal)."]
+    # The macro estimate is not shown to members (owner, 22 Dec 2026: it is a
+    # fixed table, not the food entered), so the feedback does not quote it.
+    del p, c, f, k
+    bits = [f"You logged {count} meal{'' if count == 1 else 's'} for this day."]
     feelings = [feeling for _, chosen in meals for feeling in chosen]
     if feelings:
         counts: dict[str, int] = {}

@@ -103,7 +103,7 @@ export function DiaryCalendar({ selected, today, days, onSelect }: {
       </div>
       <p className="fdxcal-day" data-testid="diary-calendar-day">
         <b>{shortDay(selected)}</b>{" "}
-        {open && open.meals > 0 ? `${mealsOf(open.meals)} · ~${open.kcal} kcal${open.saved ? " · saved" : ""}`
+        {open && open.meals > 0 ? `${mealsOf(open.meals)}${open.saved ? " · saved" : ""}`
           : open?.saved ? "Saved, with nothing logged." : days === null ? "" : "Nothing logged on this day."}
       </p>
     </div>

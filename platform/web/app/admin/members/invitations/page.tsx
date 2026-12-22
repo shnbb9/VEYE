@@ -25,8 +25,11 @@ export default function InvitationsPage() {
 }
 
 function said(invitation: MemberInvitation): string {
+  const existing = invitation.confirms_existing
+    ? " This address already has a member account that was never verified: accepting the invitation confirms that account, and no second one is made."
+    : "";
   return invitation.delivery === "sent"
-    ? `The invitation is on its way to ${invitation.email}.`
+    ? `The invitation is on its way to ${invitation.email}.${existing}`
     : `The invitation for ${invitation.email} is saved, but the email has not gone: ${invitation.delivery_error ?? DELIVERY[invitation.delivery ?? ""] ?? "not sent"}.`;
 }
 
@@ -104,6 +107,7 @@ function Invitations() {
               <div style={{ minWidth: 0 }}>
                 <div className="rowitem__title">{row.name || row.email} <Chip label={row.status_label} tone={TONE[row.status]} /></div>
                 {row.name && <div className="rowitem__meta">{row.email}</div>}
+                {row.confirms_existing && row.status === "pending" && <div className="rowitem__meta" data-testid="invitation-existing">Already a member account, not yet verified: accepting confirms it.</div>}
                 <div className="rowitem__meta">Invited by {row.invited_by || "an administrator"} · {fmtDate(row.created_at)}{row.sent_count > 1 ? ` · sent ${row.sent_count} times` : ""}
                   {row.status === "pending" && ` · works until ${fmtDate(row.expires_at)}`}{row.accepted_at && ` · accepted ${fmtDate(row.accepted_at)}`}</div>
                 {row.status === "pending" && row.delivery && <div className="rowitem__meta" data-testid="invitation-delivery">{DELIVERY[row.delivery] ?? row.delivery}{row.delivery !== "sent" && row.delivery_error ? ` · ${row.delivery_error}` : ""}</div>}

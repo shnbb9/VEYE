@@ -456,3 +456,7 @@ a.progress-hero__guide { line-height: normal; }
 /* On a phone the longest of a guide's choices ran past the edge of the panel.
    It takes a second line instead; a choice that fits is as it was. */
 .qr-btn { max-width: 100%; white-space: normal; text-align: left; }
+
+/* Join the Beta (22 Dec 2026): the card's one action, and what it says once sent. */
+.beta-card__action { margin-top: 16px; }
+.beta-card__done { margin-top: 14px; font: 600 14px/1.45 'Teachers', sans-serif; color: #446514; }

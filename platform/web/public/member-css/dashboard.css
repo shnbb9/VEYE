@@ -3640,7 +3640,11 @@
   /* Blood markers: three grouped panels (lipids / glycemic / inflammation),
      each pairing its raw inputs with the ratio they feed. */
   .view-blood .module-card { max-width: 1020px; }
-  .lab-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; align-items: start; }
+  /* minmax(0,1fr): a bare 1fr will not shrink below its content, and the card
+     clips, so the Inflammation column was cut off at 1024 px (UAT 22 Dec 2026). */
+  .lab-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .lab-group { min-width: 0; }
+  .lab-group input { max-width: 100%; }
   .lab-group { background: #FBFBF4; border: 1px solid var(--border-soft); border-radius: 16px; padding: 18px 18px 20px; }
   .lab-group__head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 14px; }
   .lab-group__title { font-family: 'Teachers', sans-serif; font-weight: 600; font-size: 18px; letter-spacing: .3px; color: #384C0C; }
@@ -3657,7 +3661,8 @@
     text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
   .lab-flag--in  { background: #E4F5D0; color: #446514; }
   .lab-flag--out { background: #FBE3DC; color: #A8452F; }
-  @media (max-width: 1000px) { .lab-form { grid-template-columns: 1fr; } .view-blood .module-card { max-width: 900px; } }
+  /* One column until three fit beside the sidebar. */
+  @media (max-width: 1100px) { .lab-form { grid-template-columns: minmax(0, 1fr); } .view-blood .module-card { max-width: 900px; } }
   .lab-field label {
     display: flex;
     align-items: center;
@@ -6039,7 +6044,17 @@
   .module-card-head p, .quiz-card-head p, .result-desc, .result-desc--params { font-size:16px; line-height:1.6; }
   .tab-btn, .quiz-counter, .quiz-submit, .btn-primary, .btn-ghost { font-size:15px; }
   .assess-rows { padding:8px 34px; }
-  .assess-row { grid-template-columns:minmax(250px,1.35fr) repeat(3,minmax(145px,1fr)) 24px; gap:14px; padding:18px 0; }
+  /* Columns may shrink (UAT 22 Dec 2026: the fixed 250 + 3 x 145 px minimums
+     made the row wider than its card, which clips, so the third answer and
+     the info button were cut off at tablet and narrow desktop widths). */
+  .assess-row { grid-template-columns:minmax(160px,1.35fr) repeat(3,minmax(0,1fr)) 24px; gap:14px; padding:18px 0; }
+  .assess-opt { overflow-wrap:anywhere; }
+  /* The prototype stacks a question over its answers at 880 px and below;
+     this rule sits after the larger-type one so it still applies. */
+  @media (max-width: 880px) {
+    .assess-row { grid-template-columns:1fr; gap:9px; }
+    .assess-row .info-i { justify-self:start; }
+  }
   .assess-q { font-size:16px; line-height:1.45; }
   .assess-opt { min-height:48px; padding:11px 13px; font-size:15px; line-height:1.35; }
   .info-i { width:22px; height:22px; font-size:12px; }

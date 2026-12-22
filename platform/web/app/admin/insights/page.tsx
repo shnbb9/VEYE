@@ -31,7 +31,7 @@ export default function InsightsPage() {
         <>
           <div className="kpis kpis--quad">
             <div className="kpi"><span className="kpi__label"><Icon name="users" size={16} /> Members</span><span className="kpi__value">{data.members_total}</span><span className="kpi__note">accounts with a member profile</span></div>
-            <div className="kpi"><span className="kpi__label"><Icon name="clipboard" size={16} /> Results saved</span><span className="kpi__value">{TRACKER_KEYS.reduce((sum, key) => sum + data.attempts[key], 0)}</span><span className="kpi__note">across the five trackers</span></div>
+            <div className="kpi"><span className="kpi__label"><Icon name="clipboard" size={16} /> Results saved</span><span className="kpi__value">{TRACKER_KEYS.reduce((sum, key) => sum + data.attempts[key], 0)}</span><span className="kpi__note" data-testid="insights-results-note">across the five trackers, from the {data.members_sharing ?? 0} members who share their health records</span></div>
             <div className="kpi"><span className="kpi__label"><Icon name="sprout" size={16} /> Guided sessions</span><span className="kpi__value">{data.guided_flows.reduce((sum, f) => sum + f.started, 0)}</span><span className="kpi__note">{data.guided_flows.reduce((sum, f) => sum + f.completed, 0)} completed</span></div>
             <div className="kpi"><span className="kpi__label"><Icon name="messages" size={16} /> Sprout conversations</span><span className="kpi__value">{data.companion_conversations}</span><span className="kpi__note">{data.companion_messages} messages · {data.companion_feedback_helpful} helpful / {data.companion_feedback_not_helpful} not helpful</span></div>
           </div>
@@ -44,7 +44,7 @@ export default function InsightsPage() {
               <div className="card__body"><MonthBars series={data.members_by_month} /></div>
             </div>
             <div className="card">
-              <div className="card__head"><div><h2 className="card__title">Tracker usage</h2><p className="t-support">Members with at least one saved result. The bar is their share of all {data.members_total} members.</p></div></div>
+              <div className="card__head"><div><h2 className="card__title">Tracker usage</h2><p className="t-support" data-testid="insights-usage-note">Members with at least one saved result, counted only among the {data.members_sharing ?? 0} members who share their health records with the team; a member who has not shared is never counted here. The bar is their share of all {data.members_total} members.</p></div></div>
               <div className="card__body">
                 <div className="bars bars--wide">
                   {TRACKER_KEYS.map((key) => {
@@ -69,7 +69,7 @@ export default function InsightsPage() {
               but with nothing on screen to say so. */}
           <div className="grid" style={{ marginTop: "var(--s-5)" }}>
             <div className="card">
-              <div className="card__head"><div><h2 className="card__title">Results saved by month</h2><p className="t-support">Per tracker, last twelve months.</p></div></div>
+              <div className="card__head"><div><h2 className="card__title">Results saved by month</h2><p className="t-support">Per tracker, last twelve months, from members who share their health records.</p></div></div>
               <div className="card__body card__body--flush">
                 <div className="table-wrap"><table className="table table--compact">
                   <thead><tr><th scope="col">Month</th>{TRACKER_KEYS.map((key) => <th scope="col" key={key}>{TRACKER_LABELS[key]}</th>)}</tr></thead>

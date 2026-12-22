@@ -5,7 +5,7 @@ entry experience (build/dashboard.html, #view-food-diary), persisted."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, NoReturn
 from uuid import UUID
 
@@ -179,9 +179,19 @@ def estimate_preview(payload: EstimateIn, principal: CurrentPrincipal = Depends(
     return EstimateOut(estimate=DayTotals(protein_g=est.protein_g, carbs_g=est.carbs_g, fat_g=est.fat_g, kcal=est.kcal) if est else None)
 
 
+def _not_in_the_future(entry_date: date) -> None:
+    """A meal is eaten today or earlier (UAT 22 Dec: meals were saved for
+    tomorrow and for March). "Today" is the member's own day, which is at most
+    one calendar day ahead of UTC anywhere on Earth; the screen holds the
+    member to their own today, and this holds everybody to that."""
+    if entry_date > datetime.now(timezone.utc).date() + timedelta(days=1):
+        raise HTTPException(status_code=422, detail="Meals are logged for today or an earlier day, not a day that has not happened yet.")
+
+
 @router.post("", response_model=DayOut, status_code=status.HTTP_201_CREATED)
 def add_meal(payload: MealIn, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)) -> DayOut:
     assert principal.member_id is not None
+    _not_in_the_future(payload.entry_date)
     row = FoodDiaryEntry(member_id=principal.member_id, entry_date=payload.entry_date, meal_time=payload.meal_time,
                          description=payload.description.strip(), feelings=payload.feelings, notes=payload.notes.strip())
     _apply_estimate(row)
@@ -210,6 +220,7 @@ def update_meal(meal_id: UUID, payload: MealIn, principal: CurrentPrincipal = De
                 db: Session = Depends(get_db)) -> DayOut:
     assert principal.member_id is not None
     row = _own_meal(db, principal.member_id, meal_id)
+    _not_in_the_future(payload.entry_date)
     previous_date = row.entry_date
     row.entry_date = payload.entry_date
     row.meal_time = payload.meal_time

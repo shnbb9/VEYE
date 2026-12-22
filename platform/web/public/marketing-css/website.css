@@ -189,6 +189,15 @@ body.site {
 .video__play:hover { background: rgba(255,255,255,.2); transform: translate(-50%,-50%) scale(1.05); }
 .video__play::after { content: ""; margin-left: 6px; border-style: solid; border-width: 14px 0 14px 24px; border-color: transparent transparent transparent #fff; }
 .video.is-playing .video__play, .video.is-playing .video__label, .video.is-playing .video__poster { opacity: 0; pointer-events: none; }
+/* The cover image is light, and the white play button and caption all but
+   vanished on it (UAT 22 Dec 2026). A soft wash under them, and a filled
+   button, until the video plays; the video itself is untouched. */
+.video__frame::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; transition: opacity .2s;
+  background: linear-gradient(180deg, rgba(20,28,12,.42) 0%, rgba(20,28,12,.16) 42%, rgba(20,28,12,.28) 100%); }
+.video.is-playing .video__frame::before { opacity: 0; }
+.video__play { background: rgba(20,28,12,.38); box-shadow: 0 2px 16px rgba(0,0,0,.28); }
+.video__play:hover { background: rgba(20,28,12,.5); }
+.video__label { text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 1px 12px rgba(0,0,0,.4); }
 
 /* ---------------- As seen in ---------------- */
 .press { background: var(--w-bg); padding: 24px 0; overflow: hidden; }

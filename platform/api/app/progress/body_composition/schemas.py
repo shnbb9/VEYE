@@ -8,6 +8,23 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Sex = Literal["Woman", "Man"]
 
 
+# What no adult body measures, not a clinical band (owner, 22 Dec 2026: UAT
+# saved 5,000 lb as a genuine result, and 5,000,160 failed the server). The
+# client's tables supply no limits; these only refuse the impossible.
+LIMITS: dict[str, tuple[float, float, str, str]] = {
+    "weight": (50, 1000, "Weight", "lb"),
+    "height": (36, 96, "Height", "in"),
+    "abdomen": (15, 90, "Abdomen", "in"),
+    "hips": (15, 90, "Hips", "in"),
+    "waist": (15, 90, "Waist", "in"),
+    "wrist": (3, 14, "Wrist", "in"),
+}
+
+
+def _number(value: float) -> str:
+    return f"{value:,.0f}" if float(value).is_integer() else f"{value:,}"
+
+
 class BodyCompositionInput(BaseModel):
     """Measurements use the inches/pounds units of the approved VEYE tables."""
 
@@ -23,6 +40,10 @@ class BodyCompositionInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_measurements_for_sex(self):
+        for key, (low, high, label, unit) in LIMITS.items():
+            value = getattr(self, key)
+            if value is not None and not low <= value <= high:
+                raise ValueError(f"{label} must be between {_number(low)} and {_number(high)} {unit}.")
         if self.sex == "Woman":
             if self.abdomen is None or self.hips is None:
                 raise ValueError("Women need abdomen and hips measurements.")

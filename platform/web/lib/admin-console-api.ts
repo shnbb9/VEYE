@@ -188,6 +188,8 @@ export type AttemptsPage = { instrument: Instrument; rows: AttemptRow[]; total: 
 export type MonthCount = { month: string; count: number };
 export type Insights = {
   members_total: number;
+  /** Members sharing their health records: the only ones the result counts include. */
+  members_sharing?: number;
   members_by_month: MonthCount[];
   attempts: TrackerCounts;
   members_completed: TrackerCounts;
@@ -297,6 +299,8 @@ export type MemberInvitation = {
   id: string; email: string; name: string; status: "pending" | "accepted" | "expired" | "revoked"; status_label: string; invited_by: string;
   created_at: string; last_sent_at: string | null; sent_count: number; expires_at: string; accepted_at: string | null; revoked_at: string | null;
   member_id: string | null; delivery: string | null; delivery_error: string | null;
+  /** The address already has a member account that was never verified; accepting confirms it. */
+  confirms_existing?: boolean;
 };
 export type MemberInvitationsPage = { rows: MemberInvitation[]; total: number; page: number; page_size: number; counts: Record<MemberInvitation["status"], number> };
 export const listMemberInvitations = (params: { q?: string; status?: string; sort?: string; page?: number } = {}) =>

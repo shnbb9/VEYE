@@ -309,6 +309,9 @@ class GuidedFlowInsight(BaseModel):
 
 class InsightsOut(BaseModel):
     members_total: int
+    # Members who share their health records with the team: the only ones the
+    # result counts below include (UAT 22 Dec 2026 read them as all members).
+    members_sharing: int = 0
     members_by_month: list[MonthCount]
     attempts: TrackerCounts
     members_completed: TrackerCounts
@@ -875,7 +878,7 @@ def insights(db: Session = Depends(get_db)) -> InsightsOut:
             completed=sum(1 for s in mine if s.status == "completed"), skipped=sum(1 for s in mine if s.status == "skipped"),
         ))
     return InsightsOut(
-        members_total=len(members), members_by_month=_by_month([at for (at,) in members]),
+        members_total=len(members), members_sharing=len(allowed or ()), members_by_month=_by_month([at for (at,) in members]),
         attempts=_tracker_counts(db, distinct=False, allowed=allowed),
         members_completed=_tracker_counts(db, distinct=True, allowed=allowed),
         attempts_by_month=attempts_by_month, guided_flows=flows,
