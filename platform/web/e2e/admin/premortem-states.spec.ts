@@ -109,3 +109,50 @@ test.describe("Sprout trace record retention", () => {
     await expect(page.getByTestId("trace-retention-select")).toBeDisabled();
   });
 });
+
+test.describe("Sprout conversation retention", () => {
+  test("until the account is deleted by default, four periods besides, saved as the API's values", async ({ page }) => {
+    await signedIn(page);
+    let kept: string | number = "until_account_deleted";
+    const saved: unknown[] = [];
+    await page.route("**/api/v1/admin/companion/conversation-retention", async (route) => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON() as { retention: string | number };
+        saved.push(body);
+        kept = body.retention;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ retention: kept }) });
+    });
+    await open(page, "/admin/companion/settings/advanced/ai-monitoring");
+    const card = page.getByTestId("conversation-retention");
+    await expect(card).toContainText("Conversations older than this are deleted automatically. Conversations linked to a safety hand-over are always kept.");
+    const select = card.getByTestId("conversation-retention-select");
+    await expect(select).toHaveValue("until_account_deleted");
+    await expect(select.locator("option")).toHaveText(["Until the member's account is deleted", "1 month", "3 months", "6 months", "1 year"]);
+
+    await select.selectOption({ label: "3 months" });
+    await expect(card.getByTestId("conversation-retention-note")).toContainText("3 months");
+    await select.selectOption({ label: "Until the member's account is deleted" });
+    await expect(card.getByTestId("conversation-retention-note")).toContainText("until the member's account is deleted");
+    expect(saved).toEqual([{ retention: 90 }, { retention: "until_account_deleted" }]);
+    await expect(card.getByRole("button", { name: /delete/i })).toHaveCount(0);
+  });
+
+  test("a period that did not load is not guessed, and Try again reads it", async ({ page }) => {
+    await signedIn(page);
+    let down = true;
+    await page.route("**/api/v1/admin/companion/conversation-retention", (route) => (down
+      ? route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"Service unavailable."}' })
+      : route.fulfill({ status: 200, contentType: "application/json", body: '{"retention":180}' })));
+    await open(page, "/admin/companion/settings/advanced/ai-monitoring");
+    const failed = page.getByTestId("conversation-retention-failed");
+    await expect(failed).toBeVisible();
+    await expect(page.getByTestId("conversation-retention-select")).toBeDisabled();
+
+    down = false;
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(page.getByTestId("conversation-retention-select")).toHaveValue("180");
+    await expect(page.getByTestId("conversation-retention-select")).toBeEnabled();
+  });
+});
