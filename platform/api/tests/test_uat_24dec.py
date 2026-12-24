@@ -51,7 +51,8 @@ def test_a_figure_stored_before_the_switch_is_never_sent(member_client):
         db.commit()
     day = member_client.get(DIARY, params={"date": "2026-09-01"}).json()
     assert all(day["meals"][0][f] is None for f in FIGURES) and day["totals"] is None
-    assert "73" not in member_client.get(EXPORT).text
+    exported = member_client.get(EXPORT).json()["food_diary"][0]
+    assert exported["description"] == "Eggs" and not set(FIGURES) & set(exported)
 
 
 # ---------------------------------------------------------------- row 24
