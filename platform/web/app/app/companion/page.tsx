@@ -12,6 +12,8 @@ import {
 } from "@/lib/guided-flows-api";
 import { prefersReducedMotion } from "@/lib/member-format";
 import { soundsUrgent, URGENT_UNREACHABLE } from "@/lib/urgent";
+import { SubmissionKey } from "@/lib/api";
+import { draftKey, useDraft } from "@/lib/drafts";
 
 /* The approved Veye Companion view (build/dashboard.html, #view-bot): hero
    with the status pill, the full-width chat panel, quick replies, and the
@@ -60,7 +62,8 @@ function CompanionView() {
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
-  const initial = (useSession().member?.first_name?.[0] ?? "").toUpperCase();
+  const member = useSession().member;
+  const initial = (member?.first_name?.[0] ?? "").toUpperCase();
   const [session, setSession] = useState<CompanionSession | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [input, setInput] = useState("");
@@ -75,6 +78,14 @@ function CompanionView() {
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const pendingNav = useRef<number | null>(null);
+  // One key per message: sent again after no answer arrived, the same words
+  // carry the same key and Sprout answers once (companion/schemas.py).
+  const sproutKey = useRef(new SubmissionKey("sprout"));
+  // The words on their way, kept with the draft until Sprout has them, so a
+  // session that expires mid-send does not take them along.
+  const [sending, setSending] = useState("");
+  useDraft(draftKey("sprout", member?.id), input || sending, (text) => !text.trim(),
+           (saved) => { if (saved) setInput((typed) => typed || saved); });
 
   const refreshGuided = useCallback(() => getGuidedOverview().then(setGuided).catch(() => setGuided(null)), []);
 
@@ -194,6 +205,11 @@ function CompanionView() {
       return;
     }
     setError("");
+    setSending(trimmed);
+    try { await deliver(trimmed, session); } finally { setSending(""); }
+  }
+
+  async function deliver(trimmed: string, session: CompanionSession) {
     // A step is waiting: a question (ends with ?) goes to Sprout and the step stays; anything else answers the step.
     if (awaiting && step) {
       const isQuestion = /\?\s*$/.test(trimmed);
@@ -227,7 +243,8 @@ function CompanionView() {
     setRows((current) => [...current, optimistic]);
     setThinking(true);
     try {
-      const reply = await askSprout(trimmed, session.conversation.id);
+      const reply = await askSprout(trimmed, session.conversation.id, sproutKey.current.for(trimmed));
+      sproutKey.current.settle();
       setRows((current) => [
         ...current.filter((row) => row.id !== optimistic.id),
         { ...optimistic, id: reply.member_message_id, pending: false },
@@ -235,6 +252,7 @@ function CompanionView() {
       ]);
       setSession((current) => current ? { ...current, conversation: { ...current.conversation, id: reply.conversation_id, message_count: current.conversation.message_count + 2 } } : current);
     } catch (reason) {
+      sproutKey.current.settle(reason);
       setRows((current) => current.filter((row) => row.id !== optimistic.id));
       setError(sendProblem(reason, trimmed, "Sprout could not answer just now."));
       setInput((typed) => typed || trimmed);  // what they wrote is not lost with it
