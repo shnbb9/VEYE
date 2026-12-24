@@ -39,6 +39,10 @@ from app.requests.schemas import (
     TeamNoticeOut,
 )
 
+# A reply is written before it is sent and corrected afterwards; until the
+# mail server has answered, this is what the console shows.
+SEND_NOT_CONFIRMED = "Not confirmed sent: the mail server had not answered when this was recorded."
+
 
 def priority_rank(column):
     """High, medium, not set, low — then the oldest first. The order is stated
@@ -236,14 +240,21 @@ class RequestService:
         return row, before
 
     # ---- replying ------------------------------------------------------------
-    def reply(self, request_id: UUID, body: str, *, sender: UserAccount, email, support_email: str) -> MemberRequestReply:
-        """Send an administrator's answer to whoever wrote in, and keep it.
+    def reply(self, request_id: UUID, body: str, *, sender: UserAccount,
+              support_email: str) -> tuple[MemberRequestReply, EmailMessage]:
+        """Write an administrator's answer to whoever wrote in; send nothing.
 
         The administrator's words go out as written; the template only frames
         them. The address is the one on the request — what the person typed,
         or the account they wrote from — captured on the reply row, because an
         account address can change afterwards and the record must stay true to
-        what was actually sent."""
+        what was actually sent.
+
+        The row is written as NOT sent ("failed", not yet confirmed) and the
+        caller commits it, sends the returned message with no transaction
+        open, and then records the outcome (`record_delivery`). A send that
+        never finishes — the process dies, the relay never answers — so stays
+        visible as not delivered instead of being assumed delivered."""
         text = (body or "").strip()
         if len(text) < 2:
             raise RequestError(422, "Write a reply before sending it.")
@@ -259,14 +270,22 @@ class RequestService:
             raise RequestError(409, "This request has no email address to reply to.")
 
         rendered = templates.request_reply(row.subject, text, support_email)
-        result = email.send(EmailMessage(to=to_email, subject=rendered.subject, text=rendered.text, html=rendered.html))
         reply = MemberRequestReply(
             request_id=row.id, body=text, to_email=to_email,
             sent_by_user_id=sender.id, sent_by_name=sender.display_name or sender.email,
-            delivery_status="sent" if result.accepted else "failed",
-            delivery_detail=None if result.accepted else result.error,
+            delivery_status="failed", delivery_detail=SEND_NOT_CONFIRMED,
         )
         self.db.add(reply)
         row.updated_at = datetime.now(timezone.utc)
+        self.db.flush()
+        return reply, EmailMessage(to=to_email, subject=rendered.subject, text=rendered.text, html=rendered.html)
+
+    def record_delivery(self, reply_id: UUID, result) -> MemberRequestReply | None:
+        """What the mail server said about a reply, written after the send."""
+        reply = self.db.get(MemberRequestReply, reply_id, populate_existing=True)
+        if reply is None:
+            return None
+        reply.delivery_status = "sent" if result.accepted else "failed"
+        reply.delivery_detail = None if result.accepted else result.error
         self.db.flush()
         return reply
