@@ -282,7 +282,12 @@ def saving_policy(db: Session = Depends(get_db), runtime: Runtime = Depends(get_
 def capture(payload: CaptureIn, request: Request, db: Session = Depends(get_db),
             runtime: Runtime = Depends(get_runtime)) -> CaptureOut:
     # Unlimited, this is a way to make Veye email strangers.
-    RateLimiter(db, runtime.settings).enforce("prospect_capture", subject=f"ip:{client_address(request)}")
+    limiter = RateLimiter(db, runtime.settings)
+    limiter.enforce("prospect_capture", subject=f"ip:{client_address(request)}")
+    # ...and per address typed (hashed, as recovery does), so one mailbox is
+    # not sent a confirmation from every caller there is.
+    address_key = hashlib.sha256(str(payload.email).strip().lower().encode()).hexdigest()[:32]
+    limiter.enforce("prospect_capture", subject=f"addr:{address_key}")
     service = _service(db, runtime)
     try:
         outcome = service.capture(email=str(payload.email), answers=payload.answers,

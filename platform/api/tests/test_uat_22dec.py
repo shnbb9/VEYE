@@ -12,7 +12,7 @@ import pytest
 from app.content.models import ContentEntry
 from app.db.session import SessionLocal
 from app.seed.care import FAQ_BODIES_BEFORE, SEED_BY, seed_care
-from tests.conftest import MEMBER_PASSWORD, decide_sharing, sign_up
+from tests.conftest import MEMBER_PASSWORD, decide_sharing, sign_up, sign_up_request
 
 BODY = "/api/v1/body-composition/calculate"
 BLOOD = "/api/v1/blood-markers/calculate"
@@ -83,7 +83,7 @@ def test_phone_and_postal_code_are_checked_on_profile_and_sign_up(client, member
 # ---- row 12: the console says when an invitation confirms an unverified account ---------
 
 def test_an_invitation_to_an_unverified_member_says_it_confirms_that_account(client, admin_client):
-    assert sign_up(client, email="never.verified@demo.veye.test").status_code == 201
+    assert sign_up_request(client, email="never.verified@demo.veye.test").status_code == 202
     sent = admin_client.post("/api/v1/admin/member-invitations",
                              json={"email": "never.verified@demo.veye.test", "first_name": "Never", "last_name": "Verified"})
     assert sent.status_code == 201 and sent.json()["confirms_existing"] is True

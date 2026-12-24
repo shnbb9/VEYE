@@ -33,7 +33,7 @@ from app.main import app
 from app.prospects.crypto import AnswerCipher, CipherError
 from app.prospects.models import ProspectAssessment, ProspectEvent, ProspectToken
 from app.prospects.routes import cipher_for
-from tests.conftest import sign_up
+from tests.conftest import sign_in, sign_up, sign_up_request
 
 ANSWERS = {
     "goals": ["Live a Healthier Lifestyle"], "plans": ["Intermittent Fasting"],
@@ -93,6 +93,13 @@ def verification_token(mailbox, to: str) -> str:
     sent = [m for m in mailbox.sent if m.to == to and "verify-email?token=" in m.text]
     assert sent, f"no verification email to {to}"
     return re.search(r"verify-email\?token=([A-Za-z0-9_\-]+)", sent[-1].text).group(1)
+
+
+def member_id_of(email: str) -> str:
+    from app.auth.models import UserAccount
+
+    with SessionLocal() as db:
+        return str(db.query(UserAccount).filter(UserAccount.email == email).one().member_id)
 
 
 def rows() -> list[ProspectAssessment]:
@@ -289,11 +296,12 @@ def test_same_browser_sign_up_links_pending_and_verification_completes_it_withou
     publish(admin_client, "days", 30)
     token = capture(client).json()["claim_token"]
     member = visitor()
-    created = sign_up(member, email=VISITOR, password=PASSWORD, health_number_answers=ANSWERS,
-                      prospect_claim_token=token)
-    assert created.status_code == 201, created.text
-    assert created.json()["prospect_link"] == "pending_verification"
-    member_id = created.json()["account"]["member_id"]
+    # Since 24 Dec 2026: sign up (nobody signed in), open the verification
+    # link (the claim completes there), then sign in.
+    created = sign_up_request(member, email=VISITOR, password=PASSWORD, health_number_answers=ANSWERS,
+                              prospect_claim_token=token)
+    assert created.status_code == 202, created.text
+    member_id = member_id_of(VISITOR)
     [row] = rows()
     assert row.status == "pending_claim" and row.payload_ciphertext is not None
     assert len(attempts_for(member_id)) == 1  # the account's own copy, from sign-up
@@ -305,16 +313,17 @@ def test_same_browser_sign_up_links_pending_and_verification_completes_it_withou
     assert row.status == "claimed" and str(row.claimed_member_id) == member_id
     assert row.payload_ciphertext is None and row.email_normalized is None
     assert len(attempts_for(member_id)) == 1, "completing the claim must not write a second attempt"
+    assert sign_in(member, VISITOR, PASSWORD).status_code == 200
+    assert member.get("/api/v1/members/me/health-number").json()["latest"] is not None
 
 
 def test_registering_the_same_address_without_a_capability_gets_nothing(admin_client, client, mailbox):
     publish(admin_client, "days", 30)
     capture(client)
     stranger = visitor()
-    created = sign_up(stranger, email=VISITOR, password=PASSWORD)
-    assert created.status_code == 201
-    assert created.json()["prospect_link"] == "none"
-    member_id = created.json()["account"]["member_id"]
+    created = sign_up_request(stranger, email=VISITOR, password=PASSWORD)
+    assert created.status_code == 202
+    member_id = member_id_of(VISITOR)
     stranger.post("/api/v1/auth/verify-email", json={"token": verification_token(mailbox, VISITOR)})
     [row] = rows()
     assert row.status == "unverified" and row.claimed_member_id is None and row.payload_ciphertext is not None
@@ -326,12 +335,13 @@ def test_a_browser_token_cannot_carry_a_result_to_a_different_address_but_the_em
     browser = capture(client).json()["claim_token"]
     member = visitor()
     other = "visitor.other@demo.veye.test"
-    created = sign_up(member, email=other, password=PASSWORD, health_number_answers=ANSWERS,
-                      prospect_claim_token=browser)
-    member_id = created.json()["account"]["member_id"]
+    sign_up_request(member, email=other, password=PASSWORD, health_number_answers=ANSWERS,
+                    prospect_claim_token=browser)
+    member_id = member_id_of(other)
     added = member.post("/api/v1/auth/verify-email", json={"token": verification_token(mailbox, other)}).json()
     assert added["saved_results_added"] == 0, "a different, merely typed address proves nothing"
     assert rows()[0].status == "pending_claim"
+    assert sign_in(member, other, PASSWORD).status_code == 200
 
     # The browser token was spent on the pending link; presenting a fresh one
     # still is not proof of the other mailbox.
@@ -348,11 +358,14 @@ def test_an_unverified_member_cannot_claim_until_the_address_is_proven(admin_cli
     publish(admin_client, "days", 30)
     capture(client)
     member = visitor()
-    sign_up(member, email=VISITOR, password=PASSWORD)
+    sign_up_request(member, email=VISITOR, password=PASSWORD)
     link = emailed_token(mailbox, VISITOR)
-    early = member.post("/api/v1/members/me/saved-results/claim", json={"token": link})
-    assert early.status_code == 409 and "verify" in early.json()["detail"].lower()
+    # No session until the address is proven, so nothing to claim with.
+    assert member.post("/api/v1/members/me/saved-results/claim", json={"token": link}).status_code == 401
+    early = sign_in(member, VISITOR, PASSWORD)
+    assert early.status_code == 403 and early.json()["code"] == "email_unverified"
     member.post("/api/v1/auth/verify-email", json={"token": verification_token(mailbox, VISITOR)})
+    assert sign_in(member, VISITOR, PASSWORD).status_code == 200
     later = member.post("/api/v1/members/me/saved-results/claim", json={"token": link})
     assert later.status_code == 200, later.text
     member_id = member.get("/api/v1/auth/me").json()["member"]["member_id"]

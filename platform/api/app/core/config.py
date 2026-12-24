@@ -67,6 +67,16 @@ class Settings(BaseSettings):
     # just scaled to the traffic the environment legitimately produces. It is
     # deliberately a multiplier and not a switch: there is no "off".
     rate_limit_scale: float = 1.0
+    # Emails sent in any 24 hours before the rest wait (as `retry`, never
+    # dropped and never called sent). A ceiling on what a bug or an attack can
+    # make the mail account send before its provider suspends it. The crisis
+    # hand-over and the "your password was changed" notice are never held.
+    # 0 switches it off.
+    email_daily_cap: int = 1500
+    # A member account whose address was never verified is erased after this
+    # many days, counted from sign-up and from the latest verification link
+    # (housekeeping). 0 switches it off.
+    purge_unverified_days: int = 30
 
     sign_in_window_minutes: int = 15
     sign_in_max_failures: int = 10

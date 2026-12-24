@@ -76,7 +76,53 @@ def _housekeeping(db: Session, dry_run: bool) -> dict:
               "sign_in_attempts": prune_sign_in_attempts(db, settings)}
     counts.update(prune_dead_credentials(db, settings))
     db.flush()
+    counts.update(_purge_unverified_accounts(db, dry_run))
     return counts
+
+
+def _purge_unverified_accounts(db: Session, dry_run: bool) -> dict:
+    """Member accounts whose address was never verified, older than
+    VEYE_PURGE_UNVERIFIED_DAYS both from sign-up and from the latest
+    verification link sent to them, are erased through the erasure machinery
+    (photos and stored objects go too, the ledger records it). Never an
+    account with console access, a synthetic or seeded one, or one already
+    being erased. Its own step so the rest of housekeeping is not tied to it."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from app.auth.models import AuthToken, UserAccount
+    from app.auth.service import PURPOSE_VERIFY
+    from app.core.config import settings
+    from app.core.runtime import get_runtime
+    from app.erasure.models import OPEN_STATES, ErasureRequest
+    from app.erasure.service import build_service
+
+    days = int(settings.purge_unverified_days or 0)
+    if days <= 0:
+        return {"unverified_purged": 0}
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    latest_link = (db.query(AuthToken.user_id, func.max(AuthToken.created_at).label("at"))
+                   .filter(AuthToken.purpose == PURPOSE_VERIFY).group_by(AuthToken.user_id).subquery())
+    being_erased = db.query(ErasureRequest.subject_user_id).filter(ErasureRequest.state.in_(OPEN_STATES))
+    candidates = (db.query(UserAccount)
+                  .outerjoin(latest_link, latest_link.c.user_id == UserAccount.id)
+                  .filter(UserAccount.member_id.is_not(None), UserAccount.email_verified_at.is_(None),
+                          UserAccount.admin_access.is_(False), UserAccount.is_synthetic.is_(False),
+                          UserAccount.invited_at.is_(None), UserAccount.created_at < cutoff,
+                          (latest_link.c.at.is_(None)) | (latest_link.c.at < cutoff),
+                          UserAccount.id.not_in(being_erased))
+                  .order_by(UserAccount.created_at).limit(200).all())
+    if dry_run:
+        return {"unverified_purged": 0, "unverified_due": len(candidates)}
+    service = build_service(db, get_runtime())
+    purged = 0
+    for user in candidates:
+        request = service.request_for_unverified(user)
+        db.commit()  # access closes with the request, before any purge stage
+        if service.process(request).state == "erased":
+            purged += 1
+    return {"unverified_purged": purged}
 
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
@@ -120,6 +166,58 @@ def _daily_tip(db: Session, dry_run: bool) -> dict:
     return {"written": int(row is not None and row.status in ("draft", "published")), "status": row.status if row else "claimed"}
 
 
+NEW_ADMINISTRATOR_ENV = ("VEYE_NEW_ADMINISTRATOR_EMAIL", "VEYE_NEW_ADMINISTRATOR_FIRST_NAME",
+                         "VEYE_NEW_ADMINISTRATOR_LAST_NAME")
+
+
+def _create_administrator(db: Session, dry_run: bool) -> dict:
+    """Provision a console administrator from the command line — the way in
+    when there is nobody in the console to send an invitation (a new
+    deployment, or every administrator gone).
+
+    It does exactly what the console's invitation does and nothing more: the
+    account is created without a usable password and the ordinary single-use
+    activation link goes to that mailbox. No password is set, chosen or
+    printed here, and access starts only when the link is used. The address
+    and name come from VEYE_NEW_ADMINISTRATOR_EMAIL / _FIRST_NAME /
+    _LAST_NAME, so nothing about them is kept in a shell's argument history
+    or in this run's record beyond the counts.
+
+    An address that already belongs to a member is refused: giving a member
+    console access is decided by an administrator who can see who that member
+    is, in the console (Settings -> Administrators)."""
+    import os
+
+    from app.admin.models import AdminAuditEntry
+    from app.auth.service import AuthService, normalise_email
+    from app.core.runtime import get_runtime
+    from app.notifications.service import NotificationService
+
+    email = normalise_email(os.environ.get(NEW_ADMINISTRATOR_ENV[0], ""))
+    first_name = os.environ.get(NEW_ADMINISTRATOR_ENV[1], "").strip()
+    last_name = os.environ.get(NEW_ADMINISTRATOR_ENV[2], "").strip()
+    if "@" not in email or not first_name:
+        raise ValueError(f"Set {NEW_ADMINISTRATOR_ENV[0]} and {NEW_ADMINISTRATOR_ENV[1]} "
+                         f"(and optionally {NEW_ADMINISTRATOR_ENV[2]}).")
+    runtime = get_runtime()
+    auth = AuthService(db, runtime.auth_provider, NotificationService(db, runtime.email), runtime.settings)
+    existing = auth.find_by_email(email)
+    if existing is not None and existing.member_id is not None and not existing.admin_access:
+        raise ValueError("That address belongs to a member account. Give a member console access from "
+                         "the console (Settings -> Administrators), not from the command line.")
+    if dry_run:
+        return {"would_invite": 1, "new_account": int(existing is None)}
+    user, delivery, created = auth.invite_administrator(email=email, first_name=first_name, last_name=last_name,
+                                                        invited_by=None)
+    db.add(AdminAuditEntry(actor_user_id=None, actor_name="Command line", action="administrator.invited",
+                           entity_type="user_account", entity_id=str(user.id),
+                           details={"email": user.email, "new_account": created, "delivery": delivery.status,
+                                    "via": "create-administrator"}))
+    db.commit()
+    (delivery,) = auth.deliver_now(delivery)
+    return {"invited": 1, "new_account": int(created), "delivery": delivery.status if delivery else "failed"}
+
+
 JOBS: dict[str, JobFn] = {
     "daily-tip": _daily_tip,
     "purge-prospects": _purge_prospects,
@@ -133,6 +231,8 @@ ON_DEMAND: dict[str, JobFn] = {
     "replay-erasures": _replay_erasures,
     # Once, when somebody has decided to search with another embedding provider.
     "reindex-knowledge": _reindex_knowledge,
+    # Once, when the console has nobody who could send an invitation.
+    "create-administrator": _create_administrator,
 }
 
 

@@ -177,6 +177,18 @@ class ErasureService:
             raise ErasureError(403, "That password is not right.")
         if (confirm or "").strip() != CONFIRM_WORD:
             raise ErasureError(422, f"Type {CONFIRM_WORD} to confirm.")
+        return self._open(user, receipt_email=user.email)
+
+    def request_for_unverified(self, user: UserAccount) -> ErasureRequest:
+        """The system's own request, for a member account whose address was
+        never proven (housekeeping, `purge-unverified`). The same closing of
+        access and the same purge as a member's request; no receipt, because
+        nobody ever showed that the address belongs to whoever registered."""
+        if user.member_id is None or user.admin_access or user.email_verified_at is not None:
+            raise ErasureError(409, "Only a never-verified member account without console access is purged.")
+        return self._open(user, receipt_email=None)
+
+    def _open(self, user: UserAccount, *, receipt_email: str | None) -> ErasureRequest:
         member_id = user.member_id
         open_request = (self.db.query(ErasureRequest)
                         .filter(ErasureRequest.subject_member_id == member_id, ErasureRequest.state.in_(OPEN_STATES))
@@ -185,7 +197,7 @@ class ErasureService:
             return open_request
         scope = SCOPE_MEMBER_DATA if user.admin_access else SCOPE_ENTIRE_IDENTITY
         request = ErasureRequest(subject_user_id=user.id, subject_member_id=member_id, scope=scope,
-                                 state=STATE_ACCESS_CLOSED, receipt_email=user.email, requested_at=self._now(),
+                                 state=STATE_ACCESS_CLOSED, receipt_email=receipt_email, requested_at=self._now(),
                                  policy_version=POLICY_VERSION)
         self.db.add(request)
         # Close access in the same transaction as the request. Detaching the

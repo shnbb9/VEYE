@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -140,7 +140,8 @@ def export_my_data(principal: CurrentPrincipal = Depends(require_member), db: Se
 # with their current password, and nothing here can be done to another account.
 
 @router.post("/password", response_model=OkResponse)
-def change_my_password(payload: PasswordChangeRequest, request: Request, principal: CurrentPrincipal = Depends(require_member),
+def change_my_password(payload: PasswordChangeRequest, request: Request, background: BackgroundTasks,
+                       principal: CurrentPrincipal = Depends(require_member),
                        db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     # The current password is checked here, so a stolen session must not be
     # able to guess it without limit. Committed before the check: a wrong
@@ -154,6 +155,7 @@ def change_my_password(payload: PasswordChangeRequest, request: Request, princip
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     db.commit()
+    auth.deliver_later(background)  # the "your password was changed" notice
     message = "Your password has been changed."
     if ended:
         message += f" {ended} other signed-in {'session was' if ended == 1 else 'sessions were'} ended."
@@ -200,6 +202,7 @@ def request_email_change(payload: EmailChangeRequest, request: Request, principa
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     db.commit()
+    (delivery,) = auth.deliver_now(delivery)  # after the commit, nothing held open
     return DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail)
 
 

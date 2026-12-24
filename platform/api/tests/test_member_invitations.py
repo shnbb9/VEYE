@@ -18,7 +18,7 @@ from app.main import app
 from app.members.invitations import MemberInvitation
 from app.members.models import Member
 from app.notifications.email import DeliveryResult
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, me, sign_in, sign_up, verify_member_email
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, me, sign_in, sign_up, sign_up_request, unverified_member, verify_member_email
 
 ROUTE = "/api/v1/admin/member-invitations"
 PREVIEW, ACCEPT = "/api/v1/auth/member-invitation/preview", "/api/v1/auth/member-invitation/accept"
@@ -149,7 +149,7 @@ def test_an_administrator_adds_a_profile_to_the_same_account_with_their_own_pass
 
 def test_an_address_somebody_else_registered_first_becomes_the_mailbox_owners(admin_client, mailbox):
     squatter = TestClient(app)
-    assert sign_up(squatter, email=EMAIL).status_code == 201
+    unverified_member(squatter, email=EMAIL)   # registered, never proved the address
     assert invite(admin_client).status_code == 201
     owner = TestClient(app)
     raw = token(mailbox)
@@ -199,7 +199,7 @@ def test_two_acceptances_of_a_registered_address_set_one_password(admin_client, 
     """Here the account already exists, so no unique address stops the second."""
     from app.members import invitations
 
-    sign_up(TestClient(app), email=EMAIL)
+    sign_up_request(TestClient(app), email=EMAIL)
     invite(admin_client)
     raw = token(mailbox)
     real, raced = invitations.MemberInvitationService.peek, []

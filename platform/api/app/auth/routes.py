@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+import hashlib
+
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.assessments.repository import record_health_number_attempt
@@ -24,15 +27,17 @@ from app.auth.schemas import (
     NotificationPreferenceUpdate,
     OkResponse,
     PortalSessionsResponse,
+    ResendVerificationRequest,
     ResetPasswordRequest,
     SessionResponse,
     SignInRequest,
     SignUpRequest,
     SignUpResponse,
     TokenRequest,
+    VerificationSentOut,
     VerifyEmailResponse,
 )
-from app.auth.service import AuthError, AuthService, SignUpInput
+from app.auth.service import AuthError, AuthService, EmailUnverified, SignUpInput, normalise_email
 from app.auth.housekeeping import after_successful_sign_in
 from app.auth.throttle import SignInThrottle, client_address
 from app.members.service import photo_crop, photo_version
@@ -57,72 +62,104 @@ def _raise(exc: AuthError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
-@router.post("/sign-up", response_model=SignUpResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/sign-up", response_model=SignUpResponse, status_code=status.HTTP_202_ACCEPTED)
 def sign_up(
-    payload: SignUpRequest, request: Request, response: Response, db: Session = Depends(get_db),
+    payload: SignUpRequest, request: Request, background: BackgroundTasks, db: Session = Depends(get_db),
     auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ) -> SignUpResponse:
+    """202 {"status": "verification_sent"}, whatever the address: a new one,
+    an account never verified, or a verified account. Nobody is signed in;
+    the member signs in once the emailed link has proven the address."""
     # Unlimited, this endpoint is a way to post mail to strangers.
-    RateLimiter(db).enforce("signup", subject=f"ip:{client_address(request)}")
+    limiter = RateLimiter(db)
+    limiter.enforce("signup", subject=f"ip:{client_address(request)}")
     # Counted whatever happens next. Left in the request's transaction, a
-    # refused sign-up ("that address already has an account") rolled its own
-    # count back, so probing which addresses are members was unlimited.
+    # refused sign-up rolled its own count back, so probing was unlimited.
     db.commit()
     if payload.confirm_password is not None and payload.confirm_password != payload.password:
         raise HTTPException(status_code=422, detail="The two passwords do not match.")
     try:
-        user, issued, deliveries = auth.sign_up(
+        user = auth.sign_up(
             SignUpInput(first_name=payload.first_name, last_name=payload.last_name, email=payload.email,
                         password=payload.password, phone=payload.phone, postal_code=payload.postal_code),
-            remember=payload.remember,
+            limiter=limiter,
         )
     except AuthError as exc:
         _raise(exc)
-    attempt_id = None
-    if payload.health_number_answers is not None:
-        attempt, _ = record_health_number_attempt(db, user.member_id, payload.health_number_answers)
-        attempt_id = attempt.id
-    # A saved result from the onboarding tab is only remembered as PENDING
-    # here: registering with an address proves nothing about owning it, so the
-    # saved record joins this account when the address is verified (below).
-    prospect_link = "none"
-    if payload.prospect_claim_token:
-        from app.prospects.routes import cipher_for
-        from app.prospects.service import ProspectService
+    if user is not None:
+        # Only for an account this request created: an address that already
+        # had one keeps nothing typed here.
+        attempt_id = None
+        if payload.health_number_answers is not None:
+            attempt, _ = record_health_number_attempt(db, user.member_id, payload.health_number_answers)
+            attempt_id = attempt.id
+        # A saved result from the onboarding tab is only remembered as PENDING
+        # here: registering with an address proves nothing about owning it, so
+        # the saved record joins this account when the address is verified.
+        if payload.prospect_claim_token:
+            from app.prospects.routes import cipher_for
+            from app.prospects.service import ProspectService
 
-        prospect_link = ProspectService(db, cipher=cipher_for(runtime.settings), now=runtime.clock).link_at_signup(
-            payload.prospect_claim_token, user=user, attempt_id=attempt_id)
+            ProspectService(db, cipher=cipher_for(runtime.settings), now=runtime.clock).link_at_signup(
+                payload.prospect_claim_token, user=user, attempt_id=attempt_id)
     db.commit()
-    db.refresh(user)
-    set_session_cookie(response, issued, runtime)
-    return SignUpResponse(account=account_out(user, PORTAL_MEMBER), deliveries=[DeliveryOut(**d.__dict__) for d in deliveries],
-                          health_number_attempt_id=attempt_id, prospect_link=prospect_link)
+    # Every case queued one email; each goes after the answer, so none of
+    # them makes its case the slow one.
+    auth.deliver_later(background)
+    return SignUpResponse()
 
 
-def _portal_sign_in(portal: str, payload: SignInRequest, request: Request, response: Response, db: Session,
-                    auth: AuthService, runtime: Runtime) -> SessionResponse:
-    # Brute-force protection comes first: a locked attempt never reaches the
-    # password check, and says the same thing whoever it is.
-    throttle = SignInThrottle(db, runtime.settings)
-    address = client_address(request)
-    lockout = throttle.locked(payload.email, address)
+def _unverified(exc: EmailUnverified, attempt, throttle: SignInThrottle, db: Session, auth: AuthService,
+                address: str, background: BackgroundTasks) -> JSONResponse:
+    """The member portal's password was right and the address never proven:
+    403 {"detail", "code": "email_unverified"}, a fresh link (rate limited per
+    account), and no session. The password being right is not a failure."""
+    throttle.succeeded(attempt, email=exc.user.email, client_ip=address)
+    auth.resend_verification(exc.user, RateLimiter(db))
+    db.commit()
+    auth.deliver_later(background)
+    return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": exc.detail, "code": exc.code},
+                        background=background)
+
+
+def _counted_first(throttle: SignInThrottle, db: Session, *, email: str | None, address: str, portal: str):
+    """Count this attempt as a failure and commit that BEFORE the lockout is
+    read or any credential checked, so attempts sent in parallel each see the
+    others. Refused here, the attempt is taken back out and the caller gets
+    the one lockout answer, the same whoever it is."""
+    attempt = throttle.begin(email=email, client_ip=address, portal=portal)
+    db.commit()
+    lockout = throttle.locked(email, address, exclude=attempt)
     if lockout is not None:
-        minutes = max(1, round(lockout.retry_after / 60))
+        throttle.withdraw(attempt)
         db.commit()
+        minutes = max(1, round(lockout.retry_after / 60))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many sign-in attempts. Try again in about {minutes} minute{'' if minutes == 1 else 's'}.",
             headers={"Retry-After": str(lockout.retry_after)},
         )
+    return attempt
+
+
+def _portal_sign_in(portal: str, payload: SignInRequest, request: Request, response: Response, db: Session,
+                    auth: AuthService, runtime: Runtime, background: BackgroundTasks):
+    # Brute-force protection comes first: a locked attempt never reaches the
+    # password check, and says the same thing whoever it is.
+    throttle = SignInThrottle(db, runtime.settings)
+    address = client_address(request)
+    attempt = _counted_first(throttle, db, email=payload.email, address=address, portal=portal)
     try:
         user, issued = auth.sign_in(payload.email, payload.password, portal=portal, remember=payload.remember)
+    except EmailUnverified as exc:
+        return _unverified(exc, attempt, throttle, db, auth, address, background)
     except AuthError as exc:
         # A wrong password and an account that may not use this portal are both
-        # failures worth counting: each is an attempt on that identity.
-        throttle.record(email=payload.email, client_ip=address, portal=portal, succeeded=False)
+        # failures worth counting: each is an attempt on that identity. The
+        # row written before the check already says so.
         db.commit()
         _raise(exc)
-    throttle.record(email=payload.email, client_ip=address, portal=portal, succeeded=True)
+    throttle.succeeded(attempt, email=payload.email, client_ip=address)
     after_successful_sign_in(db, user.id, runtime.settings)
     db.commit()
     set_session_cookie(response, issued, runtime)
@@ -131,18 +168,19 @@ def _portal_sign_in(portal: str, payload: SignInRequest, request: Request, respo
 
 @router.post("/sign-in", response_model=SessionResponse)
 def sign_in(
-    payload: SignInRequest, request: Request, response: Response, db: Session = Depends(get_db),
-    auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
+    payload: SignInRequest, request: Request, response: Response, background: BackgroundTasks,
+    db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ) -> SessionResponse:
-    """MEMBER portal sign-in (/login). The account must own a member profile;
-    administrator access neither helps nor redirects here."""
-    return _portal_sign_in(PORTAL_MEMBER, payload, request, response, db, auth, runtime)
+    """MEMBER portal sign-in (/login). The account must own a member profile
+    and have proven its address (403 code "email_unverified" otherwise, with a
+    new link sent); administrator access neither helps nor redirects here."""
+    return _portal_sign_in(PORTAL_MEMBER, payload, request, response, db, auth, runtime, background)
 
 
 @router.post("/admin/sign-in", response_model=SessionResponse)
 def admin_sign_in(
-    payload: SignInRequest, request: Request, response: Response, db: Session = Depends(get_db),
-    auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
+    payload: SignInRequest, request: Request, response: Response, background: BackgroundTasks,
+    db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ) -> SessionResponse:
     """ADMIN portal sign-in (/admin/login). Same password check, then
     administrator access is required. Issues the admin cookie only."""
@@ -151,7 +189,7 @@ def admin_sign_in(
         # the token path; a password here would walk around it.
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="The Veye console signs in through your Google account with a second factor.")
-    return _portal_sign_in(PORTAL_ADMIN, payload, request, response, db, auth, runtime)
+    return _portal_sign_in(PORTAL_ADMIN, payload, request, response, db, auth, runtime, background)
 
 
 def _identity_sign_in(portal: str, payload: IdentitySignInRequest, request: Request, response: Response,
@@ -169,15 +207,7 @@ def _identity_sign_in(portal: str, payload: IdentitySignInRequest, request: Requ
     """
     throttle = SignInThrottle(db, runtime.settings)
     address = client_address(request)
-    lockout = throttle.locked(None, address)
-    if lockout is not None:
-        minutes = max(1, round(lockout.retry_after / 60))
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many sign-in attempts. Try again in about {minutes} minute{'' if minutes == 1 else 's'}.",
-            headers={"Retry-After": str(lockout.retry_after)},
-        )
+    attempt = _counted_first(throttle, db, email=None, address=address, portal=portal)
     try:
         user, issued = auth.sign_in_with_identity(
             payload.id_token, portal=portal, remember=payload.remember, verifier=runtime.identity,
@@ -185,10 +215,9 @@ def _identity_sign_in(portal: str, payload: IdentitySignInRequest, request: Requ
             accepted_factors=runtime.settings.admin_second_factors,
         )
     except AuthError as exc:
-        throttle.record(email=None, client_ip=address, portal=portal, succeeded=False)
         db.commit()
         _raise(exc)
-    throttle.record(email=user.email, client_ip=address, portal=portal, succeeded=True)
+    throttle.succeeded(attempt, email=user.email, client_ip=address)
     after_successful_sign_in(db, user.id, runtime.settings)
     db.commit()
     set_session_cookie(response, issued, runtime)
@@ -267,8 +296,10 @@ def me(
 
 
 @router.post("/verify-email", response_model=VerifyEmailResponse)
-def verify_email(payload: TokenRequest, db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service),
-                 runtime: Runtime = Depends(get_runtime)) -> VerifyEmailResponse:
+def verify_email(payload: TokenRequest, background: BackgroundTasks, db: Session = Depends(get_db),
+                 auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime)) -> VerifyEmailResponse:
+    """Proves the address. Signs nobody in: an emailed link identifies, it
+    never authorises. The member signs in next."""
     try:
         user = auth.verify_email(payload.token)
     except AuthError as exc:
@@ -293,14 +324,24 @@ def verify_email(payload: TokenRequest, db: Session = Depends(get_db), auth: Aut
     db.commit()
     if asked is not None:
         notifications.dispatch(asked.outbox_id)
+    auth.deliver_later(background)  # the welcome, now that the address is real
     return VerifyEmailResponse(account=account_out(user), saved_results_added=len(added))
 
 
-@router.post("/resend-verification", response_model=DeliveryOut)
+@router.post("/resend-verification", response_model=None)
 def resend_verification(
-    request: Request, principal: CurrentPrincipal = Depends(get_current_principal), db: Session = Depends(get_db),
+    request: Request, background: BackgroundTasks,
+    payload: ResendVerificationRequest | None = Body(default=None),
+    principal: CurrentPrincipal | None = Depends(get_member_principal), db: Session = Depends(get_db),
     auth: AuthService = Depends(get_auth_service),
-) -> DeliveryOut:
+):
+    """Signed in: the link is sent now and the answer says whether it went
+    (200, a delivery). Signed out, with {"email"}: 202 {"status":
+    "verification_sent"} whatever the address — unknown, already verified or
+    not — and a link is queued only for a member account never verified,
+    sent after the answer. Limited per caller and per address (hashed)."""
+    if principal is None:
+        return _resend_signed_out(payload, request, background, db, auth)
     RateLimiter(db).enforce("resend_verification", subject=str(principal.user_id),
                             address=client_address(request))
     user = db.get(UserAccount, principal.user_id)
@@ -310,33 +351,59 @@ def resend_verification(
         raise HTTPException(status_code=409, detail="This email address is already verified.")
     delivery = auth.send_verification(user)
     db.commit()
-    return DeliveryOut(**delivery.__dict__)
+    (delivery,) = auth.deliver_now(delivery)
+    return DeliveryOut(**delivery.public())
+
+
+def _resend_signed_out(payload: ResendVerificationRequest | None, request: Request, background: BackgroundTasks,
+                       db: Session, auth: AuthService) -> JSONResponse:
+    if payload is None or not payload.email:
+        raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    limiter = RateLimiter(db)
+    limiter.enforce("resend_verification", subject=f"ip:{client_address(request)}")
+    # Per address too, hashed so the table is not a list of probed addresses.
+    address_key = hashlib.sha256(normalise_email(payload.email).encode()).hexdigest()[:32]
+    limiter.enforce("resend_verification", subject=f"addr:{address_key}")
+    user = auth.find_by_email(payload.email)
+    if user is not None and user.member_id is not None:
+        auth.resend_verification(user, limiter)
+    db.commit()
+    auth.deliver_later(background)
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=VerificationSentOut().model_dump(),
+                        background=background)
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordResponse, status_code=status.HTTP_202_ACCEPTED)
 def forgot_password(
-    payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db),
+    payload: ForgotPasswordRequest, request: Request, background: BackgroundTasks, db: Session = Depends(get_db),
     auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ) -> ForgotPasswordResponse:
     # Keyed on the caller, never on the address they typed: a table of probed
     # addresses is exactly what this must not become.
-    RateLimiter(db).enforce("forgot_password", subject=f"ip:{client_address(request)}")
-    delivery = auth.request_password_reset(payload.email, portal=payload.portal)
+    limiter = RateLimiter(db)
+    limiter.enforce("forgot_password", subject=f"ip:{client_address(request)}")
+    # ...and on the account, by its id, so one mailbox is not flooded from
+    # many callers. Over that, the answer is the unknown-address answer.
+    auth.request_password_reset(payload.email, portal=payload.portal, limiter=limiter)
     db.commit()
+    # The link goes after the answer. Sent here, an address with an account
+    # answered a mail server's round trip later than one without, and the
+    # delay said which addresses have accounts. For the same reason nothing
+    # about the delivery is in the answer, in any environment.
+    auth.deliver_later(background)
     message = "If an account exists for that address, a password-reset link has been sent."
-    exposed = None
-    if delivery is not None and not runtime.settings.is_production:
-        exposed = DeliveryOut(**delivery.__dict__)
-    return ForgotPasswordResponse(accepted=True, message=message, delivery=exposed)
+    return ForgotPasswordResponse(accepted=True, message=message, delivery=None)
 
 
 @router.post("/reset-password", response_model=OkResponse)
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
+def reset_password(payload: ResetPasswordRequest, background: BackgroundTasks, db: Session = Depends(get_db),
+                   auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     try:
         auth.reset_password(payload.token, payload.password)
     except AuthError as exc:
         _raise(exc)
     db.commit()
+    auth.deliver_later(background)
     return OkResponse(ok=True, message="Your password has been changed. Sign in with your new password.")
 
 
@@ -379,7 +446,7 @@ def accept_admin_invitation(payload: ResetPasswordRequest, db: Session = Depends
 
 
 @router.post("/confirm-email-change", response_model=OkResponse)
-def confirm_email_change(payload: TokenRequest, db: Session = Depends(get_db),
+def confirm_email_change(payload: TokenRequest, background: BackgroundTasks, db: Session = Depends(get_db),
                          auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     """Finish an email change. The link was sent to the NEW address, so using
     it proves that mailbox is reachable; every session then ends."""
@@ -388,6 +455,7 @@ def confirm_email_change(payload: TokenRequest, db: Session = Depends(get_db),
     except AuthError as exc:
         _raise(exc)
     db.commit()
+    auth.deliver_later(background)  # the notice to the old address
     return OkResponse(ok=True, message=f"Your email address is now {user.email}. Please sign in again.")
 
 

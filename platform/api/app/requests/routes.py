@@ -12,6 +12,7 @@ wrote in."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Literal
 from uuid import UUID
 
@@ -169,14 +170,25 @@ def reply_to_request(request_id: UUID, payload: RequestReplyIn, principal: Curre
         return _console(db, RequestService(db).get(request_id))
     sender = db.get(UserAccount, principal.user_id)
     support = read_support(db).support_email
+    service = RequestService(db)
     try:
-        reply = RequestService(db).reply(request_id, payload.body, sender=sender, email=runtime.email,
-                                         support_email=support)
+        reply, message = service.reply(request_id, payload.body, sender=sender, support_email=support)
     except RequestError as exc:
         _raise(exc)
-    row = RequestService(db).get(request_id)
+    # The reply and the claim are committed before the mail server is asked:
+    # a replay finds the reply rather than sending it again, and no
+    # transaction is held open while the relay takes its time. The row says
+    # "not confirmed sent" until the answer is written below.
+    idempotency.complete("request_reply", payload.idempotency_key, str(reply.id))
+    db.commit()
+    reply_id = reply.id
+    try:
+        result = runtime.email.send(message)
+    except Exception as exc:  # a provider bug is a failed send, recorded as one
+        result = SimpleNamespace(accepted=False, error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    reply = service.record_delivery(reply_id, result) or reply
+    row = service.get(request_id)
     record_audit(db, principal, "requests.replied", "member_request", str(row.id),
                  {"kind": row.kind, "to": reply.to_email, "delivery": reply.delivery_status})
-    idempotency.complete("request_reply", payload.idempotency_key, str(reply.id))
     db.commit()
     return _console(db, row)

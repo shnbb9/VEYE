@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -49,7 +49,8 @@ def _user(db: Session, principal: CurrentPrincipal) -> UserAccount:
 
 
 @router.post("/password", response_model=OkResponse)
-def change_my_password(payload: PasswordChangeRequest, request: Request, principal: CurrentPrincipal = Depends(require_admin),
+def change_my_password(payload: PasswordChangeRequest, request: Request, background: BackgroundTasks,
+                       principal: CurrentPrincipal = Depends(require_admin),
                        db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     """Change the console password from inside the console. This session
     survives; every other session of the account ends — including a member
@@ -64,6 +65,7 @@ def change_my_password(payload: PasswordChangeRequest, request: Request, princip
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     db.commit()
+    auth.deliver_later(background)  # the "your password was changed" notice
     message = "Your password has been changed."
     if ended:
         message += f" {ended} other signed-in {'session was' if ended == 1 else 'sessions were'} ended."

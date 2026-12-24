@@ -72,8 +72,9 @@ MEMBER_PASSWORD = "IsolationProbe!2026-local"
 def _member(email: str) -> TestClient:
     http = TestClient(app)
     http.__enter__()
-    created = http.post("/api/v1/auth/sign-up", json={
-        "email": email, "first_name": "Iso", "last_name": "Probe", "password": MEMBER_PASSWORD})
+    from tests.conftest import sign_up
+
+    created = sign_up(http, email=email, first_name="Iso", last_name="Probe", password=MEMBER_PASSWORD)
     assert created.status_code == 201, created.text
     http.member_id = created.json()["account"]["member_id"]
     return http

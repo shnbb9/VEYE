@@ -11,11 +11,13 @@ never redirect them."""
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import AuthToken, UserAccount
@@ -25,7 +27,12 @@ from app.auth.provider import DevelopmentSessionAuthProvider, IssuedSession, has
 from app.core.config import Settings
 from app.members.models import Member
 from app.notifications import templates
-from app.notifications.service import NotificationService
+from app.notifications.service import QUEUED, NotificationService, deliver_after
+
+if TYPE_CHECKING:
+    from fastapi import BackgroundTasks
+
+    from app.core.rate_limit import RateLimiter
 
 log = logging.getLogger("veye.auth")
 
@@ -46,11 +53,35 @@ class AuthError(Exception):
         self.detail = detail
 
 
+class AccountExists(AuthError):
+    """The address already has an account (checked, or lost a race for it).
+    Sign-up does not say so; other callers of `create_member_account` do."""
+
+    def __init__(self) -> None:
+        super().__init__(409, "An account with this email address already exists. Try signing in instead.")
+
+
+class EmailUnverified(AuthError):
+    """The member portal's password was right but the address was never
+    proven. No session; the route sends a fresh link (`resend_verification`)."""
+
+    code = "email_unverified"
+
+    def __init__(self, user: UserAccount) -> None:
+        super().__init__(403, "Please verify your email address first. We've sent you a new link.")
+        self.user = user
+
+
 @dataclass(frozen=True)
 class DeliveryStatus:
     kind: str
-    status: str  # sent | failed | skipped
+    status: str  # queued | sent | retry | failed | skipped
     detail: str | None = None
+    # The outbox row, for sending it after the commit. Not part of any answer.
+    outbox_id: UUID | None = field(default=None, repr=False, compare=False)
+
+    def public(self) -> dict:
+        return {"kind": self.kind, "status": self.status, "detail": self.detail}
 
 
 @dataclass(frozen=True)
@@ -81,6 +112,9 @@ class AuthService:
         self.provider = provider
         self.notifications = notifications
         self.settings = settings
+        # Messages this service queued in the caller's transaction and has not
+        # sent yet. The caller commits, then `deliver_now` or `deliver_later`.
+        self._unsent: list[UUID] = []
 
     # ---- accounts -------------------------------------------------------------------
     def find_by_email(self, email: str) -> UserAccount | None:
@@ -90,20 +124,29 @@ class AuthService:
                               email_verified: bool = False, admin_access: bool = False) -> UserAccount:
         email = normalise_email(data.email)
         if self.find_by_email(email) is not None:
-            raise AuthError(409, "An account with this email address already exists. Try signing in instead.")
+            raise AccountExists()
         self.check_password(data.password)
+        password_hash = hash_password(data.password)
         member = Member(email=email, display_name=f"{data.first_name.strip()} {data.last_name.strip()}".strip())
-        self.db.add(member)
-        self.db.flush()
         user = UserAccount(
-            email=email, password_hash=hash_password(data.password), role=ROLE_MEMBER,
+            email=email, password_hash=password_hash, role=ROLE_MEMBER,
             first_name=data.first_name.strip(), last_name=data.last_name.strip(),
             phone=(data.phone or "").strip() or None, postal_code=(data.postal_code or "").strip() or None,
-            member_id=member.id, is_synthetic=synthetic, admin_access=admin_access,
+            is_synthetic=synthetic, admin_access=admin_access,
             email_verified_at=datetime.now(timezone.utc) if email_verified else None,
         )
-        self.db.add(user)
-        self.db.flush()
+        # Two sign-ups for one address at the same moment both pass the check
+        # above; the unique constraints decide, and the loser is told what the
+        # check would have told it rather than getting a 500.
+        try:
+            with self.db.begin_nested():
+                self.db.add(member)
+                self.db.flush()
+                user.member_id = member.id
+                self.db.add(user)
+                self.db.flush()
+        except IntegrityError as exc:
+            raise AccountExists() from exc
         return user
 
     def create_admin_account(self, *, first_name: str, last_name: str, email: str, password: str,
@@ -128,13 +171,65 @@ class AuthService:
         self.db.flush()
         return user
 
-    def sign_up(self, data: SignUpInput, *, remember: bool) -> tuple[UserAccount, IssuedSession, list[DeliveryStatus]]:
-        """Member sign-up only. It creates the identity and the member profile
-        and opens a MEMBER portal session; there is no admin self-registration."""
-        user = self.create_member_account(data)
-        deliveries = [self.send_verification(user), self.send_welcome(user)]
-        issued = self.provider.issue(self.db, user, portal=PORTAL_MEMBER, remember=remember)
-        return user, issued, deliveries
+    def sign_up(self, data: SignUpInput, *, limiter: "RateLimiter | None" = None) -> UserAccount | None:
+        """Member sign-up only; there is no admin self-registration. Returns
+        the new account, or None when the address already had one.
+
+        Nobody is signed in by it (owner, 24 Dec 2026): a member signs in
+        once the address is proven. And it never says whether the address had
+        an account. All three cases check the password the same way, do the
+        same argon2 work and queue one email, which the caller sends after the
+        answer:
+          * a new address: the account and member profile, and the
+            verification link (the welcome follows verification);
+          * an account never verified: a fresh verification link, at most so
+            many an hour; nothing about the account changes;
+          * a verified account: its owner is told somebody tried, at most so
+            many an hour."""
+        self.check_password(data.password)
+        existing = self.find_by_email(data.email)
+        if existing is None:
+            try:
+                user = self.create_member_account(data)
+            except AccountExists:
+                # Lost a race for the address: that sign-up stands, and this
+                # one is answered as an existing address is.
+                existing = self.find_by_email(data.email)
+                if existing is None:
+                    raise
+            else:
+                self.send_verification(user)
+                return user
+        else:
+            hash_password(data.password)  # the hashing a new account costs, so both take as long
+        if existing.is_active and existing.email_verified_at is None and existing.member_id is not None:
+            self.resend_verification(existing, limiter)
+        elif existing.is_active and existing.email_verified_at is not None:
+            self._tell_owner_of_attempt(existing, limiter)
+        return None
+
+    def resend_verification(self, user: UserAccount, limiter: "RateLimiter | None") -> DeliveryStatus | None:
+        """A fresh verification link for an account that has not proven its
+        address, at most so many an hour per account whoever asks (sign-up,
+        a refused sign-in, the resend button). None when over that or when
+        there is nothing to send."""
+        if user.email_verified_at is not None or not user.is_active:
+            return None
+        if limiter is not None:
+            subject = str(user.id)  # the same counter as the signed-in resend button
+            if limiter.check("resend_verification", subject=subject) is not None:
+                return None
+            limiter.record("resend_verification", subject=subject)
+        return self.send_verification(user)
+
+    def _tell_owner_of_attempt(self, user: UserAccount, limiter: "RateLimiter | None") -> DeliveryStatus | None:
+        if limiter is not None:
+            subject = f"account-exists:{user.id}"
+            if limiter.check("resend_verification", subject=subject) is not None:
+                return None
+            limiter.record("resend_verification", subject=subject)
+        rendered = templates.account_exists(user.first_name, self.settings.web_base_url, self._support_email())
+        return self._notify(user, "account_exists", rendered)
 
     def sign_in(self, email: str, password: str, *, portal: str, remember: bool) -> tuple[UserAccount, IssuedSession]:
         if portal not in PORTALS:
@@ -159,6 +254,12 @@ class AuthService:
             raise AuthError(403, "This account does not have a Veye member profile. Administrators sign in through the admin console.")
         if portal == PORTAL_MEMBER and user.member_archived:
             raise AuthError(403, "This member account is archived. Write to the Veye team to have it restored.")
+        # A member signs in only with a proven address (owner, 24 Dec 2026);
+        # the password is right, so this says so and the route sends a link.
+        # The console is unchanged: an administrator's address is proven by
+        # accepting the invitation it was sent to.
+        if portal == PORTAL_MEMBER and user.email_verified_at is None:
+            raise EmailUnverified(user)
         if portal == PORTAL_ADMIN and not user.admin_access:
             raise AuthError(403, "This account does not have administrator access to the Veye console.")
         issued = self.provider.issue(self.db, user, portal=portal, remember=remember)
@@ -268,20 +369,37 @@ class AuthService:
         user = token.user
         if user.email_verified_at is None:
             user.email_verified_at = datetime.now(timezone.utc)
+            # The welcome that sign-up used to send: once the address is real.
+            if user.member_id is not None:
+                self.send_welcome(user)
         self.db.flush()
         return user
 
     # ---- password reset ---------------------------------------------------------------
-    def request_password_reset(self, email: str, *, portal: str = PORTAL_MEMBER) -> DeliveryStatus | None:
+    def request_password_reset(self, email: str, *, portal: str = PORTAL_MEMBER,
+                               limiter: "RateLimiter | None" = None) -> DeliveryStatus | None:
         """Always safe to call: returns None for an unknown address so the API
         can answer identically either way. `portal` only decides which sign-in
         screen the person is returned to afterwards — the token grants nothing
-        portal-specific and the reset itself is identical."""
+        portal-specific and the reset itself is identical.
+
+        With a `limiter`, one account is sent only so many links in the window
+        whoever asks and from wherever: counted on the account's id, never on
+        the address typed, and an account over it answers exactly as an
+        unknown address does (None) so the cap says nothing either."""
         if portal not in PORTALS:
             portal = PORTAL_MEMBER
         user = self.find_by_email(email)
         if user is None or not user.is_active:
             return None
+        if limiter is not None:
+            subject = f"account:{user.id}"
+            if limiter.check("forgot_password", subject=subject) is not None:
+                return None
+            limiter.record("forgot_password", subject=subject)
+        # Only the newest link works: an older one still sitting in a mailbox
+        # is one more way in.
+        self._invalidate_tokens(user, PURPOSE_RESET)
         raw = self._issue_token(user, PURPOSE_RESET, timedelta(minutes=self.settings.password_reset_minutes))
         link = f"{self.settings.web_base_url}/reset-password?token={raw}"
         if portal == PORTAL_ADMIN:
@@ -294,8 +412,10 @@ class AuthService:
         token = self._consume_token(raw_token, PURPOSE_RESET)
         user = token.user
         user.password_hash = hash_password(new_password)
-        # Every existing session ends: whoever held the old password is out.
+        # Every existing session ends: whoever held the old password is out,
+        # and so does every other reset link issued before this one.
         self.provider.revoke_all(self.db, user.id)
+        self._invalidate_tokens(user, PURPOSE_RESET)
         self.db.flush()
         # A failed send must not undo a change made correctly: recorded, not raised.
         self._notify(user, "password_changed", templates.password_changed_notice(user.first_name, self._support_email()))
@@ -303,7 +423,7 @@ class AuthService:
 
     # ---- administrator invitations ----------------------------------------------------
     def invite_administrator(self, *, email: str, first_name: str, last_name: str,
-                             invited_by: UserAccount) -> tuple[UserAccount, DeliveryStatus, bool]:
+                             invited_by: UserAccount | None) -> tuple[UserAccount, DeliveryStatus, bool]:
         """Create (or upgrade) an account that may use the console and email it
         a single-use activation link. Returns (account, delivery, created).
 
@@ -315,7 +435,10 @@ class AuthService:
         The invitation itself grants nothing. Anyone can register an address
         they do not own, so access that started at the invitation would hand
         the console to whoever registered it first; it starts when the link
-        sent to that mailbox is used (`accept_admin_invitation`)."""
+        sent to that mailbox is used (`accept_admin_invitation`).
+
+        `invited_by` is None only for the system's own provisioning (the
+        `create-administrator` job), when there is nobody in the console yet."""
         email = normalise_email(email)
         first_name, last_name = first_name.strip(), last_name.strip()
         if not first_name:
@@ -338,7 +461,7 @@ class AuthService:
             if not user.is_active:
                 raise AuthError(409, "That account is deactivated. Reactivate it before inviting them again.")
         user.invited_at = datetime.now(timezone.utc)
-        user.invited_by_user_id = invited_by.id
+        user.invited_by_user_id = invited_by.id if invited_by is not None else None
         user.invitation_accepted_at = None
         self.db.flush()
         delivery = self._send_admin_invitation(user, invited_by)
@@ -390,12 +513,12 @@ class AuthService:
         self.db.flush()
         return user
 
-    def _send_admin_invitation(self, user: UserAccount, invited_by: UserAccount) -> DeliveryStatus:
+    def _send_admin_invitation(self, user: UserAccount, invited_by: UserAccount | None) -> DeliveryStatus:
         self._invalidate_tokens(user, PURPOSE_ADMIN_INVITE)
         raw = self._issue_token(user, PURPOSE_ADMIN_INVITE, timedelta(hours=self.settings.admin_invitation_hours))
         link = f"{self.settings.web_base_url}/admin/accept-invitation?token={raw}"
         rendered = templates.admin_invitation(user.first_name, link, self.settings.admin_invitation_hours,
-                                              invited_by.display_name or "A Veye administrator")
+                                              (invited_by.display_name if invited_by else None) or "A Veye administrator")
         return self._notify(user, "admin_invitation", rendered)
 
     # ---- account state --------------------------------------------------------------------
@@ -427,6 +550,8 @@ class AuthService:
             raise AuthError(422, "Choose a password you have not used here before.")
         user.password_hash = hash_password(new_password)
         ended = self.provider.revoke_others(self.db, user.id, keep_session_id=keep_session_id)
+        # A reset link asked for before the change would undo it.
+        self._invalidate_tokens(user, PURPOSE_RESET)
         self.db.flush()
         self._notify(user, "password_changed", templates.password_changed_notice(user.first_name, self._support_email()))
         return ended
@@ -470,8 +595,10 @@ class AuthService:
         user.email_verified_at = datetime.now(timezone.utc)
         if user.member is not None:
             user.member.email = pending
-        # The identity on the account moved: everyone signs in again.
+        # The identity on the account moved: everyone signs in again, and a
+        # reset link sent to the old mailbox no longer opens the account.
         self.provider.revoke_all(self.db, user.id)
+        self._invalidate_tokens(user, PURPOSE_RESET)
         self.db.flush()
         # Only the new address was ever asked to confirm. The old one is told
         # afterwards, so an address change nobody authorised is visible to the
@@ -541,7 +668,11 @@ class AuthService:
         return raw
 
     def _consume_token(self, raw_token: str, purpose: str) -> AuthToken:
-        token = self.db.query(AuthToken).filter(AuthToken.token_hash == hash_token(raw_token or "")).one_or_none()
+        # Locked and re-read: two requests presenting the same link at once
+        # must not both find it unused. The second waits for the first to
+        # commit and then sees `used_at`.
+        token = (self.db.query(AuthToken).filter(AuthToken.token_hash == hash_token(raw_token or ""))
+                 .with_for_update().populate_existing().one_or_none())
         if token is None or token.purpose != purpose:
             raise AuthError(400, "This link is not valid. Request a new one.")
         if token.used_at is not None:
@@ -555,8 +686,39 @@ class AuthService:
 
     def _notify(self, user: UserAccount, kind: str, rendered: templates.Rendered,
                 *, to_email: str | None = None) -> DeliveryStatus:
-        notification = self.notifications.notify(user, kind, subject=rendered.subject, text=rendered.text,
-                                                 html=rendered.html, to_email=to_email)
-        outbox = self.notifications.latest_outbox(notification.id)
-        status = outbox.status if outbox else "failed"
-        return DeliveryStatus(kind=kind, status=status, detail=outbox.last_error if outbox else None)
+        """Queue the message in the caller's transaction; nothing is sent here.
+        The caller commits and then calls `deliver_now` (when the screen says
+        whether it went) or `deliver_later` (when it does not). Whatever is not
+        sent either way is picked up by the scheduled delivery."""
+        outbox = self.notifications.queue(kind, to_email=to_email or user.email, subject=rendered.subject,
+                                          text=rendered.text, html=rendered.html, user=user)
+        if outbox.status == QUEUED:
+            self._unsent.append(outbox.id)
+        return DeliveryStatus(kind=kind, status=outbox.status, detail=outbox.last_error, outbox_id=outbox.id)
+
+    # ---- after the commit ---------------------------------------------------------------
+    def deliver_now(self, *deliveries: DeliveryStatus | None) -> list[DeliveryStatus | None]:
+        """Send these queued messages and say what became of each. Call only
+        after the commit: the mail server is asked with no transaction open."""
+        out: list[DeliveryStatus | None] = []
+        for delivery in deliveries:
+            if delivery is None or delivery.outbox_id is None or delivery.outbox_id not in self._unsent:
+                out.append(delivery)
+                continue
+            self._unsent.remove(delivery.outbox_id)
+            outbox = self.notifications.dispatch(delivery.outbox_id)
+            if outbox is None:
+                out.append(DeliveryStatus(kind=delivery.kind, status="failed", detail="The message was not found."))
+            else:
+                out.append(DeliveryStatus(kind=delivery.kind, status=outbox.status, detail=outbox.last_error,
+                                          outbox_id=outbox.id))
+        return out
+
+    def deliver_later(self, background: "BackgroundTasks") -> None:
+        """Hand everything still unsent to a background task, after the answer
+        has gone: nobody waits for a mail server, and an answer that comes
+        back at the same moment whether or not a message was queued says
+        nothing about the address. Call only after the commit."""
+        if self._unsent:
+            background.add_task(deliver_after, list(self._unsent))
+            self._unsent.clear()

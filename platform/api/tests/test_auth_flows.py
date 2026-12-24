@@ -11,7 +11,7 @@ from app.auth.models import AuthToken, UserAccount
 from app.db.session import SessionLocal
 from app.main import app
 from app.notifications.models import NotificationOutbox
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, me, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, me, sign_in, sign_up, sign_up_request
 
 
 def _link(text: str, path: str) -> str:
@@ -30,23 +30,43 @@ def _answers():
     }
 
 
-def test_sign_up_creates_account_member_session_and_emails(client, mailbox):
-    response = sign_up(client)
-    assert response.status_code == 201, response.text
-    body = response.json()
+def test_sign_up_creates_the_account_signs_nobody_in_and_sends_the_link(client, mailbox):
+    """Since 24 Dec 2026 a member signs in only once the address is proven:
+    sign-up creates the account, sends the verification link and signs
+    nobody in; the link proves the address and signs nobody in either."""
+    response = sign_up_request(client)
+    assert response.status_code == 202, response.text
+    assert response.json() == {"status": "verification_sent"}
+    assert "veye_member_session" not in client.cookies
+    assert me(client) == {"member": None, "admin": None}
+    assert [m.subject for m in mailbox.sent] == ["Verify your Veye email address"]
+
+    # Signing in before the link is used: the password is right, the answer
+    # says what to do, a new link goes, and there is still no session.
+    early = sign_in(client, "aditya.demo@demo.veye.test")
+    assert early.status_code == 403
+    assert early.json() == {"detail": "Please verify your email address first. We've sent you a new link.",
+                            "code": "email_unverified"}
+    assert "veye_member_session" not in client.cookies
+    assert [m.subject for m in mailbox.sent][-1] == "Verify your Veye email address"
+
+    verified = client.post("/api/v1/auth/verify-email", json={"token": _link(mailbox.sent[-1].text, "verify-email")})
+    assert verified.status_code == 200, verified.text
+    assert "veye_member_session" not in client.cookies, "an emailed link identifies, it never authorises"
+    assert mailbox.sent[-1].subject == "Welcome to Veye"
+    assert MEMBER_PASSWORD not in "".join(m.text + (m.html or "") for m in mailbox.sent)
+
+    signed_in = sign_in(client, "aditya.demo@demo.veye.test")
+    assert signed_in.status_code == 200, signed_in.text
+    body = signed_in.json()
     assert body["account"]["role"] == "member"
     assert body["account"]["member_id"]
     assert body["account"]["member_access"] is True
     assert body["account"]["admin_access"] is False
     assert body["account"]["portal"] == "member"
-    assert body["account"]["email_verified"] is False
-    assert {d["kind"]: d["status"] for d in body["deliveries"]} == {"email_verification": "sent", "welcome": "sent"}
+    assert body["account"]["email_verified"] is True
     assert "veye_member_session" in client.cookies
     assert "veye_admin_session" not in client.cookies
-
-    subjects = [m.subject for m in mailbox.sent]
-    assert subjects == ["Verify your Veye email address", "Welcome to Veye"]
-    assert MEMBER_PASSWORD not in "".join(m.text + (m.html or "") for m in mailbox.sent)
 
     sessions = me(client)
     assert sessions["member"]["email"] == "aditya.demo@demo.veye.test"
@@ -58,10 +78,10 @@ def test_sign_up_creates_account_member_session_and_emails(client, mailbox):
         assert MEMBER_PASSWORD not in user.password_hash
 
 
-def test_sign_up_rejects_duplicates_short_passwords_and_mismatch(client):
+def test_sign_up_rejects_short_passwords_and_mismatch_and_says_nothing_of_duplicates(client):
     assert sign_up(client).status_code == 201
-    duplicate = sign_up(client, email="Aditya.Demo@demo.veye.test")
-    assert duplicate.status_code == 409
+    duplicate = sign_up_request(TestClient(app), email="Aditya.Demo@demo.veye.test")
+    assert duplicate.status_code == 202 and duplicate.json() == {"status": "verification_sent"}
     short = sign_up(client, email="other@demo.veye.test", password="short")
     assert short.status_code == 422
     mismatch = sign_up(client, email="other@demo.veye.test", confirm_password="something-else-entirely")
@@ -85,9 +105,8 @@ def test_sign_in_sign_out_and_wrong_password(client):
 
 
 def test_email_verification_link_is_single_use(client, mailbox):
-    sign_up(client)
+    sign_up_request(client)
     token = _link(mailbox.sent[0].text, "verify-email")
-    assert me(client)["member"]["email_verified"] is False
 
     verified = client.post("/api/v1/auth/verify-email", json={"token": token})
     assert verified.status_code == 200
@@ -103,7 +122,8 @@ def test_password_reset_changes_password_and_revokes_old_sessions(client, mailbo
     sign_up(client)
     forgot = client.post("/api/v1/auth/forgot-password", json={"email": "aditya.demo@demo.veye.test"})
     assert forgot.status_code == 202
-    assert forgot.json()["delivery"]["status"] == "sent"
+    # Nothing about the delivery in the answer: it goes after the answer.
+    assert forgot.json()["delivery"] is None
     unknown = client.post("/api/v1/auth/forgot-password", json={"email": "unknown@demo.veye.test"})
     assert unknown.status_code == 202
     assert unknown.json()["message"] == forgot.json()["message"]
@@ -156,9 +176,19 @@ def test_notification_preferences_skip_optional_kinds_only(client, mailbox):
     # Transactional kinds cannot be silenced by preference.
     silenced = client.put("/api/v1/auth/notification-preferences", json={"kind": "email_verification", "email_enabled": False})
     assert silenced.status_code == 200
+    # An account still waiting for its link, with the same preference stored
+    # (it cannot sign in to set one): the link goes all the same.
+    from app.notifications.service import NotificationService
+
+    assert sign_up_request(TestClient(app), email="waiting@demo.veye.test").status_code == 202
+    with SessionLocal() as db:
+        waiting = db.query(UserAccount).filter(UserAccount.email == "waiting@demo.veye.test").one()
+        NotificationService(db, None).set_preference(waiting.id, "email_verification", False)
+        db.commit()
     before = len(mailbox.sent)
-    assert client.post("/api/v1/auth/resend-verification").status_code == 200
-    assert len(mailbox.sent) == before + 1
+    resent = TestClient(app).post("/api/v1/auth/resend-verification", json={"email": "waiting@demo.veye.test"})
+    assert resent.status_code == 202
+    assert len(mailbox.sent) == before + 1 and mailbox.sent[-1].to == "waiting@demo.veye.test"
 
 
 def test_member_and_admin_isolation(client, admin_client):
@@ -289,6 +319,5 @@ def test_anonymous_requests_are_refused(client):
 def test_sign_up_can_attach_the_onboarding_answers(client):
     response = sign_up(client, health_number_answers=_answers())
     assert response.status_code == 201
-    assert response.json()["health_number_attempt_id"]
     history = client.get("/api/v1/members/me/health-number").json()
-    assert history["latest"]["attempt_id"] == response.json()["health_number_attempt_id"]
+    assert history["latest"]["attempt_id"]
