@@ -125,19 +125,13 @@ class RequestService:
         return row
 
     def create_for_member(self, user: UserAccount, data: MemberRequestIn) -> tuple[MemberRequest, bool]:
-        """Returns (request, already_open). A member holds at most one open
-        Join Beta request; asking again returns the open one unchanged."""
-        if data.kind not in KINDS:
+        """Returns (request, already_open). A member sends Contact Us and Help
+        questions only; Join Beta is no longer asked for (14 Nov 2026,
+        restored 24 Dec 2026), so nothing is ever already open."""
+        if data.kind not in KINDS or data.kind == KIND_BETA:
             raise RequestError(422, "Unknown request kind.")
-        if data.kind != KIND_BETA and len(data.message.strip()) < 3:
+        if len(data.message.strip()) < 3:
             raise RequestError(422, "Please write a short message.")
-        if data.kind == KIND_BETA:
-            existing = (self.db.query(MemberRequest)
-                        .filter(MemberRequest.member_id == user.member_id, MemberRequest.kind == KIND_BETA,
-                                MemberRequest.status != STATUS_RESOLVED)
-                        .order_by(MemberRequest.created_at.desc()).first())
-            if existing is not None:
-                return existing, True
         row = MemberRequest(
             kind=data.kind, status=STATUS_NEW, source=SOURCE_MEMBER, member_id=user.member_id,
             name=user.display_name, email=user.email, subject=data.subject.strip() or self._default_subject(data.kind),

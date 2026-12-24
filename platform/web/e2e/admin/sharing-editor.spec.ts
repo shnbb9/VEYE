@@ -182,7 +182,9 @@ test.describe("health sharing settings in the browser", () => {
       await admin.getByTestId("sharing-ask").click();
       await expect(admin.getByTestId("sharing-delivery")).toContainText("Email delivered");
       await open(page, "/app/settings");
-      await expect(page.getByTestId("health-sharing-asked")).toContainText(`${ADMIN.firstName}`);
+      // The Veye team asks, never a named administrator (owner, 24 Dec 2026).
+      await expect(page.getByTestId("health-sharing-asked")).toContainText("The Veye team asked on");
+      await expect(page.getByTestId("health-sharing-asked")).not.toContainText(ADMIN.firstName);
       await page.getByTestId("health-sharing-review").click();
       await expect(page.getByTestId("sharing-request-version"))
         .toContainText(`Terms version ${original.terms.version === 0 ? "1 (initial)" : original.terms.version}`);

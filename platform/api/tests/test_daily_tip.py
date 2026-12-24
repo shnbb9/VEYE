@@ -111,6 +111,21 @@ def test_a_repeat_of_a_recent_tip_is_refused():
     assert rejection(GOOD, []) is None
 
 
+def test_the_stand_in_writer_always_has_a_fresh_tip_that_keeps_the_rules():
+    """The local stack keeps every tip it ever wrote; with fewer stand-in tips
+    than the recent window, every one was soon "recent" and nothing could be
+    written (found 24 Dec 2026, after a day of browser runs)."""
+    from app.companion.providers.llm import MOCK_TIPS
+    from app.daily_tip.service import RECENT
+
+    assert len(set(MOCK_TIPS)) > RECENT
+    assert [t for t in MOCK_TIPS if rejection(t, [])] == []
+    for start in range(len(MOCK_TIPS)):
+        recent = [MOCK_TIPS[(start + i) % len(MOCK_TIPS)] for i in range(RECENT)]
+        fresh = next((t for t in MOCK_TIPS if t not in recent), None)
+        assert fresh is not None and rejection(fresh, recent) is None
+
+
 def test_the_first_dashboard_of_the_day_writes_one_tip_once(admin_client, member_client, writer):
     admin_client.put(f"{STATE}/mode", json={"mode": "ai_review"})
     # The member's dashboard read triggers it after the response.

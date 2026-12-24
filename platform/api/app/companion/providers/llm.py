@@ -171,7 +171,20 @@ MOCK_TIPS = (
     "After dinner tonight, take a ten-minute walk outside and let your meal settle before you sit down again.",
     "Put your phone in another room for the last half hour before bed, and give your mind a quiet way into sleep.",
     "Eat your next meal sitting down, without a screen, and put your fork down between bites.",
+    "Stand up and stretch your arms over your head each time you get up from your desk today.",
+    "Add a handful of leafy greens to your dinner tonight, so your plate feels brighter and more filling.",
+    "Step outside for a few minutes of daylight this morning, and let your eyes rest on something far away.",
+    "Swap one sweet drink today for water with a slice of lemon, and see how your afternoon goes.",
+    "Take the stairs instead of the lift once today, and enjoy the small lift in your energy afterwards.",
+    "Before your next meal, pause for three slow breaths so you sit down to eat feeling settled.",
+    "Choose a piece of fruit for your afternoon snack today, and eat it slowly away from your desk.",
+    "Set a gentle alarm to go to bed at the same time tonight, so your body learns its rhythm.",
+    "Call or message a friend today just to say hello, and notice how connected the day feels.",
+    "Fill your water bottle before you leave home, so a drink is always within reach while you are out.",
+    "Spend a few quiet minutes tidying your kitchen tonight, so tomorrow starts with an easy, calm breakfast.",
 )
+# More stand-in tips than the service shows the model as recent (RECENT), so
+# the mock always has a fresh one however many tips a database already holds.
 
 
 class MockLLMProvider:

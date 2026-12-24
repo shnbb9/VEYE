@@ -73,13 +73,12 @@ def test_a_members_help_question_tells_the_team_once_and_the_console_list_says_s
     assert answered.json()["team_notice"]["status"] == "sent"
 
 
-def test_a_join_beta_request_already_open_is_not_announced_again(member_client, mailbox):
+def test_a_member_cannot_send_a_join_beta_request_and_nothing_is_announced(member_client, mailbox):
+    """Signing up is the Beta Site (14 Nov 2026, restored 24 Dec 2026)."""
     before = len(_team(mailbox))
-    first = member_client.post(MINE, json={"kind": "join_beta"})
-    again = member_client.post(MINE, json={"kind": "join_beta"})
-    assert first.status_code == again.status_code == 201
-    assert again.json()["already_open"] is True and again.json()["id"] == first.json()["id"]
-    assert [m.subject for m in _team(mailbox)[before:]] == ["Veye: a new Join Beta request"]
+    assert member_client.post(MINE, json={"kind": "join_beta"}).status_code == 422
+    assert member_client.get(MINE).json() == []
+    assert _team(mailbox)[before:] == []
 
 
 def test_the_email_goes_to_the_support_address_the_console_keeps(client, admin_client, mailbox):

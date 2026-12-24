@@ -127,7 +127,9 @@ export type MemberRequest = {
 export type Submitted = { id: string; kind: RequestKind; status: RequestStatus; created_at: string; already_open: boolean };
 
 export const myRequests = () => apiJson<MemberRequest[]>(`/api/v1/members/${ME}/requests`);
-export const sendMemberRequest = (input: { kind: RequestKind; subject?: string; message?: string; page?: string }) =>
+// Join Beta is not sent by members (14 Nov 2026, restored 24 Dec 2026); the kind
+// stays in RequestKind because requests already held are still read.
+export const sendMemberRequest = (input: { kind: Exclude<RequestKind, "join_beta">; subject?: string; message?: string; page?: string }) =>
   postJson<Submitted>(`/api/v1/members/${ME}/requests`, input);
 export const sendPublicRequest = (input: { kind: "contact_us" | "help_question"; name?: string; email?: string | null; subject?: string; message: string; page?: string }) =>
   postJson<Submitted>("/api/v1/requests", input);

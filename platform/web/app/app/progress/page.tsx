@@ -183,10 +183,20 @@ function AssessmentViz({ history }: { history: HealthAssessmentHistory | null })
 /** The Simple Quiz card: latest count; fewer Yes answers over time means improvement. */
 function SimpleQuizViz({ history }: { history: SimpleQuizHistory | null }) {
   const latest = history?.latest ?? null;
+  const entries = history?.history.length ?? 0;
+  /* Two counts side by side, each on one line: "3 No / 5 Yes" in one box
+     wrapped onto two lines at every card width (UAT, 24 Dec 2026). */
   return (
-    <div className="assess-card-viz">
-      <div className="assess-card-latest"><strong>{latest ? `${latest.no_count} No / ${latest.yes_count} Yes` : "—"}</strong><span>{latest ? `${history?.history.length ?? 0} entr${(history?.history.length ?? 0) === 1 ? "y" : "ies"}` : "No entry yet"}</span></div>
-      <p className="assess-card-caption">{latest ? latest.progress_note : "Best health is 8 “No” answers."}</p>
+    <div className="sq-card-viz">
+      <div className="sq-card-counts" aria-label={latest ? `${latest.no_count} No, ${latest.yes_count} Yes` : "No entry yet"}>
+        <div className="sq-card-count"><strong>{latest ? latest.no_count : "—"}</strong><span>No</span></div>
+        <div className="sq-card-count"><strong>{latest ? latest.yes_count : "—"}</strong><span>Yes</span></div>
+      </div>
+      <p className="assess-card-caption">
+        {latest
+          ? `${entries} entr${entries === 1 ? "y" : "ies"} · ${latest.progress_note}`
+          : "Best health is 8 “No” answers."}
+      </p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { freshMember } from "../fixtures/accounts";
-import { open, signUpMember } from "../fixtures/helpers";
+import { open, sendAs, signUpMember } from "../fixtures/helpers";
 
 /* The colleague's UAT sheet of 22 Dec 2026, on the screens: each row that was a
    real defect, or a change the owner chose, as a member or visitor sees it. */
@@ -68,18 +68,21 @@ test("row 13: 'Other' on the goals question needs its words before Next", async 
   await expect(next).toBeEnabled();
 });
 
-test("rows 14 and 15: no false unread dot; the Beta card asks once and says so", async ({ browser }) => {
+test("rows 14 and 15: no false unread dot; the Beta card informs and asks for nothing", async ({ browser }) => {
   const page = await member(browser);
   await open(page, "/app");
   await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Notifications" }).locator(".badge-dot")).toHaveCount(0);
-  const join = page.getByTestId("beta-join");
-  await expect(join).toBeEnabled();
-  await join.click();
-  await expect(page.getByTestId("beta-joined")).toBeVisible();
-  await page.reload();
-  await expect(page.getByTestId("beta-joined")).toBeVisible();   // an open request is not asked for twice
-  await expect(page.getByTestId("beta-join")).toHaveCount(0);
+  // Owner, 24 Dec 2026, restoring 14 Nov: signing up is the Beta Site. The card
+  // keeps its title, artwork and approved words, and has no button.
+  const card = page.getByTestId("beta-card");
+  await expect(card.getByRole("heading", { name: "Join the Beta Test" })).toBeVisible();
+  await expect(card.locator("img.beta-card__art")).toBeVisible();
+  await expect(card).toContainText("When you Join the Veye Beta Test, you can experience our innovative platform");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("link")).toHaveCount(0);
+  const refused = await sendAs(page, "POST", "/api/v1/members/me/requests", { kind: "join_beta", page: "/app" });
+  expect(refused.status).toBe(422);
   await page.context().close();
 });
 

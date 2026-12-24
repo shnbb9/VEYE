@@ -24,8 +24,11 @@ class PublicRequestIn(BaseModel):
 
 
 class MemberRequestIn(BaseModel):
-    """A signed-in member's request; name and email come from the account."""
-    kind: Kind
+    """A signed-in member's request; name and email come from the account.
+    Not Join Beta: signing up is the Beta Site, and the dashboard's Beta card
+    is information with no button (owner, 14 Nov 2026, restored 24 Dec 2026).
+    Join Beta requests already held stay in the console as they are."""
+    kind: Literal["contact_us", "help_question"]
     subject: str = Field(default="", max_length=200)
     message: str = Field(default="", max_length=4000)
     page: str | None = Field(default=None, max_length=200)

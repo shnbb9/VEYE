@@ -50,6 +50,9 @@ test.describe("a request to share health records", () => {
     expect(before.state).toBe("requested");
 
     const screen = page.getByTestId("sharing-request");
+    // The Veye team asks, never a named administrator (owner, 24 Dec 2026).
+    await expect(screen.getByTestId("sharing-request-who")).toHaveText(/^The Veye team asked on \w+ \d{1,2}, \d{4}$/);
+    await expect(screen).not.toContainText(ADMIN.firstName);
     // The food diary is not one of them, and the screen says who sees it (Cara, 25 Nov 2026).
     const categories = screen.getByTestId("sharing-request-categories");
     await expect(categories.getByRole("listitem")).toHaveCount(5);
@@ -69,6 +72,14 @@ test.describe("a request to share health records", () => {
     await allow.click();
     expect((await granted).status()).toBe(200);
     await expect(page.getByTestId("sharing-request-decided")).toContainText("Shared with the Veye team");
+
+    // The same link again (a refresh, or the email opened twice): no longer
+    // open, said plainly, with the member's own choice beside it.
+    await page.reload();
+    const closed = page.getByTestId("sharing-request-problem");
+    await expect(closed).toContainText("This link is no longer open");
+    await expect(closed.getByTestId("sharing-request-mine")).toContainText("Shared with the Veye team");
+    await expect(page.getByTestId("sharing-request")).toHaveCount(0);
 
     await admin.reload();
     await expect(admin.getByTestId("sharing-banner")).toContainText("Shared. This member has chosen to share their saved results with the Veye team.");

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up, decide_sharing
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, decide_sharing, held_join_beta, sign_in, sign_up
 
 # A real 1x1 PNG. The one here before had a bad IDAT checksum; nothing
 # noticed until uploads were decoded rather than sniffed (V2 §5.3).
@@ -41,18 +41,18 @@ def test_public_help_question_and_contact_land_in_the_console(client, admin_clie
     assert row["member_id"] is None
 
 
-def test_member_requests_carry_the_account_identity_and_join_beta_is_single(member_client, admin_client):
+def test_member_requests_carry_the_account_identity_and_join_beta_is_only_kept(member_client, admin_client):
+    held_join_beta("aditya.demo@demo.veye.test")
     contact = member_client.post("/api/v1/members/me/requests", json={"kind": "contact_us", "subject": "History question",
                                                                        "message": "Is my first Health Number kept?", "page": "/app"})
     assert contact.status_code == 201, contact.text
-    beta = member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
-    assert beta.status_code == 201 and beta.json()["already_open"] is False
-    again = member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
-    assert again.status_code == 201 and again.json()["already_open"] is True and again.json()["id"] == beta.json()["id"]
+    # Signing up is the Beta Site: a member no longer asks to join it (14 Nov
+    # 2026, restored 24 Dec 2026). The one already held stays as it was.
+    assert member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"}).status_code == 422
     assert member_client.post("/api/v1/members/me/requests", json={"kind": "contact_us", "message": "x"}).status_code == 422
 
     mine = member_client.get("/api/v1/members/me/requests").json()
-    assert [r["kind"] for r in mine] == ["join_beta", "contact_us"]
+    assert [r["kind"] for r in mine] == ["contact_us", "join_beta"]
     assert all(r["email"] == "aditya.demo@demo.veye.test" and r["name"] == "Aditya Demo" for r in mine)
 
     inbox = admin_client.get("/api/v1/admin/requests", params={"kind": "join_beta"}).json()
@@ -188,7 +188,7 @@ def test_profile_photo_is_validated_stored_through_object_storage_and_removable(
 def test_member_export_contains_only_that_members_data(member_client):
     today = date(2026, 9, 21).isoformat()
     member_client.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "happy"})
-    member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
+    held_join_beta("aditya.demo@demo.veye.test")
     other = _second_member()
     other.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "sad", "note": "private"})
     export = member_client.get("/api/v1/members/me/export")
@@ -257,7 +257,7 @@ def test_qa_cleanup_removes_only_stamped_synthetic_members(admin_client):
     e2e = _second_member(email="e2e.mubb7gjx@demo.veye.test", first="Ember")
     today = date(2026, 9, 21).isoformat()
     e2e.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "happy"})
-    e2e.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
+    held_join_beta("e2e.mubb7gjx@demo.veye.test")
     e2e.post("/api/v1/members/me/photo", files={"file": ("me.png", io.BytesIO(PNG_1PX), "image/png")})
     real = _second_member(email="someone.real@example.com", first="Real")  # not the synthetic domain
     before = admin_client.get("/api/v1/admin/overview").json()["members_total"]

@@ -132,6 +132,23 @@ def decide_sharing(client: TestClient, decision: str = "grant", **extra):
                        json={"terms_version": terms["version"], "terms_hash": terms["hash"], **extra})
 
 
+def held_join_beta(email: str) -> str:
+    """A Join Beta request from before 24 Dec 2026, when members could still
+    send one. They can no longer, but the console keeps those it holds."""
+    from app.auth.models import UserAccount
+    from app.db import registry  # noqa: F401
+    from app.db.session import SessionLocal
+    from app.requests.models import KIND_BETA, SOURCE_MEMBER, STATUS_NEW, MemberRequest
+
+    with SessionLocal() as db:
+        user = db.query(UserAccount).filter(UserAccount.email == email).one()
+        row = MemberRequest(kind=KIND_BETA, status=STATUS_NEW, source=SOURCE_MEMBER, member_id=user.member_id,
+                            name=user.display_name, email=user.email, subject="Beta application", message="", page="/app")
+        db.add(row)
+        db.commit()
+        return str(row.id)
+
+
 def turn_on_sprout(client: TestClient):
     """Switch Sprout personalization on the way the app does: the member's
     other choice, with its own words and its own route."""

@@ -8,7 +8,7 @@ import {
   type BloodMarkersHistory, type BodyCompositionHistory, type HealthAssessmentHistory, type HealthNumberHistory, type HealthNumberHistoryItem, type SimpleQuizHistory,
 } from "@/lib/api";
 import { FIRST_TIME_FLOW, PROGRESS_GUIDE_FLOW, getGuidedOverview, skipFlow, type GuidedOverview } from "@/lib/guided-flows-api";
-import { getMood, getPersonalTip, getPublishedContent, getSupportDetails, myRequests, sendMemberRequest, type MemberRequest, type MoodOverview, type PersonalTip, type SupportDetails } from "@/lib/member-api";
+import { getMood, getPersonalTip, getPublishedContent, getSupportDetails, myRequests, type MemberRequest, type MoodOverview, type PersonalTip, type SupportDetails } from "@/lib/member-api";
 import { displayHealthNumber, prefersReducedMotion } from "@/lib/member-format";
 import { useToast } from "@/components/member/member-chrome";
 import { ContactUsDialog } from "@/components/member/contact-us-dialog";
@@ -145,12 +145,10 @@ export default function MemberDashboard() {
             <h2 className="beta-card__title"><img className="beta-card__icon" src="/assets/web/img/ic-beta.svg" alt="" />Join the Beta Test</h2>
             <img className="beta-card__art" src="/assets/web/img/dash-rocket.png" alt="People launching the Veye beta" />
             <p>When you Join the Veye Beta Test, you can experience our innovative platform, and take proactive measures in managing your health through a tailored nutrition program that goes beyond mere weight loss.</p>
-            {/* The approved card has no button and on 14 Nov 2026 it matched it
-                exactly; on 22 Dec 2026 the owner asked for one (UAT: the card
-                invited members with no way to accept, while the console still
-                handles Join Beta requests). It sends the request the console
-                already answers; an open one is never sent twice. */}
-            <JoinBeta requests={requests} onSent={() => myRequests().then(setRequests).catch(() => undefined)} />
+            {/* No button: exactly the approved card (owner decision, 14 Nov 2026;
+                a button added on 22 Dec was removed again on 24 Dec). Signing
+                up is the Beta Site, so there is nothing to ask for. Members no
+                longer send Join Beta requests; the console keeps any it holds. */}
           </article>
 
           <article className="card dash-companion-card fade-in d3">
@@ -306,30 +304,4 @@ function TypedTip({ children, index }: { children: string; index: number }) {
     return () => cancelAnimationFrame(frame);
   }, [children, index]);
   return <p ref={ref} style={minHeight ? { minHeight } : undefined}>{shown}</p>;
-}
-
-function JoinBeta({ requests, onSent }: { requests: MemberRequest[] | null; onSent: () => void }) {
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const open = (requests ?? []).find((r) => r.kind === "join_beta" && r.status !== "resolved");
-  async function join() {
-    setState("sending");
-    try {
-      await sendMemberRequest({ kind: "join_beta", page: "/app" });
-      setState("sent");
-      onSent();
-    } catch {
-      setState("error");
-    }
-  }
-  if (open || state === "sent") {
-    return <p className="beta-card__done" role="status" data-testid="beta-joined">You have asked to join the Beta Test. The Veye team will be in touch.</p>;
-  }
-  return (
-    <div className="beta-card__action">
-      <button className="btn-primary" type="button" onClick={() => void join()} disabled={state === "sending" || requests === null} data-testid="beta-join">
-        {state === "sending" ? "Sending\u2026" : "Join the Beta"}
-      </button>
-      {state === "error" && <p className="beta-card__done" role="alert">That did not go through. Please try again.</p>}
-    </div>
-  );
 }

@@ -105,7 +105,7 @@ def test_declining_shares_nothing_and_is_not_the_same_as_never_being_asked(membe
     requested = member_client.get(MINE).json()
     assert requested["state"] == "requested"
     assert requested["shares_health_data"] is False
-    assert requested["requested_by_name"]
+    assert requested["requested_by_name"] == "The Veye team"
 
     declined = decide_sharing(member_client, "decline")
     assert declined.status_code == 200
@@ -136,6 +136,31 @@ def test_the_console_can_ask_but_can_never_decide(member_client, admin_client):
     admin_client.post(f"/api/v1/admin/members/{member_id}/health-permission/resend")
     after = admin_client.get(f"/api/v1/admin/members/{member_id}/health-permission").json()
     assert (after["state"], len(after["events"])) == (before["state"], len(before["events"])) == ("requested", 1)
+
+
+def test_the_member_is_asked_by_the_veye_team_never_by_a_named_administrator(member_client, admin_client):
+    """Owner, 24 Dec 2026: the console keeps who asked; the member reads "The
+    Veye team" everywhere, and the administrator's name never reaches them."""
+    member_id = _member_id(admin_client, "aditya.demo@demo.veye.test")
+    verify_member_email(member_client)
+    assert admin_client.post(f"/api/v1/admin/members/{member_id}/health-permission/request").status_code == 200
+    theirs = admin_client.get(f"/api/v1/admin/members/{member_id}/health-permission").json()
+    admin_name = theirs["requested_by_name"]
+    assert admin_name and admin_name != "The Veye team"
+    assert theirs["events"][-1]["actor_name"] == admin_name
+
+    mine = member_client.get(MINE)
+    ref = mine.json()["open_request"]["ref"]
+    review = member_client.get(f"{MINE}/request/{ref}")
+    for response in (mine, review):
+        assert response.status_code == 200
+        assert admin_name not in response.text
+        assert response.json()["open_request"]["requested_by_name"] == "The Veye team"
+    assert mine.json()["requested_by_name"] == "The Veye team"
+    assert mine.json()["events"][-1]["actor_name"] == "The Veye team"
+
+    decided = decide_sharing(member_client, "decline")
+    assert decided.status_code == 200 and admin_name not in decided.text
 
 
 def test_asking_again_after_a_refusal_is_allowed_but_asking_a_sharer_is_not(member_client, admin_client):

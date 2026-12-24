@@ -169,6 +169,24 @@ def _decision_terms(db: Session, user: UserAccount, payload: DecisionIn, row: Me
 
 NOT_OPEN = "This request is not for this account, or it is no longer open."
 
+TEAM = "The Veye team"
+
+
+def member_copy(out: HealthPermissionOut) -> HealthPermissionOut:
+    """The member's copy of their permission. A request comes from the Veye
+    team, never from a named administrator (owner, 24 Dec 2026): the console
+    keeps who asked as evidence, and the member's browser never receives it.
+    The member's own decisions keep their own name."""
+    out.requested_by_name = TEAM if out.requested_by_name else ""
+    if out.open_request is not None:
+        out.open_request.requested_by_name = TEAM
+    for event in out.events:
+        if event.actor != "member":
+            event.actor_name = TEAM
+    if out.terms is not None:
+        out.terms.published_by = TEAM
+    return out
+
 
 # ---- the member's half ---------------------------------------------------------
 
@@ -178,7 +196,7 @@ def my_permission(principal: CurrentPrincipal = Depends(require_member),
     assert principal.member_id is not None
     row = HealthPermissionService(db).for_member(principal.member_id)
     db.commit()
-    out = permission_out(row, include_events=True, db=db, include_terms=True)
+    out = member_copy(permission_out(row, include_events=True, db=db, include_terms=True))
     out.email_verified = principal.email_verified
     return out
 
@@ -193,7 +211,7 @@ def review_request(ref: str, principal: CurrentPrincipal = Depends(require_membe
     row = HealthPermissionService(db).current(principal.member_id)
     if row is None or row.state != STATE_REQUESTED or not row.request_ref or row.request_ref != ref:
         raise HTTPException(status_code=404, detail=NOT_OPEN)
-    out = permission_out(row, include_events=False, db=db, include_terms=True)
+    out = member_copy(permission_out(row, include_events=False, db=db, include_terms=True))
     out.email_verified = principal.email_verified
     return out
 
@@ -212,7 +230,7 @@ def grant(payload: DecisionIn, principal: CurrentPrincipal = Depends(require_mem
     row = service.grant(principal.member_id, by_user_id=principal.user_id, by_name=principal.display_name,
                         terms=terms, request_ref=payload.request_ref)
     db.commit()
-    return permission_out(row, include_events=True, db=db, include_terms=True)
+    return member_copy(permission_out(row, include_events=True, db=db, include_terms=True))
 
 
 @member_router.post("/decline", response_model=HealthPermissionOut)
@@ -226,7 +244,7 @@ def decline(payload: DecisionIn, principal: CurrentPrincipal = Depends(require_m
     row = service.decline(principal.member_id, by_user_id=principal.user_id, by_name=principal.display_name,
                           terms=terms, request_ref=payload.request_ref)
     db.commit()
-    return permission_out(row, include_events=True, db=db, include_terms=True)
+    return member_copy(permission_out(row, include_events=True, db=db, include_terms=True))
 
 
 @member_router.post("/revoke", response_model=HealthPermissionOut)
@@ -241,7 +259,7 @@ def revoke(principal: CurrentPrincipal = Depends(require_member),
     except PermissionError_ as exc:
         _raise(exc)
     db.commit()
-    return permission_out(row, include_events=True, db=db, include_terms=True)
+    return member_copy(permission_out(row, include_events=True, db=db, include_terms=True))
 
 
 # ---- the console's half --------------------------------------------------------

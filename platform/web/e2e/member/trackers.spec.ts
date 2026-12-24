@@ -171,6 +171,19 @@ test.describe.serial("Member trackers", () => {
     expect(saved.history.map((h: { yes_count: number }) => h.yes_count)).toEqual([0, 2]);
     const after = await history(page, "health-number");
     expect(after).toEqual(before);
+
+    // My Progress: the latest count is said once, two counts that each fit
+    // on one line (UAT, 24 Dec 2026: "3 No / 5 Yes" wrapped in its box).
+    await open(page, "/app/progress");
+    const counts = page.locator(".sq-card-count");
+    await expect(counts).toHaveCount(2);
+    await expect(counts.nth(0)).toHaveText("8No");
+    await expect(counts.nth(1)).toHaveText("0Yes");
+    for (const box of await counts.all()) {
+      const lines = await box.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el.querySelector("strong")!).lineHeight)));
+      expect(lines).toBeLessThanOrEqual(2);
+      expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
   });
 
   test("My Progress and the dashboard reflect all five trackers", async ({ page }) => {
