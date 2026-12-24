@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { open } from "../fixtures/helpers";
+import { open, signUpMember } from "../fixtures/helpers";
 import { freshMember } from "../fixtures/accounts";
 
 /* Sprout's guided experiences through the real Companion screen: the
@@ -11,14 +11,8 @@ import { freshMember } from "../fixtures/accounts";
 const member = freshMember("guided");
 
 async function signUpAndOpenCompanion(page: Page) {
-  await open(page, "/signup");
-  await page.getByLabel("First name").fill(member.firstName);
-  await page.getByLabel("Last name").fill(member.lastName);
-  await page.getByLabel("Email", { exact: true }).fill(member.email);
-  await page.getByPlaceholder("Enter your password").fill(member.password);
-  await page.getByPlaceholder("Confirm your password").fill(member.password);
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/(app|onboarding)/);
+  // Signs up, verifies from Mailpit and signs in: no session comes from sign-up itself.
+  await signUpMember(page, member);
 }
 
 /** Type a reply and send it with Enter. Sending is blocked while Sprout is

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADITYA, ADMIN, API_URL, DUAL, freshMember } from "./fixtures/accounts";
-import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, portalSessions, open } from "./fixtures/helpers";
+import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, portalSessions, open, verifyAddress } from "./fixtures/helpers";
 
 /* Portal isolation: the door a person walks through decides where they land,
    never the account's flags. Member-only accounts cannot enter the console;
@@ -132,7 +132,11 @@ test.describe("A sign-in this browser could not keep", () => {
     await expectMemberDashboard(page);
   });
 
-  test("signing up from 127.0.0.1 says the account exists, and where to sign in to it", async ({ page, baseURL }) => {
+  /* Signing up no longer signs anybody in (owner, 24 Dec 2026), so there is
+     no session for this browser to drop: sign-up from 127.0.0.1 asks the
+     person to check their email like anywhere else, and the account is
+     there, once verified, to sign in to at the address that works. */
+  test("signing up from 127.0.0.1 asks to check the email, and the account signs in at localhost once verified", async ({ page, baseURL }) => {
     const site = new URL(baseURL!);
     test.skip(site.hostname !== "localhost" || new URL(API_URL).hostname !== "localhost", "needs the page and the API both on localhost");
     const elsewhere = `${site.protocol}//127.0.0.1:${site.port}`;
@@ -145,14 +149,11 @@ test.describe("A sign-in this browser could not keep", () => {
     await page.getByPlaceholder("Enter your password").fill(member.password);
     await page.getByPlaceholder("Confirm your password").fill(member.password);
     await page.getByRole("button", { name: "Sign Up" }).click();
-    const dropped = page.getByRole("alert").filter({ hasText: "did not keep the sign-in" });
-    await expect(dropped).toContainText("Your account was created, but this browser did not keep the sign-in, because this page is open at 127.0.0.1 rather than localhost.");
+    await expect(page.getByTestId("signup-check-email")).toContainText(member.email);
+    await expect(page.getByRole("alert").filter({ hasText: "did not keep the sign-in" })).toHaveCount(0);
     await expect(page).toHaveURL(`${elsewhere}/signup`);
 
-    // The link goes to the sign-in at the address that works, and the new
-    // account is there to sign in to.
-    await dropped.getByRole("link", { name: `Continue at ${site.origin}/login` }).click();
-    await expect(page).toHaveURL(`${site.origin}/login`);
+    await verifyAddress(page, member.email);
     await memberSignIn(page, member.email, member.password);
     await expect.poll(async () => (await portalSessions(page)).member?.email).toBe(member.email);
   });

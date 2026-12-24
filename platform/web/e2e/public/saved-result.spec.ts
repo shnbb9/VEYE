@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, API_URL, freshMember } from "../fixtures/accounts";
-import { adminSignIn, answerOnboarding, expectAdminHome, linkFrom, memberApi, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+import { adminSignIn, answerOnboarding, expectAdminHome, linkFrom, memberApi, memberSignIn, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
 
 /* A visitor saves their result before signing up (architecture V2 §§2–3):
    the owner switches saving on, the gate shows the notice and an unticked
@@ -85,10 +85,14 @@ test.describe("saving a result before sign-up", () => {
       await device.getByPlaceholder("Enter your password").fill(visitor.password);
       await device.getByPlaceholder("Confirm your password").fill(visitor.password);
       await device.getByRole("button", { name: "Sign Up" }).click();
+      await expect(device.getByTestId("signup-check-email")).toContainText(visitor.email);
       await expect(device.getByTestId("signup-saved-pending")).toBeVisible();
       const verify = await waitForMail(visitor.email, "Verify your Veye email address");
       await open(device, toPath(linkFrom(verify.text, "verify-email")));
       await expect(device.getByText("Your email address is verified.")).toBeVisible();
+      // Verifying signs nobody in (an emailed link identifies, never authorises).
+      await memberSignIn(device, visitor.email, visitor.password);
+      await expect(device).toHaveURL(/\/(app|onboarding)/);
       const history = await memberApi<{ history: { completed_at: string }[] }>(device, "/api/v1/members/me/health-number");
       expect(history.history).toHaveLength(1);
 
@@ -126,12 +130,9 @@ test.describe("saving a result before sign-up", () => {
     const member = freshMember("journey");
     try {
       await setRetention(admin, "retention-days30");
-      // The member already has a verified account…
+      // The member already has a verified account (signUpMember verifies)…
       const home = await (await browser.newContext()).newPage();
       await signUpMember(home, member);
-      const verify = await waitForMail(member.email, "Verify your Veye email address");
-      await open(home, toPath(linkFrom(verify.text, "verify-email")));
-      await expect(home.getByText("Your email address is verified.")).toBeVisible();
 
       // …takes the assessment signed out in another browser, and follows the
       // result screen's own "sign in to add it" link.

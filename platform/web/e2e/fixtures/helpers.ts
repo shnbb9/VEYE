@@ -87,8 +87,11 @@ export async function answerOnboarding(page: Page) {
   await next.click();
 }
 
-/** Signs a fresh member up through the real screen and returns to the caller on /app or /onboarding. */
-export async function signUpMember(page: Page, member: { email: string; password: string; firstName: string; lastName: string }) {
+type NewMember = { email: string; password: string; firstName: string; lastName: string };
+
+/** Fills and sends the real sign-up form, and stops at "Check your email".
+ *  Signing up signs nobody in (owner, 24 Dec 2026). */
+export async function submitSignUp(page: Page, member: NewMember) {
   await open(page, "/signup");
   await page.getByLabel("First name").fill(member.firstName);
   await page.getByLabel("Last name").fill(member.lastName);
@@ -96,6 +99,18 @@ export async function signUpMember(page: Page, member: { email: string; password
   await page.getByPlaceholder("Enter your password").fill(member.password);
   await page.getByPlaceholder("Confirm your password").fill(member.password);
   await page.getByRole("button", { name: "Sign Up" }).click();
+  const sent = page.getByTestId("signup-check-email");
+  await expect(sent).toContainText(/sent a link to/);
+  await expect(sent).toContainText(member.email);
+}
+
+/** Signs a fresh member up through the real screens, proves the address from
+ *  their own mailbox, signs them in, and returns on /app or /onboarding: a
+ *  verified member with a member session, as every caller expects. */
+export async function signUpMember(page: Page, member: NewMember) {
+  await submitSignUp(page, member);
+  await verifyAddress(page, member.email);
+  await memberSignIn(page, member.email, member.password);
   await expect(page).toHaveURL(/\/(app|onboarding)/);
 }
 

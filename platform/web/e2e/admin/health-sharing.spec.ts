@@ -23,11 +23,9 @@ test.describe.serial("Health Data Sharing Permission", () => {
   test("a new member shares nothing until they say so, and withdrawing closes it again", async ({ browser, page }) => {
     const memberContext = await browser.newContext();
     const memberPage = await memberContext.newPage();
+    // V2 §4.3: a member is asked only once their address is verified, and
+    // signUpMember verifies it (a member cannot sign in before, 24 Dec 2026).
     await signUpMember(memberPage, member);
-    // V2 §4.3: a member is asked only once their address is verified.
-    const verify = await waitForMail(member.email, "Verify your Veye email address");
-    await open(memberPage, toPath(linkFrom(verify.text, "verify-email")));
-    await expect(memberPage.getByText("Your email address is verified.")).toBeVisible();
 
     await adminSignIn(page, ADMIN.email, ADMIN.password);
     await expectAdminHome(page);
