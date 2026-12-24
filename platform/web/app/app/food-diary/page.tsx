@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { ask } from "@/components/confirm-dialog";
 import { DiaryCalendar } from "@/components/member/diary-calendar";
 import { useToast } from "@/components/member/member-chrome";
+import { useSession } from "@/components/session";
 import { useExitGhost } from "@/components/use-exit-ghost";
 import { useModalDialog } from "@/components/use-modal-dialog";
 import dialog from "@/components/avatar-crop-dialog.module.css";
@@ -17,6 +18,7 @@ import {
   type DiaryDay, type DiaryHistoryDay, type Macros, type Meal,
 } from "@/lib/member-api";
 import { prefersReducedMotion } from "@/lib/member-format";
+import { draftKey, useDraft } from "@/lib/drafts";
 import "../prototype-type.css";
 
 /* The approved Food Diary (build/dashboard.html, #view-food-diary), reproduced
@@ -41,6 +43,9 @@ const CameraCapture = dynamic(() => import("@/components/member/camera-capture")
 
 const FEELINGS = ["Hungry", "Very hungry", "Not hungry", "Stressed", "Relaxed", "Tired", "Energized", "Rushed", "Bored"];
 const EMPTY = { what: "", time: "", notes: "" };
+/** The meal being written, kept in this tab until it is saved (lib/drafts.ts). */
+type MealDraft = { date: string; editing: string | null; form: typeof EMPTY; feelings: string[] };
+const noMealDraft = (draft: MealDraft) => !draft.form.what.trim() && !draft.form.notes.trim() && draft.feelings.length === 0;
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const PHOTO_MAX_BYTES = 10_000_000;
 
@@ -149,6 +154,20 @@ function FoodDiary() {
   const body = useRef<HTMLDivElement>(null);
   const dayTitle = useRef<HTMLHeadingElement>(null);
   const [hold, setHold] = useState(0);      // the day's height, kept while the next one loads
+  const memberId = useSession().member?.id;
+
+  // A meal half written when the session expired comes back after sign-in.
+  // An edit comes back only to its own day and only while that meal exists;
+  // a new meal has no day until it is added, so its words come back anywhere.
+  useDraft<MealDraft>(draftKey("food-diary", memberId), { date, editing, form, feelings }, noMealDraft, (saved) => {
+    if (!saved || typeof saved.form !== "object" || saved.form === null) return;
+    if (saved.editing) {
+      if (saved.date !== date || !day?.meals.some((meal) => meal.id === saved.editing)) return;
+      setEditing(saved.editing);
+    }
+    setForm({ ...EMPTY, ...saved.form });
+    setFeelings(Array.isArray(saved.feelings) ? saved.feelings : []);
+  }, day !== null);
 
   // renderFdxDay: a new day (or a changed one) hides the previous feedback. An
   // answer about a day that is no longer open updates History and nothing else.
