@@ -1,4 +1,4 @@
-import { apiJson, postJson } from "@/lib/api";
+import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
 
 /* Production console client: Home, Members, Member 360, Assessments,
@@ -279,8 +279,8 @@ export const setRequestStatus = (id: string, status: RequestStatus, resolution_n
 export const setRequestPriority = (id: string, priority: Priority | null) => postJson<ConsoleRequest>(`${CONSOLE}/requests/${id}/priority`, { priority }, "PUT");
 /* Emails the answer to the address on the request and keeps it there. The
    status is not touched: moving the request on is a separate decision. */
-export const replyToRequest = (id: string, body: string) =>
-  postJson<ConsoleRequest>(`${CONSOLE}/requests/${id}/reply`, { body });
+export const replyToRequest = (id: string, body: string, idempotency_key?: string) =>
+  postJson<ConsoleRequest>(`${CONSOLE}/requests/${id}/reply`, { body, idempotency_key: idempotency_key ?? null });
 
 /* ---- Needs your attention -------------------------------------------------- */
 
@@ -335,7 +335,7 @@ export type DailyTipState = {
 };
 export const getDailyTip = () => apiJson<DailyTipState>(`${CONSOLE}/daily-tip`);
 export const setDailyTipMode = (mode: DailyTipMode) => postJson<DailyTipState>(`${CONSOLE}/daily-tip/mode`, { mode }, "PUT");
-export const writeDailyTip = () => postJson<DailyTip>(`${CONSOLE}/daily-tip/write`, {});
+export const writeDailyTip = () => postJson<DailyTip>(`${CONSOLE}/daily-tip/write`, {}, "POST", SLOW_TIMEOUT_MS);
 export const publishDailyTip = (id: string) => postJson<DailyTip>(`${CONSOLE}/daily-tip/${id}/publish`, {});
 export const discardDailyTip = (id: string) => postJson<DailyTip>(`${CONSOLE}/daily-tip/${id}/discard`, {});
 

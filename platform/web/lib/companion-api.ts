@@ -1,4 +1,4 @@
-import { apiJson, postJson } from "@/lib/api";
+import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 
 export type Source = { source_id: string; document_id: string; chunk_id: string; source_version: number; score: number; title: string };
 export type Feedback = { rating: "helpful" | "not_helpful"; reason: string | null; comment: string | null; submitted_at: string };
@@ -44,8 +44,10 @@ export type AskResponse = {
 };
 
 export const getCompanionSession = () => apiJson<CompanionSession>("/api/v1/companion/session");
-export const askSprout = (message: string, conversation_id: string | null) =>
-  postJson<AskResponse>("/api/v1/companion/messages", { message, conversation_id });
+/** `idempotency_key`: the same message sent again after no answer arrived
+ *  reuses it, so Sprout is not asked (or paid) twice (companion/schemas.py). */
+export const askSprout = (message: string, conversation_id: string | null, idempotency_key?: string) =>
+  postJson<AskResponse>("/api/v1/companion/messages", { message, conversation_id, idempotency_key: idempotency_key ?? null }, "POST", SLOW_TIMEOUT_MS);
 export const sendFeedback = (messageId: string, rating: Feedback["rating"], reason?: string, comment?: string) =>
   postJson<Feedback>(`/api/v1/companion/messages/${messageId}/feedback`, { rating, reason: reason ?? null, comment: comment ?? null });
 export const clearConversation = () => postJson<Conversation>("/api/v1/companion/conversations/clear", {});

@@ -1,5 +1,4 @@
-import { apiJson, csrfHeaders, postJson, veyeFetch } from "@/lib/api";
-import { apiPath } from "@/lib/api-base";
+import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 import type { Message } from "@/lib/companion-api";
 
 const BASE = "/api/v1/admin/companion";
@@ -246,13 +245,9 @@ export const transitionKnowledgeSource = (id: string, action: "activate" | "deac
 export async function attachKnowledgeDocument(id: string, file: File): Promise<KnowledgeSource> {
   const body = new FormData();
   body.append("file", file);
-  const response = await veyeFetch(apiPath(`${BASE}/knowledge-sources/${id}/document`),
-    { method: "POST", body, credentials: "include", headers: csrfHeaders() });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => null) as { detail?: unknown } | null;
-    throw new Error(typeof detail?.detail === "string" ? detail.detail : "The document could not be attached.");
-  }
-  return response.json() as Promise<KnowledgeSource>;
+  // Through apiJson: the CSRF token, a 401 told to the session, the upload
+  // time limit (a FormData body) and the same readable refusals as every call.
+  return apiJson<KnowledgeSource>(`${BASE}/knowledge-sources/${id}/document`, { method: "POST", body });
 }
 
 export const getSettings = () => apiJson<Settings>(`${BASE}/settings`);
@@ -260,7 +255,7 @@ export const saveSettings = (input: SettingsInput) => postJson<Settings>(`${BASE
 
 export const getAiMonitoring = (days = 30) => apiJson<AiMonitoring>(`${BASE}/advanced/ai-monitoring?days=${days}`);
 export const getRetrievalDiagnostics = () => apiJson<RetrievalDiagnostics>(`${BASE}/advanced/retrieval-diagnostics`);
-export const runDiagnosticQuery = (query: string, scopes: string[]) => postJson<DiagnosticHit[]>(`${BASE}/advanced/retrieval-diagnostics/query`, { query, scopes, limit: 5 });
+export const runDiagnosticQuery = (query: string, scopes: string[]) => postJson<DiagnosticHit[]>(`${BASE}/advanced/retrieval-diagnostics/query`, { query, scopes, limit: 5 }, "POST", SLOW_TIMEOUT_MS);
 export const getSafetyAnalytics = (days = 30) => apiJson<SafetyAnalytics>(`${BASE}/advanced/safety-analytics?days=${days}`);
 export const getProviderStatus = () => apiJson<ProviderStatus>(`${BASE}/advanced/provider-status`);
 export const getAudit = (page = 1, limit = 100) => apiJson<AuditPage>(`${BASE}/advanced/audit?page=${page}&limit=${limit}`);
