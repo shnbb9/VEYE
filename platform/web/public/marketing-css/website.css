@@ -451,3 +451,38 @@ body.site {
   .features__sub { font-size: 17px; margin-top: -20px; }
   .footer__top { grid-template-columns: 1fr; }
 }
+
+/* Phone and tablet sweep (24 Dec 2026). See
+   artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - Between 761 and 1024px the hero copy flows below the photograph, but the
+     "Nutrition Reimagined" line stayed pinned to the bottom of the whole hero,
+     so it sat on top of the "10x" card (768px: card 726-852, line at 858-ish).
+     It goes back onto the photograph, 5% above its lower edge as on desktop
+     (the photograph is 674/1439 of the width tall). Phones already hide it.
+   - The menu button (30x22), the sign-in circle (34x34) and the arrow-only
+     Get Started pill (60x26) were small targets on a phone; each gets an
+     invisible larger hit area, the drawing is unchanged. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  .hero__tagline { bottom: auto; top: calc(46.84vw * .948 - 30px); }
+}
+@media (max-width: 920px) {
+  .nav__burger, .nav__user, .nav__cta { position: relative; }
+  .nav__burger::before { content: ""; position: absolute; inset: -11px -7px; }
+  .nav__user::before { content: ""; position: absolute; inset: -5px; }
+  .nav__cta::before { content: ""; position: absolute; inset: -8px -4px; }
+}
+/* - Key Features (phone and tablet): the block's top padding (60px phone, 70px
+     tablet) was shorter than the icon above the title (top 4-8px + 75px), so
+     the icon sat on the title ("Bio-A[icon]tics"). The title starts below the
+     icon; the circles and numbers are unchanged. */
+@media (max-width: 1024px) { .feature { padding-top: 96px; } }
+@media (max-width: 620px) { .feature { padding-top: 92px; } }
+/* The per-feature icon offsets (`.feature:nth-child(n) .feature__icon`, top
+   50-60px) outrank the tablet/phone `.feature__icon { top }` rules, so the
+   stacked layout never got its icon position and the icon covered the title.
+   Same specificity, later: the stacked rules apply. */
+@media (max-width: 1024px) { .features .feature .feature__icon { top: 8px; } }
+@media (max-width: 620px) {
+  .features .feature .feature__icon { top: 4px; }
+  .features .feature .feature__weekdays { width: calc(100% - 140px); max-width: 190px; height: auto; }
+}

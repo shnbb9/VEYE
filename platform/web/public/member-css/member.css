@@ -656,3 +656,116 @@ a.progress-hero__guide { line-height: normal; }
   .main--chat .bot-status .status-label { position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* ---- Phone and tablet sweep (24 Dec 2026) -------------------------------------
+   Measured with Playwright at 360x740, 390x844 and 768x1024; desktop (>=1100px)
+   is untouched. See artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - A single-column grid track declared as `1fr` takes its content's minimum
+     width: at 360px the dashboard column was 291px in a 252px track and the Food
+     Diary panels 276px in 270px, so every card ran past the screen and the page
+     slid sideways. `minmax(0, 1fr)` lets the track be the screen's width. */
+@media (max-width: 880px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .fdx-layout { grid-template-columns: minmax(0, 1fr); } }
+/* - The collapsed rail shrank the wordmark to 20px wide (unreadable); it keeps
+     the rail's width and shows the logo at 52px. */
+@media (max-width: 880px) { .sidebar-logo { padding: 18px 10px; } }
+@media (max-width: 760px) {
+  /* - Sprout: the time + Copy / Helpful / Feedback row could not wrap, so on a
+       360px screen every reply was wider than its row and cut off at the right. */
+  .msg-content { min-width: 0; }
+  .msg-meta, .msg-actions { flex-wrap: wrap; }
+  /* - Settings: a notification row whose hint wraps to three lines touched the
+       divider lines above and below it. */
+  .settings-toggle { padding-block: 10px; }
+  /* - iOS Safari zooms the page into any text field under 16px when it is
+       focused (Food Diary, Contact Us, the mood note). */
+  .fdx-input, .note-input-wrap textarea { font-size: 16px; }
+}
+@media (max-width: 560px) {
+  /* - Blood Markers summary: the 130px range line left ~40px for the marker's
+       name, value and goal ("HOMA-/IR", "goal 4.9-/5.1%"). The line sits above
+       its words instead. */
+  .range-line-row { flex-wrap: wrap; row-gap: 6px; }
+  .range-line { width: 100%; }
+  .range-line-label { width: 100%; }
+}
+@media (max-width: 480px) {
+  /* - Food Choices: the uppercase label broke onto two lines inside a fixed
+       32px pill. The pill grows with its label. */
+  .fc-tile-cta { height: auto; min-height: 40px; padding: 6px 6px 6px 16px; line-height: 1.25; letter-spacing: 1px; text-align: left; }
+  /* - Mood: the month title broke into "December / 2026" between the arrows. */
+  .mood-cal-card { padding: 20px 14px 22px; }
+  .cal-head { gap: 6px; }
+  .cal-head h2 { font-size: 19px; white-space: nowrap; }
+  /* - Food Diary: the date arrows were squeezed from 38px to 26px wide. */
+  .fdx-date-arrow { flex: none; }
+  .fdx-date { min-width: 0; }
+  /* - Contact Us / mood dialogs: "SEND MESSAGE" broke onto two lines at 360px. */
+  .modal-card { padding: 26px 20px 22px; }
+  .modal-actions > button { white-space: nowrap; }
+}
+@media (max-width: 400px) {
+  /* - Dashboard at 360px: "Help & FAQs" kept its card at its text's width and
+       the pair ran 5px past the column. */
+  .help-pair .mini-card { min-width: 0; padding-inline: 10px; }
+  .mini-card-label { font-size: 19px; }
+}
+
+/* - The frame was 100vh tall. On Android Chrome 100vh is the height with the
+     address bar hidden, so while the bar showed, the frame was taller than the
+     screen: the page under it scrolled by the bar's height, the bottom of the
+     sidebar and of every page sat under the browser's toolbar, and things
+     jumped as the bar came and went. The frame is the visible height (100dvh,
+     less the green strip: see the rule at the end of this file). */
+
+/* ---- Phones: the sidebar is a drawer (owner, 24 Dec 2026) ----------------------
+   Below 600px the 72px icon rail cost a fifth of the screen and its icons had
+   no words. The rail is gone; the bar's menu button opens the full labelled
+   sidebar over the page (every destination, Settings and Log out), and the
+   scrim, Escape or any navigation closes it. Above 600px nothing changes. */
+.nav-toggle, .nav-scrim { display: none; }
+@media (max-width: 600px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 248px; max-width: 84vw; z-index: 210;
+    transform: translateX(-100%); visibility: hidden; box-shadow: 0 18px 48px rgba(23, 31, 12, .24);
+    transition: transform .2s ease, visibility 0s linear .2s; }
+  .app.is-nav-open .sidebar { transform: none; visibility: visible; transition: transform .2s ease; }
+  .sidebar .nav-link span { display: inline; }
+  .sidebar .nav-link { justify-content: flex-start; padding: 11px 10px 11px 24px; }
+  .sidebar .nav-link.active::before { left: 0; }
+  .sidebar-logo { padding: 20px 24px; }
+  .sidebar-logo-img { max-width: none; height: 30px; width: auto; }
+  .nav-scrim { display: block; position: fixed; inset: 0; z-index: 200; border: 0; padding: 0;
+    background: rgba(23, 31, 12, .38); cursor: pointer; }
+  .main > .topbar { justify-content: space-between; }
+  .nav-toggle { display: flex; flex: none; width: 42px; height: 42px; background: #fff; color: #446514;
+    box-shadow: 0 2px 10px rgba(46, 74, 26, .08); }
+  .nav-toggle svg { width: 22px; height: 22px; }
+}
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+  .sidebar, .app.is-nav-open .sidebar { transition: none; }
+}
+
+/* - Settings: the arrow after "Sign out everywhere else" and "Email me a change
+     link" dropped onto a line of its own, and on a phone the Privacy / Terms
+     boxes were centred while every other row starts at the left with an arrow.
+     The arrow stays with its words, and the two links read like the rows above. */
+.settings-outline { display: flex; align-items: center; gap: 12px; }
+.settings-outline > span { margin-left: 0; flex: none; }
+@media (max-width: 760px) {
+  .settings-link-row .settings-link { justify-content: flex-start; padding: 10px 18px; }
+  .settings-link-row .settings-link::after { content: "\2192"; margin-left: 12px; font-size: 17px; }
+}
+
+/* - Mood: picking a day put Edit text / Change mood / Remove on one line that
+     could not wrap, and the `1fr` column grew to it: at 360px the calendar and
+     the day card ran to x=403 and the page slid sideways. */
+@media (max-width: 1180px) { .mood-grid { grid-template-columns: minmax(0, 1fr); } }
+.day-detail .detail-actions { flex-wrap: wrap; }
+
+/* - The 22px green strip sits above a frame that was sized as if the strip
+     were 5px (the prototype's), so every member page was 17px taller than the
+     window and the whole frame scrolled under the browser's bar. Same bug on
+     desktop (an outer 17px scrollbar); the frame is now exactly the window. */
+.app, .app:has(.main--chat) { height: calc(100vh - 22px); }
+@supports (height: 100dvh) { .app, .app:has(.main--chat) { height: calc(100dvh - 22px); } }

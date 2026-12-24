@@ -25,3 +25,7 @@ a.btn { text-decoration: none; }
    needed reading looked like the one that did not. (Kept here so
    public/auth-css/auth.css stays a byte-for-byte copy of the prototype's.) */
 .pwd__proto--warn { background: #FBEDEA; border-color: #E6C3BB; color: #B3402F; }
+
+/* Phone sweep (24 Dec 2026): the show-password eye was a 22x22 target. An
+   invisible 40x40 hit area around the same icon. */
+.field__eye::before { content: ""; position: absolute; inset: -9px; }

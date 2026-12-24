@@ -49,3 +49,26 @@ a.quiz__btn { text-decoration: none; }
   .quiz__main > .quiz__nav { position: static; margin-top: 36px; }
 }
 .quiz__back { width: 32px; height: 32px; left: -9px; top: -9px; display: flex; align-items: center; justify-content: center; }
+
+/* Phone sweep (24 Dec 2026), see artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - On the last step the bar fills to the end of the track and "12/12" started
+     where the track ended (390px: bar to x=336, count from x=337). The count
+     is narrower and sits a little further right, so it clears the bar.
+   - The hours-of-sleep field was 15px: iOS Safari zooms into it on focus. */
+@media (max-width: 620px) { .quiz__count { font-size: 15px; letter-spacing: .3px; right: -6px; } }
+@media (max-width: 760px) { .num-input { font-size: 16px; } }
+/* - Phones: a centred label with its box pinned to the far right read as two
+     unrelated things on a 360px card; the label starts at the left instead
+     (owner, 24 Dec 2026). Yes/No pills, the Man/Woman column and "Other" keep
+     their centred layout. */
+@media (max-width: 620px) {
+  .quiz__options:not(.quiz__options--yn):not(.quiz__options--stack) button.opt:not(.opt--other) {
+    justify-content: flex-start; text-align: left; padding: 12px 52px 12px 20px; }
+}
+/* - "Other" took the phone option padding (40px each side) meant for the label
+     cards, so its pill started 40px in and the text field ran 10px past the
+     column (x=354 against 344 at 360px). It spans the column like the cards. */
+@media (max-width: 620px) {
+  .quiz__options .opt--other { padding: 0; }
+  .opt--other input { min-width: 0; }
+}

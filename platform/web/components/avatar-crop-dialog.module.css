@@ -166,3 +166,18 @@
   .stage { gap: 16px; }
   .previews { flex-direction: row; }
 }
+
+/* Phones (24 Dec 2026): the card was 100vh tall, which on Android Chrome is the
+   height without the address bar, so Cancel / Save Photo sat under the browser's
+   toolbar and the crop circle was clipped. The card fits the visible height,
+   scrolls inside itself, the crop square shrinks with a short screen and the
+   two buttons stay pinned to the card's foot. */
+@supports (height: 100dvh) {
+  .card { max-height: calc(100dvh - 32px); }
+}
+@media (max-width: 480px) {
+  .overlay { padding: 12px; }
+  .card { padding-bottom: 0; }
+  .frame { width: min(300px, 72vw, 40dvh); }
+  .actions { position: sticky; bottom: 0; margin-top: 14px; padding: 12px 0 16px; background: #fff; }
+}

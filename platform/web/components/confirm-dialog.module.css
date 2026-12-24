@@ -56,3 +56,9 @@
 @media (prefers-reduced-motion: reduce) {
   .overlay, .card { animation: none; }
 }
+
+/* The visible height on phones (24 Dec 2026): 100vh is taller than the screen
+   while Android Chrome's address bar shows. */
+@supports (height: 100dvh) {
+  .card { max-height: calc(100dvh - 32px); }
+}

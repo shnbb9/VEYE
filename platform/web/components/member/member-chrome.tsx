@@ -107,6 +107,18 @@ function MemberFrame({ children }: { children: ReactNode }) {
   const view = useRef<HTMLDivElement>(null);
   usePageFade(view, pathname ?? "");
 
+  // Phones (<=600px, member.css) hide the icon rail and open the full labelled
+  // sidebar as a drawer from the bar's menu button (owner, 24 Dec 2026). The
+  // drawer closes on every navigation, on Escape and on the scrim.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setNavOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
+
   async function logOut() {
     // End the MEMBER session on the server, then a full navigation to the
     // site: the next page asks the API afresh, so the guard never races.
@@ -117,8 +129,8 @@ function MemberFrame({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={toast}>
       <div className="top-strip" />
 
-      <div className="app">
-        <aside className="sidebar">
+      <div className={`app${navOpen ? " is-nav-open" : ""}`}>
+        <aside className="sidebar" id="memberSidebar" aria-label="Member menu">
           <Link href="/" className="sidebar-logo" title="Back to site">
             <img src="/VeyeLogo.png" alt="Veye" className="sidebar-logo-img" />
           </Link>
@@ -143,11 +155,16 @@ function MemberFrame({ children }: { children: ReactNode }) {
             </button>
           </div>
         </aside>
+        {navOpen && <button type="button" className="nav-scrim" aria-label="Close the menu" onClick={() => setNavOpen(false)} />}
 
         {/* Sprout keeps its bar and heading still and scrolls only the conversation
             (owner, 24 Dec 2026); every other page scrolls as a page. */}
         <main className={`main${pathname?.startsWith("/app/companion") ? " main--chat" : ""}`}>
           <header className="topbar">
+            <button type="button" className="icon-btn nav-toggle" aria-label={navOpen ? "Close the menu" : "Open the menu"}
+                    aria-expanded={navOpen} aria-controls="memberSidebar" onClick={() => setNavOpen((open) => !open)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
             <div className="topbar-actions">
               <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash(BELL_NOTE)}>
                 <NavIcon name="bell" />

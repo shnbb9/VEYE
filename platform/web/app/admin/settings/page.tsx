@@ -520,7 +520,7 @@ function AdministratorsSection() {
         {!page && !error && <p className="loading-row">Loading…</p>}
         {page && (
           <>
-            <div className="minirow" style={{ minWidth: 330, padding: "var(--s-4) var(--s-5) 0" }} data-testid="admins-counts">
+            <div className="minirow" style={{ padding: "var(--s-4) var(--s-5) 0" }} data-testid="admins-counts">
               <div className="mini"><span className="mini__n">{page.total}</span><span className="mini__l">Administrators</span></div>
               <div className="mini"><span className="mini__n">{page.active}</span><span className="mini__l">Active</span></div>
               <div className="mini"><span className="mini__n">{page.pending}</span><span className="mini__l">Invitation pending</span></div>
