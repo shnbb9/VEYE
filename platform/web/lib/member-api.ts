@@ -61,13 +61,14 @@ export const removeMood = (entry_date: string) => apiJson<void>(`/api/v1/members
 
 /* ---- food diary ---------------------------------------------------------- */
 
-/** The prototype macro estimate (grams and kcal), calculated by the API. */
+/** The prototype macro estimate (grams and kcal), calculated by the API.
+    Null everywhere while it is switched off (owner, 22 Dec 2026). */
 export type Macros = { protein_g: number; carbs_g: number; fat_g: number; kcal: number };
 export type Meal = { id: string; entry_date: string; meal_time: string; description: string; feelings: string[]; notes: string; created_at: string; updated_at: string;
   /** Changes when the meal's photo does; null = no photo. */
-  photo_version?: string | null } & Macros;
-export type DiaryHistoryDay = { entry_date: string; meals: number; kcal: number; saved: boolean; last_updated: string | null };
-export type DiaryDay = { entry_date: string; meals: Meal[]; totals: Macros; saved_at: string | null; history: DiaryHistoryDay[]; feelings: string[]; days_logged: number; created_id?: string | null };
+  photo_version?: string | null } & { [K in keyof Macros]: number | null };
+export type DiaryHistoryDay = { entry_date: string; meals: number; kcal: number | null; saved: boolean; last_updated: string | null };
+export type DiaryDay = { entry_date: string; meals: Meal[]; totals: Macros | null; saved_at: string | null; history: DiaryHistoryDay[]; feelings: string[]; days_logged: number; created_id?: string | null };
 export type MealInput = { entry_date: string; meal_time: string; description: string; feelings: string[]; notes: string };
 
 export const getDiaryDay = (date: string) => apiJson<DiaryDay>(`/api/v1/members/${ME}/food-diary?date=${date}`);
