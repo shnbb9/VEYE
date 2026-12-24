@@ -12,8 +12,9 @@ import { sendMemberRequest, type MemberRequest } from "@/lib/member-api";
    Veye's answers are emailed, and they are also shown here against the
    message they answer — an emailed reply that exists nowhere in the
    application leaves the member with no record of the conversation. */
-export function ContactUsDialog({ open, supportEmail, supportPhone, requests, onClose, onSent }: {
-  open: boolean; supportEmail: string; supportPhone: string; requests: MemberRequest[] | null;
+export function ContactUsDialog({ open, supportEmail, supportPhone, requests, requestsFailed = false, onClose, onSent }: {
+  /** `requests` null = not known (still loading, or `requestsFailed`). */
+  open: boolean; supportEmail: string; supportPhone: string; requests: MemberRequest[] | null; requestsFailed?: boolean;
   onClose: () => void; onSent: () => void;
 }) {
   const [subject, setSubject] = useState("");
@@ -65,6 +66,12 @@ export function ContactUsDialog({ open, supportEmail, supportPhone, requests, on
             <button className="btn-ghost" type="button" onClick={onClose}>Cancel</button>
             <button className="btn-primary" type="submit" disabled={busy} data-testid="contact-send">{busy ? "Sending…" : "Send message"}</button>
           </div>
+          {requests === null && requestsFailed && (
+            <div className="contact-thread" data-testid="contact-history-failed">
+              <h4 className="contact-thread__head">Your messages</h4>
+              <p className="cmsg__waiting" role="status">Your earlier messages and Veye&rsquo;s replies could not be loaded just now. Replies also reach the email on your account.</p>
+            </div>
+          )}
           {threads.length > 0 && (
             <div className="contact-thread" data-testid="contact-history">
               <h4 className="contact-thread__head">Your messages</h4>

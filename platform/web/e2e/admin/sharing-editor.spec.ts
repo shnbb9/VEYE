@@ -72,10 +72,8 @@ async function mailDetail(id: string): Promise<{ HTML: string; From: { Name: str
 async function verifiedMember(browser: Browser) {
   const member = freshMember("probe");
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  // Signed up, verified from Mailpit and signed in: signUpMember does all three.
   await signUpMember(page, member);
-  const verify = await waitForMail(member.email, "Verify your Veye email address");
-  await open(page, toPath(linkFrom(verify.text, "verify-email")));
-  await expect(page.getByText("Your email address is verified.")).toBeVisible();
   const me = await memberApi<{ member: { member_id: string } }>(page, "/api/v1/auth/me");
   return { member, page, memberId: me.member.member_id };
 }

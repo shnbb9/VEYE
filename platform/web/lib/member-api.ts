@@ -3,7 +3,7 @@
    call is for the signed-in member only (`/members/me/…`). */
 
 import type { Account } from "@/lib/auth-api";
-import { apiJson, ME, postJson } from "@/lib/api";
+import { apiJson, ME, postJson, SLOW_TIMEOUT_MS } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
 
 /* ---- profile ------------------------------------------------------------- */
@@ -88,7 +88,7 @@ export async function addMealPhoto(mealId: string, photo: Blob, name = "meal.jpg
   return apiJson<DiaryDay>(`/api/v1/members/${ME}/food-diary/${mealId}/photo`, { method: "PUT", body });
 }
 export const addMealPhotoFromLink = (mealId: string, url: string) =>
-  postJson<DiaryDay>(`/api/v1/members/${ME}/food-diary/${mealId}/photo/link`, { url });
+  postJson<DiaryDay>(`/api/v1/members/${ME}/food-diary/${mealId}/photo/link`, { url }, "POST", SLOW_TIMEOUT_MS);
 export const removeMealPhoto = (mealId: string) => apiJson<DiaryDay>(`/api/v1/members/${ME}/food-diary/${mealId}/photo`, { method: "DELETE" });
 export const mealPhotoUrl = (mealId: string, version: string, size: "full" | "thumb" = "thumb") =>
   apiPath(`/api/v1/members/${ME}/food-diary/${mealId}/photo?size=${size}&v=${encodeURIComponent(version)}`);
@@ -219,7 +219,8 @@ export type PersonalTip = {
   text: string; generated: boolean; generated_at: string | null;
   source: "companion" | "fallback"; tip_version: string;
 };
-export const getPersonalTip = () => apiJson<PersonalTip>("/api/v1/companion/personal-tip");
+// May be written by Sprout on the way, so it is given a model's time.
+export const getPersonalTip = () => apiJson<PersonalTip>("/api/v1/companion/personal-tip", { timeoutMs: SLOW_TIMEOUT_MS });
 
 export type SupportDetails = { support_email: string; support_phone: string };
 export const getSupportDetails = () => apiJson<SupportDetails>("/api/v1/settings/support");

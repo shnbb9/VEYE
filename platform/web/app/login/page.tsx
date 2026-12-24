@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthFrame, FormError, PasswordField } from "@/components/auth/auth-frame";
 import { useSession } from "@/components/session";
-import { forgotPassword, safeNext, sessionNotKept, signIn, type SessionNotKept } from "@/lib/auth-api";
+import { ApiError } from "@/lib/api";
+import { EMAIL_UNVERIFIED_CODE, forgotPassword, resendVerification, safeNext, sessionNotKept, signIn, type SessionNotKept } from "@/lib/auth-api";
 
 export default function LoginPage() {
   return (
@@ -26,6 +27,10 @@ function Login() {
   const [errorLink, setErrorLink] = useState<SessionNotKept["link"]>(null);
   const [busy, setBusy] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  // The password was right but the address is not proven yet (owner, 24 Dec
+  // 2026): the API's own words, and a way to have the link sent again.
+  const [unverified, setUnverified] = useState<{ email: string; message: string } | null>(null);
+  const [resend, setResend] = useState<{ state: "idle" | "sending" | "sent" | "failed"; message?: string }>({ state: "idle" });
   const next = params.get("next");
   const flash = params.get("flash");
 
@@ -43,6 +48,8 @@ function Login() {
     event.preventDefault();
     setError("");
     setErrorLink(null);
+    setUnverified(null);
+    setResend({ state: "idle" });
     if (!email.trim() || !password) { setError("Enter your email address and password."); return; }
     setBusy(true);
     try {
@@ -64,8 +71,23 @@ function Login() {
       }
       router.replace(safeNext(next, "member"));
     } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 403 && reason.code === EMAIL_UNVERIFIED_CODE) {
+        setUnverified({ email: email.trim(), message: reason.message || "Please verify your email address first. We've sent you a new link." });
+        return;
+      }
       setError(reason instanceof Error ? reason.message : "That email address and password do not match.");
     } finally { setBusy(false); }
+  }
+
+  async function sendLinkAgain() {
+    if (!unverified) return;
+    setResend({ state: "sending" });
+    try {
+      await resendVerification(unverified.email);
+      setResend({ state: "sent" });
+    } catch (reason) {
+      setResend({ state: "failed", message: reason instanceof Error ? reason.message : "The link could not be sent just now. Please try again in a little while." });
+    }
   }
 
   return (
@@ -101,6 +123,17 @@ function Login() {
 
         <p className="legal legal--terms">By signing in to Veye, you&rsquo;re agreeing to our <Link href="/terms">Terms and Conditions</Link>, and <Link href="/privacy">Privacy Policy</Link>.</p>
         <FormError message={error} link={errorLink} />
+        {unverified && (
+          <div className="auth__notice auth__notice--warn" role="alert" data-testid="login-unverified">
+            <p>{unverified.message}</p>
+            {resend.state === "sent"
+              ? <p role="status" data-testid="login-resent">Sent — check your inbox.</p>
+              : <button className="link link--btn" type="button" disabled={resend.state === "sending"} onClick={() => void sendLinkAgain()} data-testid="login-resend">
+                  {resend.state === "sending" ? "Sending…" : "Send the link again"}
+                </button>}
+            {resend.state === "failed" && <p>{resend.message}</p>}
+          </div>
+        )}
 
         <button type="submit" className="btn btn--primary btn--mt" disabled={busy}>{busy ? "Signing in…" : "Login"}</button>
 

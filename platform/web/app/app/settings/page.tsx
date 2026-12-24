@@ -46,7 +46,10 @@ function SettingsView() {
   const params = useSearchParams();
   const toast = useToast();
   const account = session.member;
+  // null until the API answers. A failed load stays null with prefsFailed set:
+  // the switch is then disabled and says so, never shown as a guessed "on".
   const [preferences, setPreferences] = useState<Record<string, boolean> | null>(null);
+  const [prefsFailed, setPrefsFailed] = useState(false);
   const [busy, setBusy] = useState<"verify" | "profile" | "photo" | null>(null);
   const [note, setNote] = useState("");
   const [profileNote, setProfileNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -56,7 +59,8 @@ function SettingsView() {
   const [cropping, setCropping] = useState<{ src: string; file?: File; initial?: PhotoCrop } | null>(null);
 
   useEffect(() => {
-    getNotificationPreferences().then((result) => setPreferences(result.preferences)).catch(() => setPreferences({}));
+    loadPreferences();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // The emailed "Review sharing request" link lands here (architecture V2
@@ -89,6 +93,11 @@ function SettingsView() {
     } catch (reason) {
       setNote(reason instanceof Error ? reason.message : "The verification email could not be sent.");
     } finally { setBusy(null); }
+  }
+
+  function loadPreferences() {
+    setPrefsFailed(false);
+    getNotificationPreferences().then((result) => setPreferences(result.preferences)).catch(() => setPrefsFailed(true));
   }
 
   async function toggleEmailUpdates(enabled: boolean) {
@@ -233,11 +242,17 @@ function SettingsView() {
 
         <section className="settings-card fade-in d2">
           <div className="settings-card__head"><div><span className="settings-kicker">Preferences</span><h2>Notifications</h2></div><span className="settings-card__mark">02</span></div>
-          <label className="settings-toggle">
-            <span><b>Email updates</b><small>Occasional updates about your Veye journey</small></span>
-            <input type="checkbox" checked={preferences?.welcome ?? true} disabled={preferences === null} onChange={(event) => void toggleEmailUpdates(event.target.checked)} />
+          <label className={`settings-toggle${prefsFailed ? " is-unavailable" : ""}`}>
+            <span><b>Email updates</b><small>{prefsFailed ? "This setting could not be loaded, so it cannot be changed just now." : "Occasional updates about your Veye journey"}</small></span>
+            <input type="checkbox" checked={preferences?.welcome === true} disabled={preferences === null} onChange={(event) => void toggleEmailUpdates(event.target.checked)} data-testid="email-updates" />
             <i aria-hidden="true" />
           </label>
+          {prefsFailed && (
+            <p className="settings-help" role="alert" data-testid="email-updates-failed">
+              Your email preference could not be loaded.{" "}
+              <button className="settings-photo-remove" type="button" onClick={loadPreferences}>Try again</button>
+            </p>
+          )}
           <label className="settings-toggle is-unavailable">
             <span><b>Tracker reminders</b><small>Not connected yet — reminders arrive with the tracker release</small></span>
             <input type="checkbox" disabled />

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADITYA, ADMIN, API_URL, freshMember, MAYA, NOOR, TARA } from "../fixtures/accounts";
 import {
-  adminSignIn, confirmDialog, expectAdminHome, expectMemberDashboard, expectNoHorizontalOverflow, memberApi, memberSignIn, open, sendAs, signUpMember, verifyAddress,
+  adminSignIn, confirmDialog, expectAdminHome, expectMemberDashboard, expectNoHorizontalOverflow, memberApi, memberSignIn, open, sendAs, signUpMember,
 } from "../fixtures/helpers";
 
 /* Two choices that do not know about each other (owner decision, 25 Nov 2026):
@@ -22,11 +22,12 @@ type Sprout = { state: string; personalizes: boolean; authorized_at: string | nu
 type Team = { state: string; shares_health_data: boolean };
 type Asked = { health_context: string; reply: string; context_scopes: string[]; conversation_id: string; provider: string | null };
 
-async function member(browser: Browser, { verified = true, viewport = { width: 1440, height: 1000 } } = {}) {
+/** A signed-in member. Always a verified one: an unverified address cannot
+ *  sign in at all (owner, 24 Dec 2026), and signUpMember verifies it. */
+async function member(browser: Browser, { viewport = { width: 1440, height: 1000 } } = {}) {
   const account = freshMember("e2e");
   const page = await (await browser.newContext({ viewport })).newPage();
   await signUpMember(page, account);
-  if (verified) await verifyAddress(page, account.email);
   const result = await sendAs(page, "POST", "/api/v1/health-number/calculate", { answers: ANSWERS });
   expect(result.status, JSON.stringify(result.body)).toBe(201);
   const me = await memberApi<{ member: { member_id: string } }>(page, "/api/v1/auth/me");
@@ -154,22 +155,10 @@ test.describe("two separate choices", () => {
     await page.context().close();
   });
 
-  test("an unproved address cannot turn it on, on the screen or past it, and can always turn it off", async ({ browser }) => {
-    const { page, account } = await member(browser, { verified: false });
-    await openChoices(page);
-    await page.getByTestId("sprout-review").click();
-    await expect(page.getByTestId("sprout-verify")).toBeVisible();
-    await expect(page.getByTestId("sprout-turn-on")).toHaveCount(0);
-    const { terms } = await sprout(page);
-    const past = await sendAs<{ detail: string }>(page, "POST", "/api/v1/members/me/sprout-permission/grant", { terms_version: terms.version, terms_hash: terms.hash });
-    expect(past.status).toBe(409);
-    expect((await sendAs(page, "POST", "/api/v1/members/me/sprout-permission/revoke", {})).status).toBe(200);
-    expect((await sprout(page)).personalizes).toBe(false);
-    await verifyAddress(page, account.email);
-    await openChoices(page);
-    await turnOn(page);
-    await page.context().close();
-  });
+  // An unproved address can no longer hold a member session (owner, 24 Dec
+  // 2026), so there is no screen on which to try. The API's own tests keep
+  // the refusal of a grant for an unverified account.
+  test.skip("an unproved address cannot turn it on, on the screen or past it, and can always turn it off", async () => {});
 
   test("only the member, only the current words, only with their own session", async ({ browser, request }) => {
     const { page } = await member(browser);

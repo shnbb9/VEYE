@@ -5,7 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
 import { useSession } from "@/components/session";
-import { verifyEmail } from "@/lib/auth-api";
+import { safeNext, verifyEmail } from "@/lib/auth-api";
+
+/* An emailed link identifies, it never authorises (CLAUDE.md): opening it
+   proves the address and nothing more. Nobody is signed in here; the page
+   says the address is verified and offers sign-in, carrying any `next` the
+   link brought so the person lands where they were going. */
 
 export default function VerifyEmailPage() {
   return (
@@ -19,6 +24,8 @@ function VerifyEmail() {
   const params = useSearchParams();
   const session = useSession();
   const token = params.get("token") ?? "";
+  const next = params.get("next");
+  const signIn = `/login?flash=verified${next ? `&next=${encodeURIComponent(safeNext(next, "member"))}` : ""}`;
   const [state, setState] = useState<{ status: "working" | "done" | "failed"; message: string }>({ status: "working", message: "" });
   // The token is single-use: make sure the request goes out exactly once even
   // when React runs the effect twice in development.
@@ -42,7 +49,7 @@ function VerifyEmail() {
         <p className="auth__subtitle">{state.status === "working" ? "Checking your link…" : state.status === "done" ? "All set!" : "That did not work"}</p>
         <p className="auth__status">{state.message}</p>
         {state.status === "done" && (
-          <Link className="btn btn--primary btn--mt" href={signedIn ? "/app" : "/login?flash=verified"}>{signedIn ? "Go to dashboard" : "Sign in"}</Link>
+          <Link className="btn btn--primary btn--mt" href={signedIn ? safeNext(next, "member") : signIn}>{signedIn ? "Go to dashboard" : "Sign in"}</Link>
         )}
         {state.status === "failed" && (
           <>

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { freshMember } from "../fixtures/accounts";
-import { expectMemberDashboard, memberSignIn, open } from "../fixtures/helpers";
+import { expectMemberDashboard, memberSignIn, open, signUpMember } from "../fixtures/helpers";
 
 /* Where the member is left standing after a Progress screen changes.
  *
@@ -42,14 +42,8 @@ test.describe.serial("Progress screens return to the top", () => {
 
   test.beforeAll(async ({ browser }) => {
     const page = await browser.newPage();
-    await open(page, "/signup");
-    await page.getByLabel("First name").fill(member.firstName);
-    await page.getByLabel("Last name").fill(member.lastName);
-    await page.getByLabel("Email", { exact: true }).fill(member.email);
-    await page.getByPlaceholder("Enter your password").fill(member.password);
-    await page.getByPlaceholder("Confirm your password").fill(member.password);
-    await page.getByRole("button", { name: "Sign Up" }).click();
-    await expect(page).toHaveURL(/\/(app|onboarding)/);
+    // Signs up, verifies from Mailpit and signs in: no session comes from sign-up itself.
+    await signUpMember(page, member);
     await page.close();
   });
 

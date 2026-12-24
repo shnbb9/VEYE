@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { UNAUTHORIZED_EVENT } from "@/lib/api";
 import { adminSignOut as apiAdminSignOut, me, signOut as apiSignOut, type Account, type Portal, type PortalSessions } from "@/lib/auth-api";
+import { clearAllDrafts } from "@/lib/drafts";
 
 /* The browser never decides who is signed in: it asks the API (`/auth/me`)
    and the API reads the HttpOnly session cookies — one per portal. The
@@ -91,6 +92,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async (portal: Portal, redirectTo?: string) => {
     try { await (portal === "admin" ? apiAdminSignOut() : apiSignOut()); } catch { /* the cookie is gone either way */ }
+    // Signing out on purpose leaves nothing half written behind in this tab
+    // (a session that merely expired keeps its drafts for the sign-in).
+    clearAllDrafts();
     if (redirectTo) { leaving = true; window.location.assign(redirectTo); return; }
     latest.current = { ...latest.current, [portal]: null };
     setSessions(latest.current);

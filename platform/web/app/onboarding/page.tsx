@@ -9,9 +9,8 @@ import {
   Answers, HealthResult, NO_OTHER_PLANS, SCREENS, Screen, TOTAL_QUESTIONS, YesNo,
   initialAnswers, isAnswered, questionReached, toApiAnswers,
 } from "@/lib/health-number";
-import { apiPath } from "@/lib/api-base";
-import { ApiError, csrfHeaders, describeDetail, veyeFetch } from "@/lib/api";
-import { PENDING_ANSWERS_KEY, PREFILL_EMAIL_KEY } from "@/lib/auth-keys";
+import { ApiError, postJson } from "@/lib/api";
+import { ASSESSMENT_PROGRESS_KEY, PENDING_ANSWERS_KEY, PREFILL_EMAIL_KEY } from "@/lib/auth-keys";
 import {
   SAVED_RESULT_TOKEN_KEY, captureAssessment, eraseSavedResult, formatSavedUntil, getSavingPolicy, newIdempotencyKey,
   type SavedStatus, type SavingPolicy,
@@ -68,6 +67,36 @@ export default function Onboarding() {
     getSavingPolicy().then(setPolicy).catch(() => setPolicy(null));
   }, []);
 
+  // The answers so far live in this tab's sessionStorage, so a refresh or a
+  // phone that discarded the tab in the background resumes where the person
+  // was instead of at question one. Never in the address; gone with the tab,
+  // and cleared once the result is shown.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    try {
+      const raw = sessionStorage.getItem(ASSESSMENT_PROGRESS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { idx?: unknown; answers?: Partial<Answers> };
+      if (!saved || typeof saved.answers !== "object" || saved.answers === null) return;
+      setAnswers({
+        ...initialAnswers, ...saved.answers,
+        sleep: { ...initialAnswers.sleep, ...saved.answers.sleep },
+        diet: { ...initialAnswers.diet, ...saved.answers.diet },
+        source: { ...initialAnswers.source, ...saved.answers.source },
+      });
+      if (typeof saved.idx === "number" && Number.isInteger(saved.idx)) setIdx(Math.max(0, Math.min(SCREENS.length - 1, saved.idx)));
+    } catch { /* storage unavailable or unreadable: start at the beginning */ }
+  }, []);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      if (phase === "q") sessionStorage.setItem(ASSESSMENT_PROGRESS_KEY, JSON.stringify({ idx, answers }));
+      else sessionStorage.removeItem(ASSESSMENT_PROGRESS_KEY);
+    } catch { /* storage unavailable: the assessment still works, without resuming */ }
+  }, [idx, answers, phase]);
+
   const screen = SCREENS[idx];
   const reached = questionReached(idx);
   const answered = isAnswered(screen, answers);
@@ -95,17 +124,11 @@ export default function Onboarding() {
   async function calculate(store: boolean, extra?: Partial<ResultView>) {
     setBusy(true); setError("");
     try {
-      const response = await veyeFetch(apiPath(store ? "/api/v1/health-number/calculate" : "/api/v1/health-number/preview"), {
-        // A signed-in member storing a result carries their session, so this
-        // hand-rolled call needs the same CSRF token apiJson adds.
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json", ...csrfHeaders() },
-        body: JSON.stringify({ answers: toApiAnswers(answers) }),
-      });
-      if (!response.ok) {
-        const detail = await response.json().catch(() => null) as { detail?: unknown } | null;
-        throw new Error(describeDetail(detail?.detail) ?? "Your Health Number could not be calculated right now. Please try again.");
-      }
-      setResult({ result: await response.json(), stored: store, saved: null, offered: Boolean(policy?.saving_enabled), ...extra });
+      // Through postJson: the CSRF token a signed-in member's stored result
+      // needs, a 401 told to the session, and the request time limit.
+      const scored = await postJson<ResultView["result"]>(
+        store ? "/api/v1/health-number/calculate" : "/api/v1/health-number/preview", { answers: toApiAnswers(answers) });
+      setResult({ result: scored, stored: store, saved: null, offered: Boolean(policy?.saving_enabled), ...extra });
       setPhase("result");
       window.scrollTo(0, 0);
     } catch (reason) {

@@ -36,9 +36,8 @@ async function takeQuiz(page: Page, tired: "yes" | "no") {
   }, { api: process.env.E2E_API_URL ?? "http://localhost:8001", tired });
 }
 
-async function share(page: Page, email: string) {
-  await page.goto(toPath(linkFrom((await waitForMail(email, "Verify")).text, "verify-email")));
-  await expect(page.getByText(/verified/i).first()).toBeVisible();
+/** The member (already verified by signUpMember) agrees to share. */
+async function share(page: Page, _email: string) {
   await open(page, "/app/sharing-request");
   await page.getByTestId("sharing-allow").click();
   await expect.poll(async () => (await memberApi<{ state: string }>(page, "/api/v1/members/me/health-permission")).state).toBe("granted");

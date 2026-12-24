@@ -100,6 +100,9 @@ export default function FoodChoicesPage() {
   const [hintShown, setHintShown] = useState(false);
   const [note, setNote] = useState("");
   const [savedFlash, setSavedFlash] = useState(false);
+  // The newest change did not reach the server. Said where the member is
+  // looking, not only in a toast that fades, until a save goes through.
+  const [unsaved, setUnsaved] = useState(false);
   const customInput = useRef<HTMLInputElement>(null);
 
   /* ---- saving --------------------------------------------------------------
@@ -143,8 +146,10 @@ export default function FoodChoicesPage() {
           await saveFoodChecklist(toInput(data));
           savedVersion.current = version;
           settle(version, { ok: true });
+          if (latest.current.version === version) setUnsaved(false);
         } catch (reason) {
           settle(version, { ok: false, reason });
+          setUnsaved(true);
           toast.flash("Your food choices could not be saved. Please try again.");
           // A newer change made meanwhile is tried once more; otherwise stop
           // until the member changes something or presses Save.
@@ -329,6 +334,12 @@ export default function FoodChoicesPage() {
           </div>
 
           <div className="fc-content-foot">
+            {unsaved && (
+              <p className="fdx-err" role="alert" data-testid="fc-unsaved" style={{ margin: "0 16px 0 0", alignSelf: "center" }}>
+                Not saved &mdash; your latest change has not reached Veye.{" "}
+                <button className="settings-photo-remove" type="button" onClick={() => void saveCategory()}>Retry</button>
+              </p>
+            )}
             <button className="fc-save-btn" id="fcSave" type="button" onClick={() => void saveCategory()}>
               {savedFlash ? "Saved ✓" : "Save category choices"}
             </button>

@@ -53,10 +53,19 @@ export async function me(): Promise<PortalSessions> {
   return apiJson<PortalSessions>("/api/v1/auth/me");
 }
 
-/** Member sign-up: identity + member profile + a MEMBER portal session. */
+/** What sign-up answers. Every address gets the same `verification_sent`,
+ *  new or already registered, and no session: the member verifies, then signs
+ *  in. The other fields are an older API's and are read only if present. */
+export type SignUpResult = {
+  status?: string;
+  deliveries?: Delivery[];
+  prospect_link?: string;
+};
+
+/** Member sign-up: identity + member profile. No session (owner, 24 Dec 2026). */
 export async function signUp(input: SignUpInput) {
   const { answers, prospectClaimToken, ...rest } = input;
-  return postJson<{ account: Account; deliveries: Delivery[]; health_number_attempt_id: string | null; prospect_link: string }>("/api/v1/auth/sign-up", {
+  return postJson<SignUpResult | null>("/api/v1/auth/sign-up", {
     ...rest,
     phone: rest.phone || null,
     postal_code: rest.postal_code || null,
@@ -89,9 +98,15 @@ export async function verifyEmail(token: string) {
   return postJson<{ account: Account }>("/api/v1/auth/verify-email", { token });
 }
 
-export async function resendVerification() {
-  return postJson<Delivery>("/api/v1/auth/resend-verification", {});
+/** A new verification link. Signed in, for the account's own address; signed
+ *  out (after sign-up, or a refused sign-in), for the address given, with an
+ *  answer that is the same whether or not that address has an account. */
+export async function resendVerification(email?: string) {
+  return postJson<Delivery>("/api/v1/auth/resend-verification", email ? { email } : {});
 }
+
+/** The `code` the member sign-in sends with its 403 for an unverified address. */
+export const EMAIL_UNVERIFIED_CODE = "email_unverified";
 
 /** `portal` only decides which sign-in screen the reset returns to. */
 export async function forgotPassword(email: string, portal: Portal = "member") {

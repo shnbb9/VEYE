@@ -1,33 +1,70 @@
 import { expect, test } from "@playwright/test";
 import { ADITYA, freshMember } from "../fixtures/accounts";
-import { expectMemberDashboard, linkFrom, memberSignIn, portalSessions, toPath, waitForMail, open } from "../fixtures/helpers";
+import { expectMemberDashboard, linkFrom, memberSignIn, portalSessions, signUpMember, submitSignUp, toPath, waitForMail, open } from "../fixtures/helpers";
 
 test.describe("Member portal — sign-up, verification, sign-in, reset", () => {
-  test("a visitor signs up, verifies by email (Mailpit) and lands on the member dashboard", async ({ page }) => {
+  test("a visitor signs up, is asked to check their email, verifies (Mailpit), then signs in", async ({ page }) => {
     const member = freshMember("signup");
-    await open(page, "/signup");
-    await page.getByLabel("First name").fill(member.firstName);
-    await page.getByLabel("Last name").fill(member.lastName);
-    await page.getByLabel("Email", { exact: true }).fill(member.email);
-    await page.getByPlaceholder("Enter your password").fill(member.password);
-    await page.getByPlaceholder("Confirm your password").fill(member.password);
-    await page.getByRole("button", { name: "Sign Up" }).click();
+    // Signing up says "check your email" and signs nobody in.
+    await submitSignUp(page, member);
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await expect(page).toHaveURL(/\/signup$/);
+    expect((await portalSessions(page)).member).toBeNull();
 
-    // A new member without a Health Number is taken to onboarding; the session is a MEMBER session.
+    // Before the address is proven, the right password is still not a sign-in.
+    await memberSignIn(page, member.email, member.password);
+    await expect(page.getByTestId("login-unverified")).toContainText("Please verify your email address first");
+    await expect(page).toHaveURL(/\/login/);
+    expect((await portalSessions(page)).member).toBeNull();
+
+    // The link arrives in the local mailbox, proves the address once, and signs nobody in.
+    const mail = await waitForMail(member.email, "Verify your Veye email address");
+    await open(page, toPath(linkFrom(mail.text, "verify-email")));
+    await expect(page.getByText("Your email address is verified.")).toBeVisible();
+    expect((await portalSessions(page)).member).toBeNull();
+    await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", /\/login\?flash=verified/);
+    await open(page, toPath(linkFrom(mail.text, "verify-email")));
+    await expect(page.getByText(/already been used/)).toBeVisible();
+
+    // Verified: the same password now signs in, as a MEMBER session only.
+    await memberSignIn(page, member.email, member.password);
     await expect(page).toHaveURL(/\/(app|onboarding)/);
     const sessions = await portalSessions(page);
     expect(sessions.member?.email).toBe(member.email);
     expect(sessions.admin).toBeNull();
-
-    // Verification link arrives in the local mailbox and works exactly once.
-    const mail = await waitForMail(member.email, "Verify your Veye email address");
-    await open(page, toPath(linkFrom(mail.text, "verify-email")));
-    await expect(page.getByText("Your email address is verified.")).toBeVisible();
-    await open(page, toPath(linkFrom(mail.text, "verify-email")));
-    await expect(page.getByText(/already been used/)).toBeVisible();
-
     await open(page, "/app");
     await expectMemberDashboard(page);
+  });
+
+  test("an unverified sign-in can have the link sent again", async ({ page }) => {
+    const member = freshMember("signup");
+    await submitSignUp(page, member);
+    await memberSignIn(page, member.email, member.password);
+    const notice = page.getByTestId("login-unverified");
+    await expect(notice).toContainText("Please verify your email address first");
+    await notice.getByTestId("login-resend").click();
+    await expect(notice.getByTestId("login-resent")).toHaveText("Sent — check your inbox.");
+  });
+
+  test("signing up with an address that already has an account gets the same answer", async ({ page }) => {
+    // ADITYA is a seeded, verified member. The screen must not say so.
+    const answers: { status: number; body: string }[] = [];
+    page.on("response", async (response) => {
+      if (response.url().endsWith("/api/v1/auth/sign-up") && response.request().method() === "POST") {
+        answers.push({ status: response.status(), body: await response.text().catch(() => "") });
+      }
+    });
+    await submitSignUp(page, { email: ADITYA.email, password: "Another-Password!2026", firstName: "Someone", lastName: "Else" });
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect((await portalSessions(page)).member).toBeNull();
+
+    const fresh = freshMember("signup");
+    await submitSignUp(page, fresh);
+    await expect.poll(() => answers.length).toBe(2);
+    // Same status and the same body shape for a known and an unknown address.
+    expect(answers[0].status).toBe(answers[1].status);
+    expect(answers[0].body).toBe(answers[1].body);
   });
 
   test("a seeded member signs in and out; signing out ends only the member session", async ({ page }) => {
@@ -52,15 +89,8 @@ test.describe("Member portal — sign-up, verification, sign-in, reset", () => {
 
   test("forgot / reset password by email returns to the member sign-in", async ({ page }) => {
     const member = freshMember("reset");
-    // create the member through the API-backed sign-up screen
-    await open(page, "/signup");
-    await page.getByLabel("First name").fill(member.firstName);
-    await page.getByLabel("Last name").fill(member.lastName);
-    await page.getByLabel("Email", { exact: true }).fill(member.email);
-    await page.getByPlaceholder("Enter your password").fill(member.password);
-    await page.getByPlaceholder("Confirm your password").fill(member.password);
-    await page.getByRole("button", { name: "Sign Up" }).click();
-    await expect(page).toHaveURL(/\/(app|onboarding)/);
+    // create (and verify) the member through the real screens, then sign out
+    await signUpMember(page, member);
     await page.context().clearCookies();
 
     await open(page, "/login");

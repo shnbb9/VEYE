@@ -1,4 +1,4 @@
-import { apiJson, postJson } from "@/lib/api";
+import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 
 export type Source = { source_id: string; document_id: string; chunk_id: string; source_version: number; score: number; title: string };
 export type Feedback = { rating: "helpful" | "not_helpful"; reason: string | null; comment: string | null; submitted_at: string };
@@ -11,7 +11,9 @@ export type Message = {
   feedback: Feedback | null;
   created_at: string;
 };
-export type Conversation = { id: string; started_at: string; message_count: number; flagged: boolean; messages: Message[] };
+/** `messages` is the latest page (50); `has_earlier` says older ones exist.
+ *  An API that does not send it is read as "nothing earlier". */
+export type Conversation = { id: string; started_at: string; message_count: number; flagged: boolean; messages: Message[]; has_earlier?: boolean };
 export type QuickPrompt = { id: string; label: string; prompt: string };
 export type CompanionSession = {
   enabled: boolean;
@@ -21,7 +23,13 @@ export type CompanionSession = {
   conversation: Conversation;
   provider: string;
   model: string | null;
+  /** False while the member's email address is not verified: Sprout then
+   *  answers nothing (owner, 24 Dec 2026). Absent from an older API, which
+   *  is read as verified. */
+  email_verified?: boolean | null;
 };
+/** The `code` the API sends with its 403 while the address is unverified. */
+export const EMAIL_UNVERIFIED = "email_unverified";
 export type AskResponse = {
   conversation_id: string;
   member_message_id: string;
@@ -43,9 +51,26 @@ export type AskResponse = {
   safety_level: string | null;
 };
 
-export const getCompanionSession = () => apiJson<CompanionSession>("/api/v1/companion/session");
-export const askSprout = (message: string, conversation_id: string | null) =>
-  postJson<AskResponse>("/api/v1/companion/messages", { message, conversation_id });
+const CONVERSATION_ROUTE = "/api/v1/companion/session";
+export const getCompanionSession = () => apiJson<CompanionSession>(CONVERSATION_ROUTE);
+
+/** Whether older messages exist, wherever the answer put the flag. */
+export function hasEarlier(answer: { has_earlier?: unknown; conversation?: { has_earlier?: unknown } | null } | null | undefined): boolean {
+  return answer?.conversation?.has_earlier === true || answer?.has_earlier === true;
+}
+
+/** The page of messages before `before` (oldest first), from the same route
+ *  that serves the conversation. Read whether the answer is the session (with
+ *  its conversation) or the conversation itself. */
+export async function getEarlierMessages(before: string, limit = 50): Promise<{ messages: Message[]; has_earlier: boolean }> {
+  const answer = await apiJson<{ messages?: Message[]; has_earlier?: boolean; conversation?: Conversation | null }>(
+    `${CONVERSATION_ROUTE}?before=${encodeURIComponent(before)}&limit=${limit}`);
+  return { messages: answer.conversation?.messages ?? answer.messages ?? [], has_earlier: hasEarlier(answer) };
+}
+/** `idempotency_key`: the same message sent again after no answer arrived
+ *  reuses it, so Sprout is not asked (or paid) twice (companion/schemas.py). */
+export const askSprout = (message: string, conversation_id: string | null, idempotency_key?: string) =>
+  postJson<AskResponse>("/api/v1/companion/messages", { message, conversation_id, idempotency_key: idempotency_key ?? null }, "POST", SLOW_TIMEOUT_MS);
 export const sendFeedback = (messageId: string, rating: Feedback["rating"], reason?: string, comment?: string) =>
   postJson<Feedback>(`/api/v1/companion/messages/${messageId}/feedback`, { rating, reason: reason ?? null, comment: comment ?? null });
 export const clearConversation = () => postJson<Conversation>("/api/v1/companion/conversations/clear", {});

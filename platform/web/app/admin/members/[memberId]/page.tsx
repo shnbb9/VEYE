@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { ask } from "@/components/confirm-dialog";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
 import { TrendCell } from "@/components/admin/member-cells";
+import { ApiError } from "@/lib/api";
 import {
   REQUEST_STATUS_LABELS,
   archiveMember,
@@ -158,20 +159,35 @@ function Member360View() {
   const memberId = params.memberId;
   const tab: Tab = (TABS.find((t) => t.key === search.get("tab"))?.key ?? "overview");
   const [member, setMember] = useState<Member360 | null>(null);
-  const [error, setError] = useState("");
+  // "Not found" only when the API says so: 404, or 422 for an id that is not
+  // an id at all. A timeout or a server fault is said as itself, with a retry,
+  // rather than telling the administrator a member does not exist.
+  const [failure, setFailure] = useState<{ notFound: boolean; message: string } | null>(null);
 
   const reload = useCallback(() => {
+    setFailure(null);
     getMember360(memberId).then(setMember)
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "That member could not be loaded."));
+      .catch((reason) => setFailure({
+        notFound: reason instanceof ApiError && (reason.status === 404 || reason.status === 422),
+        message: reason instanceof Error ? reason.message : "That member could not be loaded.",
+      }));
   }, [memberId]);
 
   useEffect(() => { reload(); }, [reload]);
 
-  if (error) {
+  if (failure?.notFound) {
     return (
       <div className="page">
-        <PageHead title="That member was not found" crumbs={[{ label: "Home", href: "/admin" }, { label: "Members", href: "/admin/members" }, { label: "Not found" }]} desc={error} />
+        <PageHead title="That member was not found" crumbs={[{ label: "Home", href: "/admin" }, { label: "Members", href: "/admin/members" }, { label: "Not found" }]} desc={failure.message} />
         <div className="card"><div className="card__body"><div className="state"><span className="state__icon"><Icon name="users" /></span><div className="state__title">Try the directory</div><p className="state__msg">The directory has a search across names, email addresses and member ids.</p><Link className="btn btn--primary" href="/admin/members">Go to the member directory</Link></div></div></div>
+      </div>
+    );
+  }
+  if (failure) {
+    return (
+      <div className="page">
+        <PageHead title="This member could not be loaded" crumbs={[{ label: "Home", href: "/admin" }, { label: "Members", href: "/admin/members" }, { label: "Not loaded" }]} />
+        <div className="card"><div className="card__body"><div className="state" role="alert" data-testid="member-load-failed"><span className="state__icon"><Icon name="users" /></span><div className="state__title">Nothing has changed for this member</div><p className="state__msg">{failure.message}</p><button className="btn btn--primary" type="button" onClick={reload}>Try again</button></div></div></div>
       </div>
     );
   }

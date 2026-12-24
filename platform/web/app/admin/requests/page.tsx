@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Chip, EmptyState, Icon, PageHead, fmtDate } from "@/components/admin/admin-chrome";
+import { ask } from "@/components/confirm-dialog";
+import { useSession } from "@/components/session";
+import { SubmissionKey } from "@/lib/api";
+import { clearDraft, draftKey, useDraft } from "@/lib/drafts";
 import { PRIORITY_OPTIONS, PriorityChip, PrioritySelect } from "@/components/admin/member-cells";
 import {
   REQUEST_KIND_LABELS,
@@ -66,6 +70,10 @@ function Requests() {
   const [sent, setSent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const adminId = useSession().admin?.id;
+  // One key per reply: sent again after no answer arrived, the same words to
+  // the same request carry the same key, so the person gets one email.
+  const replyKey = useRef(new SubmissionKey("reply"));
 
   const turn = useRef(0);
   const wanted = useRef(initial);
@@ -91,8 +99,26 @@ function Requests() {
   const item = page?.rows.find((r) => r.id === selected) ?? null;
   useEffect(() => { setNote(item?.resolution_note ?? ""); }, [item?.id, item?.resolution_note]);
   // A half-typed reply belongs to the request it was typed on, not to whatever
-  // is selected next.
-  useEffect(() => { setReply(""); setSent(""); }, [item?.id]);
+  // is selected next: each request keeps its own draft in this tab, which also
+  // brings it back after a session that expired mid-sentence and a sign-in.
+  const replyDraft = item ? draftKey("admin-reply", adminId, item.id) : null;
+  useDraft(replyDraft, reply, (text) => !text.trim(), (saved) => setReply(saved ?? ""));
+  useEffect(() => { setSent(""); }, [item?.id]);
+
+  /** Opening another request with an unsent reply asks first; leaving it
+   *  discards that reply. */
+  async function choose(id: string) {
+    if (id === selected) return;
+    if (item?.email && reply.trim() && !(await ask({
+      title: "Discard this reply?", text: `What you wrote to ${item.email} has not been sent.`,
+      confirm: "Discard reply", cancel: "Keep writing", danger: true }))) {
+      document.getElementById("rqReply")?.focus();
+      return;
+    }
+    clearDraft(replyDraft);
+    setReply("");
+    setSelected(id);
+  }
 
   /* Keep the request just handled on screen even when the current filter no
      longer includes it, and refresh the counts around it. */
@@ -128,18 +154,32 @@ function Requests() {
   async function send() {
     if (!item || reply.trim().length < 2) { setError("Write a reply before sending it."); return; }
     setBusy(true); setError(""); setSent("");
+    const body = reply.trim();
+    let updated: ConsoleRequest;
     try {
-      const updated = await replyToRequest(item.id, reply.trim());
-      const latest = updated.replies[updated.replies.length - 1];
-      setReply("");
-      // Say what actually happened. A send that failed must not be reported as
-      // a reply that arrived.
-      setSent(latest && latest.delivery_status === "failed"
-        ? `That reply could not be delivered to ${latest.to_email}. It is kept below so you can try again.`
-        : `Sent to ${latest?.to_email ?? "the address on this request"}.`);
-      await refreshAround(updated);
+      updated = await replyToRequest(item.id, body, replyKey.current.for(`${item.id}\n${body}`));
+      replyKey.current.settle();
     } catch (reason) {
+      replyKey.current.settle(reason);
       setError(reason instanceof Error ? reason.message : "That reply could not be sent.");
+      setBusy(false);
+      return;
+    }
+    const latest = updated.replies[updated.replies.length - 1];
+    setReply("");
+    // Say what actually happened. A send that failed must not be reported as
+    // a reply that arrived.
+    const outcome = latest && latest.delivery_status === "failed"
+      ? `That reply could not be delivered to ${latest.to_email}. It is kept below so you can try again.`
+      : `Sent to ${latest?.to_email ?? "the address on this request"}.`;
+    setSent(outcome);
+    // The reply is answered for; the list around it is a separate question.
+    // A list that could not be refreshed must not read as a reply that failed.
+    try {
+      await refreshAround(updated);
+    } catch {
+      setPage((current) => current ? { ...current, rows: current.rows.map((r) => (r.id === updated.id ? updated : r)) } : current);
+      setSent(`${outcome} The list could not be refreshed just now; reload the page to see the latest.`);
     } finally { setBusy(false); }
   }
 
@@ -193,7 +233,7 @@ function Requests() {
             {!page && !error && <p className="loading-row">Loading…</p>}
             {page && page.rows.length === 0 && <div className="card__body"><EmptyState icon="inbox" title="No requests here" msg="Choose another filter, or wait for the next message." /></div>}
             {page?.rows.map((r) => (
-              <button key={r.id} className={`flag${r.id === selected ? " is-active" : ""}`} type="button" data-rq={r.id} onClick={() => setSelected(r.id)}>
+              <button key={r.id} className={`flag${r.id === selected ? " is-active" : ""}`} type="button" data-rq={r.id} onClick={() => void choose(r.id)}>
                 <span className="flag__top">
                   <span className="flag__who">{r.name || "Visitor"}</span>
                   {r.status === "new" && <span className="chip chip--attention chip--sm">New</span>}

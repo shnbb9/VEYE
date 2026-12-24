@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { freshMember } from "../fixtures/accounts";
-import { expectMemberDashboard, open } from "../fixtures/helpers";
+import { expectMemberDashboard, open, signUpMember } from "../fixtures/helpers";
 
 /* One fresh member walks every production tracker through the real screens:
    Health Number (onboarding questionnaire), Body Composition, Blood Markers,
@@ -11,14 +11,8 @@ import { expectMemberDashboard, open } from "../fixtures/helpers";
 const member = freshMember("trackers");
 
 async function signUp(page: Page) {
-  await open(page, "/signup");
-  await page.getByLabel("First name").fill(member.firstName);
-  await page.getByLabel("Last name").fill(member.lastName);
-  await page.getByLabel("Email", { exact: true }).fill(member.email);
-  await page.getByPlaceholder("Enter your password").fill(member.password);
-  await page.getByPlaceholder("Confirm your password").fill(member.password);
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/(app|onboarding)/);
+  // Signs up, verifies from Mailpit and signs in: no session comes from sign-up itself.
+  await signUpMember(page, member);
 }
 
 async function history(page: Page, tracker: string) {

@@ -86,9 +86,13 @@ export type BloodMarkersHistory = {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** A machine-readable reason the API added beside `detail`, e.g.
+   *  "email_unverified"; null when it gave none. */
+  code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -110,16 +114,77 @@ export function csrfHeaders(): Record<string, string> {
 }
 
 export const UNREACHABLE = "Veye cannot be reached right now. Please check your connection and try again.";
+export const TOO_SLOW = "Veye took too long to answer. Please try again.";
+export const TROUBLE = "Veye is having trouble right now. Please try again shortly.";
+
+/** How long an ordinary request may take before the page stops waiting. */
+export const DEFAULT_TIMEOUT_MS = 20_000;
+/** A file going up, or an answer a model writes (Sprout, a drafted tip). */
+export const SLOW_TIMEOUT_MS = 120_000;
+
+/** No answer arrived at all: dropped connection or the page gave up waiting.
+ *  The request may or may not have reached the server, so a retry of the
+ *  same submission should carry the same idempotency key. */
+export class NoAnswerError extends Error {
+  readonly timedOut: boolean;
+  constructor(message: string, timedOut: boolean) {
+    super(message);
+    this.timedOut = timedOut;
+  }
+}
+
+export type VeyeInit = RequestInit & { timeoutMs?: number };
 
 /** fetch, with the browser's own "Failed to fetch" / "Load failed" put into
- *  words. A request the page itself cancelled stays a cancelled request. */
-export async function veyeFetch(input: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(input, init);
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === "AbortError") throw reason;
-    throw new Error(UNREACHABLE);
+ *  words, and a time limit: a server that never answers used to leave the
+ *  page spinning for as long as the browser cared to wait. A request the page
+ *  itself cancelled stays a cancelled request.
+ *
+ *  An AbortController and a timer rather than AbortSignal.timeout/any: `any`
+ *  arrived in Safari 17.4, and an iPhone a version behind would otherwise fail
+ *  every request. The timer is left running so it also bounds reading the
+ *  body; aborting after the body has been read does nothing. */
+export async function veyeFetch(input: string, init?: VeyeInit): Promise<Response> {
+  const { timeoutMs, signal: outer, ...rest } = init ?? {};
+  const limit = timeoutMs ?? (rest.body instanceof FormData ? SLOW_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, limit);
+  if (outer) {
+    if (outer.aborted) controller.abort(outer.reason);
+    else outer.addEventListener("abort", () => controller.abort(outer.reason), { once: true });
   }
+  try {
+    return await fetch(input, { ...rest, signal: controller.signal });
+  } catch (reason) {
+    clearTimeout(timer);
+    if (timedOut) throw new NoAnswerError(TOO_SLOW, true);
+    if (reason instanceof DOMException && reason.name === "AbortError") throw reason;
+    throw new NoAnswerError(UNREACHABLE, false);
+  }
+}
+
+/** The body of an answer, read under the same time limit as the request. */
+async function readJson<T>(response: Response): Promise<T> {
+  try {
+    return await response.json() as T;
+  } catch (reason) {
+    if (reason instanceof DOMException && reason.name === "AbortError") throw new NoAnswerError(TOO_SLOW, true);
+    throw reason;
+  }
+}
+
+/** Words for a refusal the API did not explain itself. */
+export function fallbackMessage(status: number, retryAfter: string | null): string {
+  if (status === 429) {
+    const seconds = retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : null;
+    if (seconds === null) return "Too many attempts just now. Please wait a moment and try again.";
+    if (seconds < 60) return `Too many attempts just now. Please try again in ${Math.max(1, seconds)} second${seconds === 1 ? "" : "s"}.`;
+    const minutes = Math.ceil(seconds / 60);
+    return `Too many attempts just now. Please try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+  }
+  if (status >= 500) return TROUBLE;
+  return "This Veye result is not available right now.";
 }
 
 /** The event the session provider listens for when the API answers 401. */
@@ -130,7 +195,7 @@ export function announceUnauthorized(): void {
   window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
 }
 
-export async function apiJson<T>(path: string, options?: RequestInit): Promise<T> {
+export async function apiJson<T>(path: string, options?: VeyeInit): Promise<T> {
   const method = (options?.method ?? "GET").toUpperCase();
   const token = method === "GET" || method === "HEAD" ? null : csrfToken();
   const headers = token ? { ...(options?.headers ?? {}), "X-Veye-Csrf": token } : options?.headers;
@@ -141,15 +206,63 @@ export async function apiJson<T>(path: string, options?: RequestInit): Promise<T
     // the API who is signed in and lets the route guard take the person to
     // sign-in, instead of every card showing the refusal in place.
     if (response.status === 401) announceUnauthorized();
-    const detail = await response.json().catch(() => null) as { detail?: unknown } | null;
-    throw new ApiError(response.status, describeDetail(detail?.detail) ?? "This Veye result is not available right now.");
+    const detail = await response.json().catch(() => null) as { detail?: unknown; code?: unknown } | null;
+    // A gateway's 502/504 page is not the API's sentence; the API's own words win.
+    throw new ApiError(response.status, describeDetail(detail?.detail) ?? fallbackMessage(response.status, response.headers.get("Retry-After")),
+                       typeof detail?.code === "string" ? detail.code : null);
   }
   if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return readJson<T>(response);
 }
 
-export function postJson<T>(path: string, body: unknown, method = "POST"): Promise<T> {
-  return apiJson<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export function postJson<T>(path: string, body: unknown, method = "POST", timeoutMs?: number): Promise<T> {
+  return apiJson<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), timeoutMs });
+}
+
+/* ---- one submission, one key ------------------------------------------------ */
+
+/** A key the API accepts (`^[A-Za-z0-9._:-]{8,128}$`). */
+export function newIdempotencyKey(prefix = "k"): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Whether the server may still have done (or still be doing) what was asked.
+ *  True for no answer at all, a 409 "already being processed", and a gateway
+ *  that gave up waiting (502/504): a retry must then carry the same key, so the
+ *  server hands back the first result instead of doing the work twice. Any
+ *  other answer is the server's own verdict, and a later try is a new attempt
+ *  — the API keeps a claimed key whose work failed, so reusing it after a
+ *  definite failure would be refused as "in progress" for as long as it is kept. */
+export function outcomeUnknown(reason: unknown): boolean {
+  if (reason instanceof NoAnswerError) return true;
+  return reason instanceof ApiError && (reason.status === 409 || reason.status === 502 || reason.status === 504);
+}
+
+/** Holds one idempotency key per submission: the same words sent again after
+ *  an unknown outcome reuse it; a success, a definite refusal or different
+ *  words start a new one. */
+export class SubmissionKey {
+  private key: string | null = null;
+  private text: string | null = null;
+  constructor(private readonly prefix: string) {}
+
+  /** The key for sending `text` now. */
+  for(text: string): string {
+    if (this.key === null || this.text !== text) {
+      this.key = newIdempotencyKey(this.prefix);
+      this.text = text;
+    }
+    return this.key;
+  }
+
+  /** After an attempt: keep the key only while the outcome is unknown. */
+  settle(reason?: unknown): void {
+    if (reason !== undefined && outcomeUnknown(reason)) return;
+    this.key = null;
+    this.text = null;
+  }
 }
 
 /** FastAPI returns a string for domain errors and a list for validation errors. */

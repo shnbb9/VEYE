@@ -45,6 +45,12 @@ export default function MemberDashboard() {
   const [personalTip, setPersonalTip] = useState<PersonalTip | null | undefined>(undefined);
   const [support, setSupport] = useState<SupportDetails | null>(null);
   const [requests, setRequests] = useState<MemberRequest[] | null>(null);
+  // Not knowing is never shown as "none": a load that failed is said as such,
+  // apart from a load that came back empty.
+  const [progressFailed, setProgressFailed] = useState(false);
+  const [moodFailed, setMoodFailed] = useState(false);
+  const [tipFailed, setTipFailed] = useState(false);
+  const [requestsFailed, setRequestsFailed] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const toast = useToast();
   const firstName = useSession().member?.first_name ?? "";
@@ -67,17 +73,20 @@ export default function MemberDashboard() {
       // result — all five are connected to the application now.
       const done = [hn, bc, bm, ha, sq].filter((r) => r.status === "fulfilled" && r.value.latest).length;
       setModulesDone(done);
+      // A module that could not be read is not a module without a result.
+      setProgressFailed([hn, bc, bm, ha, sq].some((r) => r.status === "rejected"));
     });
     getGuidedOverview().then((data) => { if (!cancelled) setGuided(data); }).catch(() => { /* Sprout offer simply stays generic */ });
     // The rest of the member's state: today's mood, the published daily tip,
     // the support address the console maintains, and the member's own requests.
-    getMood().then((data) => { if (!cancelled) setMood(data); }).catch(() => { /* the Mood card rests */ });
+    getMood().then((data) => { if (!cancelled) setMood(data); }).catch(() => { if (!cancelled) setMoodFailed(true); });
     getPublishedContent("member_copy").then((entries) => {
       if (!cancelled) setDailyTip(entries.find((entry) => entry.key === "daily_health_tip")?.body ?? null);
-    }).catch(() => { if (!cancelled) setDailyTip(null); });
+    }).catch(() => { if (!cancelled) setTipFailed(true); });
     getSupportDetails().then((data) => { if (!cancelled) setSupport(data); }).catch(() => { /* the card keeps its approved address */ });
     getPersonalTip().then((tip) => { if (!cancelled) setPersonalTip(tip); }).catch(() => { if (!cancelled) setPersonalTip(null); });
-    myRequests().then((rows) => { if (!cancelled) setRequests(rows); }).catch(() => { if (!cancelled) setRequests([]); });
+    // Left null on failure, so Veye's replies are not hidden as "none".
+    myRequests().then((rows) => { if (!cancelled) setRequests(rows); }).catch(() => { if (!cancelled) setRequestsFailed(true); });
     return () => { cancelled = true; };
   }, []);
 
@@ -184,7 +193,8 @@ export default function MemberDashboard() {
           <div className="card tip-card fade-in d3" data-testid="daily-tip">
             <div className="tip-icon-wrap"><img src="/assets/web/img/ic-daily.png" alt="" /></div>
             <h3>Daily Health tip</h3>
-            {dailyTip === undefined && <p>&nbsp;</p>}
+            {dailyTip === undefined && !tipFailed && <p>&nbsp;</p>}
+            {dailyTip === undefined && tipFailed && <p className="tip-muted">The daily tip could not be loaded just now.</p>}
             {dailyTip && <TypedTip index={0}>{dailyTip}</TypedTip>}
             {dailyTip === null && <p className="tip-muted">There is no daily tip yet. When the Veye team shares one, it appears here.</p>}
           </div>
@@ -239,17 +249,17 @@ export default function MemberDashboard() {
         <div className="activity-card activity-card--run activity-card--split" role="group" aria-label="Overall progress and mood">
           <Link className="activity-half" href="/app/progress" aria-label="Open My Progress">
             <div className="lbl">Overall Progress</div>
-            <div className="val">{modulesDone === null ? "—" : `${modulesDone}/5`}</div>
-            <div className="sub">{modulesDone === null ? "modules updated" : modulesDone === 0 ? "no modules updated yet" : "modules with saved results"}</div>
+            <div className="val">{modulesDone === null || progressFailed ? "—" : `${modulesDone}/5`}</div>
+            <div className="sub">{progressFailed ? "couldn't load" : modulesDone === null ? "modules updated" : modulesDone === 0 ? "no modules updated yet" : "modules with saved results"}</div>
             <span className="activity-progress-graph" aria-label="Progress tracker completion graph">
-              {[0, 1, 2, 3, 4].map((i) => <i key={i} data-graph-bar={i} className={modulesDone !== null && i < modulesDone ? "is-done" : undefined} />)}
+              {[0, 1, 2, 3, 4].map((i) => <i key={i} data-graph-bar={i} className={modulesDone !== null && !progressFailed && i < modulesDone ? "is-done" : undefined} />)}
             </span>
           </Link>
           <span className="activity-split-divider" aria-hidden="true" />
           <Link className="activity-half" href="/app/mood" aria-label="Open the Mood Tracker" data-testid="mood-card">
             <div className="lbl">Mood</div>
             <div className="val">{mood?.latest ? `${MOOD_EMOJI[mood.latest.mood]} ${mood.latest.mood_label}` : "—"}</div>
-            <div className="sub">{mood?.latest ? `last logged ${mood.latest.entry_date.slice(5).replace("-", "/")}` : "not logged yet"}</div>
+            <div className="sub">{mood?.latest ? `last logged ${mood.latest.entry_date.slice(5).replace("-", "/")}` : moodFailed ? "couldn't load" : mood ? "not logged yet" : "\u00a0"}</div>
           </Link>
         </div>
       </div>
@@ -264,8 +274,8 @@ export default function MemberDashboard() {
         <TrackerCards loading={modulesDone === null} health={history} body={body} blood={blood} assessment={assessment} quiz={quiz} />
       </section>
 
-      <ContactUsDialog open={contactOpen} supportEmail={support?.support_email ?? "contact@veye.co"} supportPhone={support?.support_phone ?? ""} requests={requests}
-                       onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); void myRequests().then(setRequests).catch(() => undefined); toast.flash("Thank you — your message has been sent to Veye"); }} />
+      <ContactUsDialog open={contactOpen} supportEmail={support?.support_email ?? "contact@veye.co"} supportPhone={support?.support_phone ?? ""} requests={requests} requestsFailed={requestsFailed}
+                       onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); void myRequests().then((rows) => { setRequests(rows); setRequestsFailed(false); }).catch(() => undefined); toast.flash("Thank you — your message has been sent to Veye"); }} />
     </>
   );
 }
