@@ -25,7 +25,8 @@ export const MAIN_NAV = [
   { key: "requests", label: "Requests & Inbox", icon: "inbox", href: "/admin/requests", match: (p: string) => p.startsWith("/admin/requests") },
   { key: "content", label: "Content", icon: "edit", href: "/admin/content", match: (p: string) => p.startsWith("/admin/content") },
   { key: "insights", label: "Insights", icon: "bar-chart", href: "/admin/insights", match: (p: string) => p.startsWith("/admin/insights") },
-  { key: "finance", label: "Finance", icon: "wallet", href: "/admin/finance", match: (p: string) => p.startsWith("/admin/finance") },
+  // Locked until Phase 2 (owner, 25 Dec 2026): shown, tagged, not a link.
+  { key: "finance", label: "Finance", icon: "wallet", href: "/admin/finance", match: (p: string) => p.startsWith("/admin/finance"), phase: "Phase 2" },
   { key: "settings", label: "Settings", icon: "settings", href: "/admin/settings", match: (p: string) => p.startsWith("/admin/settings") },
 ] as const;
 
@@ -150,9 +151,15 @@ function AdminFrame({ children }: { children: ReactNode }) {
                       in responsive.css), and the accessible name went with the
                       label — nine links and a Sign out button announcing
                       nothing at all. The member rail already carries one. */}
+                  {"phase" in item ? (
+                    <span className="nav-link is-disabled" title={`${item.label}: planned for ${item.phase}`} data-testid={`rail-${item.key}-locked`}>
+                      <Icon name={item.icon} /><span>{item.label}<span className="sr-only">, planned for {item.phase}</span></span><b className="p2" aria-hidden="true">{item.phase}</b>
+                    </span>
+                  ) : (
                   <Link className={`nav-link${section === item.key ? " is-active" : ""}`} href={item.href} aria-label={item.label} aria-current={section === item.key ? "page" : undefined} onClick={() => setRailOpen(false)}>
                     <Icon name={item.icon} /><span>{item.label}</span>
                   </Link>
+                  )}
                 </li>
               ))}
             </ul>

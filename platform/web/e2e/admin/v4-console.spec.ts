@@ -174,17 +174,18 @@ test("a member's question reaches Home, is ordered by importance, and leaves onl
   await mine.context().close();
 });
 
-test("Finance is a placeholder that says so and holds no figure", async ({ page }) => {
+test("Finance is locked until Phase 2: tagged in the sidebar, not a link, and holds no figure", async ({ page }) => {
   await admin(page);
-  await page.locator(".rail a[href='/admin/finance']").click();
-  await expect(page.getByTestId("finance-phase")).toHaveText(/Phase 2/);
-  for (const [path, panel] of [["/admin/finance", "finance-revenue"], ["/admin/finance?tab=plans", "finance-plans"]] as const) {
+  const locked = page.getByTestId("rail-finance-locked");
+  await expect(locked).toContainText("Finance");
+  await expect(locked).toContainText("Phase 2");
+  await expect(locked).toHaveAttribute("title", /planned for Phase 2/);
+  await expect(page.locator(".rail a[href='/admin/finance']")).toHaveCount(0);
+  for (const path of ["/admin/finance", "/admin/finance?tab=plans"]) {
     await open(page, path);
-    await expect(page.getByTestId(panel)).toBeVisible();
-    await expect(page.getByTestId("finance-notice")).toContainText("not zero");
-    const values = await page.locator(".kpi__value").allTextContents();
-    expect(values.length).toBe(4);
-    expect(values.every((value) => value.trim() === "—")).toBe(true);
+    await expect(page.getByTestId("finance-phase")).toHaveText(/Phase 2/);
+    await expect(page.getByTestId("finance-locked")).toContainText("Finance is planned for Phase 2");
+    await expect(page.locator(".kpi__value")).toHaveCount(0);
     expect(await page.locator("#main-content").innerText()).not.toMatch(/\$\s?\d/);
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -192,9 +193,6 @@ test("Finance is a placeholder that says so and holds no figure", async ({ page 
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   }
-  await open(page, "/admin/finance");
-  await page.getByRole("tab", { name: "Quarter" }).click();
-  await expect(page.locator(".finance-chart")).toContainText("Revenue by quarter");
 });
 
 test("retention states its definitions and never shows a rate it cannot measure", async ({ page }) => {

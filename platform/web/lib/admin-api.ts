@@ -260,8 +260,8 @@ export const getAiMonitoring = (days = 30) => apiJson<AiMonitoring>(`${BASE}/adv
 export const TRACE_RETENTION_DAYS = [30, 90, 180, 365] as const;
 export type TraceRetentionDays = (typeof TRACE_RETENTION_DAYS)[number];
 export const TRACE_RETENTION_LABELS: Record<TraceRetentionDays, string> = { 30: "1 month", 90: "3 months", 180: "6 months", 365: "1 year" };
-export const getTraceRetention = () => apiJson<{ days: number }>(`${BASE}/trace-retention`);
-export const setTraceRetention = (days: TraceRetentionDays) => postJson<{ days: number }>(`${BASE}/trace-retention`, { days }, "PUT");
+export const getTraceRetention = () => apiJson<{ days: number }>(`${BASE}/advanced/ai-monitoring/retention`);
+export const setTraceRetention = (days: TraceRetentionDays) => postJson<{ days: number }>(`${BASE}/advanced/ai-monitoring/retention`, { days }, "PUT");
 
 /* How long Sprout conversations are kept (owner, 24 Dec 2026). The default is
    until the member's account is deleted; conversations linked to a safety
@@ -271,9 +271,11 @@ export type ConversationRetention = (typeof CONVERSATION_RETENTION)[number];
 export const CONVERSATION_RETENTION_LABELS: Record<ConversationRetention, string> = {
   until_account_deleted: "Until the member's account is deleted", 30: "1 month", 90: "3 months", 180: "6 months", 365: "1 year",
 };
-export const getConversationRetention = () => apiJson<{ retention: ConversationRetention }>(`${BASE}/conversation-retention`);
-export const setConversationRetention = (retention: ConversationRetention) =>
-  postJson<{ retention: ConversationRetention }>(`${BASE}/conversation-retention`, { retention }, "PUT");
+// The API calls the choice `keep` (admin/advanced_routes.py).
+export const getConversationRetention = async (): Promise<{ retention: ConversationRetention }> =>
+  ({ retention: (await apiJson<{ keep: ConversationRetention }>(`${BASE}/advanced/conversation-retention`)).keep });
+export const setConversationRetention = async (retention: ConversationRetention): Promise<{ retention: ConversationRetention }> =>
+  ({ retention: (await postJson<{ keep: ConversationRetention }>(`${BASE}/advanced/conversation-retention`, { keep: retention }, "PUT")).keep });
 export const getRetrievalDiagnostics = () => apiJson<RetrievalDiagnostics>(`${BASE}/advanced/retrieval-diagnostics`);
 export const runDiagnosticQuery = (query: string, scopes: string[]) => postJson<DiagnosticHit[]>(`${BASE}/advanced/retrieval-diagnostics/query`, { query, scopes, limit: 5 }, "POST", SLOW_TIMEOUT_MS);
 export const getSafetyAnalytics = (days = 30) => apiJson<SafetyAnalytics>(`${BASE}/advanced/safety-analytics?days=${days}`);

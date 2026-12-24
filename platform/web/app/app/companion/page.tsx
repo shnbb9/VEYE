@@ -147,10 +147,10 @@ function CompanionView() {
 
   async function showEarlier() {
     const oldest = rows.find((row) => !row.pending && UUID.test(row.id));
-    if (!oldest || earlier.busy) return;
+    if (!oldest || earlier.busy || !session?.conversation?.id) return;
     setEarlier((current) => ({ ...current, busy: true, error: "" }));
     try {
-      const page = await getEarlierMessages(oldest.id);
+      const page = await getEarlierMessages(session.conversation.id, oldest.id);
       const thread = threadRef.current;
       keepFromBottom.current = thread ? thread.scrollHeight - thread.scrollTop : null;
       setRows((current) => {

@@ -80,7 +80,7 @@ test.describe("Sprout trace record retention", () => {
     await signedIn(page);
     let kept = 90;
     const saved: unknown[] = [];
-    await page.route("**/api/v1/admin/companion/trace-retention", async (route) => {
+    await page.route("**/api/v1/admin/companion/advanced/ai-monitoring/retention", async (route) => {
       if (route.request().method() === "PUT") {
         const body = route.request().postDataJSON() as { days: number };
         saved.push(body);
@@ -102,7 +102,7 @@ test.describe("Sprout trace record retention", () => {
 
   test("a period that did not load is not guessed", async ({ page }) => {
     await signedIn(page);
-    await page.route("**/api/v1/admin/companion/trace-retention", (route) =>
+    await page.route("**/api/v1/admin/companion/advanced/ai-monitoring/retention", (route) =>
       route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"Service unavailable."}' }));
     await open(page, "/admin/companion/settings/advanced/ai-monitoring");
     await expect(page.getByTestId("trace-retention-failed")).toBeVisible();
@@ -115,13 +115,13 @@ test.describe("Sprout conversation retention", () => {
     await signedIn(page);
     let kept: string | number = "until_account_deleted";
     const saved: unknown[] = [];
-    await page.route("**/api/v1/admin/companion/conversation-retention", async (route) => {
+    await page.route("**/api/v1/admin/companion/advanced/conversation-retention", async (route) => {
       if (route.request().method() === "PUT") {
-        const body = route.request().postDataJSON() as { retention: string | number };
+        const body = route.request().postDataJSON() as { keep: string | number };
         saved.push(body);
-        kept = body.retention;
+        kept = body.keep;
       }
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ retention: kept }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ keep: kept }) });
     });
     await open(page, "/admin/companion/settings/advanced/ai-monitoring");
     const card = page.getByTestId("conversation-retention");
@@ -134,16 +134,16 @@ test.describe("Sprout conversation retention", () => {
     await expect(card.getByTestId("conversation-retention-note")).toContainText("3 months");
     await select.selectOption({ label: "Until the member's account is deleted" });
     await expect(card.getByTestId("conversation-retention-note")).toContainText("until the member's account is deleted");
-    expect(saved).toEqual([{ retention: 90 }, { retention: "until_account_deleted" }]);
+    expect(saved).toEqual([{ keep: 90 }, { keep: "until_account_deleted" }]);
     await expect(card.getByRole("button", { name: /delete/i })).toHaveCount(0);
   });
 
   test("a period that did not load is not guessed, and Try again reads it", async ({ page }) => {
     await signedIn(page);
     let down = true;
-    await page.route("**/api/v1/admin/companion/conversation-retention", (route) => (down
+    await page.route("**/api/v1/admin/companion/advanced/conversation-retention", (route) => (down
       ? route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"Service unavailable."}' })
-      : route.fulfill({ status: 200, contentType: "application/json", body: '{"retention":180}' })));
+      : route.fulfill({ status: 200, contentType: "application/json", body: '{"keep":180}' })));
     await open(page, "/admin/companion/settings/advanced/ai-monitoring");
     const failed = page.getByTestId("conversation-retention-failed");
     await expect(failed).toBeVisible();

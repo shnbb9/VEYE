@@ -59,13 +59,12 @@ export function hasEarlier(answer: { has_earlier?: unknown; conversation?: { has
   return answer?.conversation?.has_earlier === true || answer?.has_earlier === true;
 }
 
-/** The page of messages before `before` (oldest first), from the same route
- *  that serves the conversation. Read whether the answer is the session (with
- *  its conversation) or the conversation itself. */
-export async function getEarlierMessages(before: string, limit = 50): Promise<{ messages: Message[]; has_earlier: boolean }> {
-  const answer = await apiJson<{ messages?: Message[]; has_earlier?: boolean; conversation?: Conversation | null }>(
-    `${CONVERSATION_ROUTE}?before=${encodeURIComponent(before)}&limit=${limit}`);
-  return { messages: answer.conversation?.messages ?? answer.messages ?? [], has_earlier: hasEarlier(answer) };
+/** The page of messages before `before` (oldest first) in the member's own
+ *  conversation (companion/routes.py earlier_messages). */
+export async function getEarlierMessages(conversationId: string, before: string, limit = 50): Promise<{ messages: Message[]; has_earlier: boolean }> {
+  const answer = await apiJson<{ messages?: Message[]; has_earlier?: boolean }>(
+    `/api/v1/companion/conversations/${encodeURIComponent(conversationId)}/messages?before=${encodeURIComponent(before)}&limit=${limit}`);
+  return { messages: answer.messages ?? [], has_earlier: answer.has_earlier === true };
 }
 /** `idempotency_key`: the same message sent again after no answer arrived
  *  reuses it, so Sprout is not asked (or paid) twice (companion/schemas.py). */

@@ -201,15 +201,13 @@ test.describe("Sprout's earlier messages", () => {
     const asked: string[] = [];
     await page.route(/\/api\/v1\/companion\/session(\?|$)/, async (route) => {
       if (!isGet(route.request())) return route.fallback();
-      const url = new URL(route.request().url());
-      asked.push(url.search);
-      const response = await route.fetch({ url: `${url.origin}${url.pathname}` });
+      const response = await route.fetch();
       const session = await response.json() as { conversation: Record<string, unknown> };
-      const before = url.searchParams.get("before");
-      const conversation = before
-        ? { ...session.conversation, messages: older, has_earlier: false }
-        : { ...session.conversation, messages: latest, has_earlier: true };
-      await route.fulfill({ response, json: { ...session, conversation } });
+      await route.fulfill({ response, json: { ...session, conversation: { ...session.conversation, messages: latest, has_earlier: true } } });
+    });
+    await page.route(/\/api\/v1\/companion\/conversations\/[^/]+\/messages\?/, async (route) => {
+      asked.push(new URL(route.request().url()).search);
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ messages: older, has_earlier: false }) });
     });
     await open(page, "/app/companion");
     const bubbles = page.locator(".chat-thread .msg-bubble");

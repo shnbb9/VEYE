@@ -27,7 +27,6 @@ const ADMIN_NAV = [
   { label: "Requests & Inbox", path: "/admin/requests" },
   { label: "Content", path: "/admin/content" },
   { label: "Insights", path: "/admin/insights" },
-  { label: "Finance", path: "/admin/finance" },
   { label: "Settings", path: "/admin/settings" },
 ];
 const COMPANION_NAV = [
@@ -68,7 +67,7 @@ const ADMIN_DEEP = [
   "/admin/requests?view=all", "/admin/requests?view=resolved", "/admin/care?kind=supplement", "/admin/content?group=member_copy",
   "/admin/settings?section=product", "/admin/settings?section=features",
   // Architecture V2: the Members area's two new views.
-  "/admin/members/trends", "/admin/members/invitations", "/admin/finance?tab=plans", "/admin/requests?view=awaiting_reply",
+  "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/requests?view=awaiting_reply",
   "/admin/members/prospects", "/admin/members/deletions",
   // 15 Nov 2026: Care Studio's Fitness library.
   "/admin/care/fitness-library",
@@ -166,6 +165,9 @@ test.describe("Admin navigation crawl", () => {
     await adminSignIn(page, ADMIN.email, ADMIN.password);
     await expectAdminHome(page);
     const rail = page.getByRole("navigation", { name: "Main" });
+    // Finance is locked until Phase 2 (owner, 25 Dec 2026): shown and tagged, never a link.
+    await expect(rail.getByRole("link", { name: "Finance" })).toHaveCount(0);
+    await expect(page.getByTestId("rail-finance-locked")).toContainText("Phase 2");
     for (const item of ADMIN_NAV) {
       await rail.getByRole("link", { name: item.label, exact: true }).click();
       await expectPath(page, item.path);

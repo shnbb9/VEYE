@@ -1,7 +1,8 @@
 import os
 import shutil
 
-os.environ["VEYE_DATABASE_URL"] = "sqlite:///./test-veye.db"
+# A parallel run (C:/PROJECTS/TOOLS/split-tests) gives each part its own file.
+os.environ["VEYE_DATABASE_URL"] = os.environ.get("VEYE_TEST_DATABASE_URL") or "sqlite:///./test-veye.db"
 os.environ["VEYE_ENVIRONMENT"] = "test"
 os.environ["VEYE_EMAIL_PROVIDER"] = "memory"
 os.environ["VEYE_LLM_PROVIDER"] = "mock"
@@ -9,10 +10,14 @@ os.environ["VEYE_LLM_PROVIDER"] = "mock"
 os.environ.update({"VEYE_EMBEDDING_PROVIDER": "hashing", "VEYE_EMBEDDING_DIMENSIONS": "256", "VEYE_GEMINI_BACKEND": "", "VEYE_GEMINI_API_KEY": "",
                    "VEYE_GEMINI_MEMBER_DATA_CLEARED": "false", "VEYE_GCP_PROJECT": "", "VEYE_GROQ_API_KEY": "",
                    "NO_GCE_CHECK": "true"})     # nor looks for a machine of Google's to be on
-os.environ["VEYE_KNOWLEDGE_OBJECT_ROOT"] = "./var/test-knowledge-objects"
+# A parallel part also gets its own object folders (VEYE_TEST_PART).
+_PART = os.environ.get("VEYE_TEST_PART", "")
+KNOWLEDGE_ROOT = f"./var/test-knowledge-objects{_PART}"
+MEDIA_ROOT = f"./var/test-media-objects{_PART}"
+os.environ["VEYE_KNOWLEDGE_OBJECT_ROOT"] = KNOWLEDGE_ROOT
 # Member photos and the erasure ledger: their own root, emptied after every
 # test, instead of the development media folder.
-os.environ["VEYE_MEDIA_OBJECT_ROOT"] = "./var/test-media-objects"
+os.environ["VEYE_MEDIA_OBJECT_ROOT"] = MEDIA_ROOT
 os.environ["VEYE_LANGFUSE_ENABLED"] = "false"
 os.environ["VEYE_WEB_BASE_URL"] = "http://web.test"
 
@@ -57,8 +62,8 @@ def clean_database():
     yield
     Base.metadata.drop_all(bind=engine)
     reset_runtime()
-    shutil.rmtree("./var/test-knowledge-objects", ignore_errors=True)
-    shutil.rmtree("./var/test-media-objects", ignore_errors=True)
+    shutil.rmtree(KNOWLEDGE_ROOT, ignore_errors=True)
+    shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
 
 
 OUTSIDE = ("googleapis.com", "google.internal", "groq.com", "langfuse.com")
