@@ -76,7 +76,53 @@ def _housekeeping(db: Session, dry_run: bool) -> dict:
               "sign_in_attempts": prune_sign_in_attempts(db, settings)}
     counts.update(prune_dead_credentials(db, settings))
     db.flush()
+    counts.update(_purge_unverified_accounts(db, dry_run))
     return counts
+
+
+def _purge_unverified_accounts(db: Session, dry_run: bool) -> dict:
+    """Member accounts whose address was never verified, older than
+    VEYE_PURGE_UNVERIFIED_DAYS both from sign-up and from the latest
+    verification link sent to them, are erased through the erasure machinery
+    (photos and stored objects go too, the ledger records it). Never an
+    account with console access, a synthetic or seeded one, or one already
+    being erased. Its own step so the rest of housekeeping is not tied to it."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from app.auth.models import AuthToken, UserAccount
+    from app.auth.service import PURPOSE_VERIFY
+    from app.core.config import settings
+    from app.core.runtime import get_runtime
+    from app.erasure.models import OPEN_STATES, ErasureRequest
+    from app.erasure.service import build_service
+
+    days = int(settings.purge_unverified_days or 0)
+    if days <= 0:
+        return {"unverified_purged": 0}
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    latest_link = (db.query(AuthToken.user_id, func.max(AuthToken.created_at).label("at"))
+                   .filter(AuthToken.purpose == PURPOSE_VERIFY).group_by(AuthToken.user_id).subquery())
+    being_erased = db.query(ErasureRequest.subject_user_id).filter(ErasureRequest.state.in_(OPEN_STATES))
+    candidates = (db.query(UserAccount)
+                  .outerjoin(latest_link, latest_link.c.user_id == UserAccount.id)
+                  .filter(UserAccount.member_id.is_not(None), UserAccount.email_verified_at.is_(None),
+                          UserAccount.admin_access.is_(False), UserAccount.is_synthetic.is_(False),
+                          UserAccount.invited_at.is_(None), UserAccount.created_at < cutoff,
+                          (latest_link.c.at.is_(None)) | (latest_link.c.at < cutoff),
+                          UserAccount.id.not_in(being_erased))
+                  .order_by(UserAccount.created_at).limit(200).all())
+    if dry_run:
+        return {"unverified_purged": 0, "unverified_due": len(candidates)}
+    service = build_service(db, get_runtime())
+    purged = 0
+    for user in candidates:
+        request = service.request_for_unverified(user)
+        db.commit()  # access closes with the request, before any purge stage
+        if service.process(request).state == "erased":
+            purged += 1
+    return {"unverified_purged": purged}
 
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
