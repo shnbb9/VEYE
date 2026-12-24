@@ -54,8 +54,9 @@ def _member_with_every_health_slice() -> TestClient:
     """One member carrying a record in each slice the permission covers."""
     http = TestClient(app)
     http.__enter__()
-    created = http.post("/api/v1/auth/sign-up", json={
-        "email": MEMBER_EMAIL, "first_name": "Canary", "last_name": "Sweep", "password": MEMBER_PASSWORD})
+    from tests.conftest import sign_up
+
+    created = sign_up(http, email=MEMBER_EMAIL, first_name="Canary", last_name="Sweep", password=MEMBER_PASSWORD)
     assert created.status_code == 201, created.text
 
     saved = http.post("/api/v1/health-number/calculate", json={"answers": HEALTH_NUMBER_ANSWERS})

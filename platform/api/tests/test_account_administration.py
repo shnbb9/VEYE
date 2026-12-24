@@ -11,8 +11,10 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from app.auth.models import UserAccount
+from app.db.session import SessionLocal
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, me, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, me, sign_in, sign_up, sign_up_request
 
 NEW_ADMIN = "priya.ops@demo.veye.test"
 NEW_PASSWORD = "Administrator!2026-local"
@@ -207,8 +209,13 @@ def test_an_administrator_can_deactivate_and_restore_a_member_account(member_cli
 
 def test_an_administrator_can_resend_verification_and_a_reset_link_but_never_sets_a_password(member_client, admin_client, mailbox):
     member_id = member_client.account["member_id"]
-    resent = admin_client.post(f"/api/v1/admin/members/{member_id}/resend-verification")
+    # A member who has not proven the address yet (and so cannot sign in).
+    assert sign_up_request(TestClient(app), email="waiting.admin.view@demo.veye.test").status_code == 202
+    with SessionLocal() as db:
+        waiting = db.query(UserAccount).filter(UserAccount.email == "waiting.admin.view@demo.veye.test").one().member_id
+    resent = admin_client.post(f"/api/v1/admin/members/{waiting}/resend-verification")
     assert resent.status_code == 200 and resent.json()["delivery"]["status"] == "sent"
+    assert admin_client.post(f"/api/v1/admin/members/{member_id}/resend-verification").status_code == 409
 
     reset = admin_client.post(f"/api/v1/admin/members/{member_id}/send-password-reset")
     assert reset.status_code == 200 and reset.json()["delivery"]["status"] == "sent"

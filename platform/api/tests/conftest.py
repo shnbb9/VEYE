@@ -107,10 +107,69 @@ def mailbox():
     return get_runtime().email
 
 
-def sign_up(client: TestClient, *, email="aditya.demo@demo.veye.test", first_name="Aditya", last_name="Demo",
-            password=MEMBER_PASSWORD, **extra):
+def sign_up_request(client: TestClient, *, email="aditya.demo@demo.veye.test", first_name="Aditya", last_name="Demo",
+                    password=MEMBER_PASSWORD, **extra):
+    """The sign-up request alone: 202 {"status": "verification_sent"} and
+    nobody signed in, whatever the address."""
     payload = {"first_name": first_name, "last_name": last_name, "email": email, "password": password, **extra}
     return client.post("/api/v1/auth/sign-up", json=payload)
+
+
+def sign_up(client: TestClient, *, email="aditya.demo@demo.veye.test", first_name="Aditya", last_name="Demo",
+            password=MEMBER_PASSWORD, **extra):
+    """A new member, the way a person becomes one since 24 Dec 2026: sign up,
+    open the verification link that arrives, sign in on this client.
+
+    Returns the sign-in response re-labelled 201, so the many tests written
+    when sign-up itself signed people in still read `.json()["account"]`.
+    When no verification link arrives (the address already had an account,
+    email is switched off, the sign-up was refused) the sign-up's own
+    response is returned unchanged."""
+    import re
+
+    from app.auth.service import normalise_email
+
+    provider = get_runtime().email
+    before = len(getattr(provider, "sent", []))
+    response = sign_up_request(client, email=email, first_name=first_name, last_name=last_name,
+                               password=password, **extra)
+    if response.status_code != 202:
+        return response
+    to = normalise_email(email)
+    fresh = [m for m in getattr(provider, "sent", [])[before:] if m.to == to and "verify-email?token=" in m.text]
+    if not fresh:
+        return response
+    token = re.search(r"verify-email\?token=([A-Za-z0-9_\-]+)", fresh[-1].text).group(1)
+    verified = client.post("/api/v1/auth/verify-email", json={"token": token})
+    assert verified.status_code == 200, verified.text
+    signed_in = sign_in(client, email, password, remember=extra.get("remember", True))
+    if signed_in.status_code == 200:
+        signed_in.status_code = 201
+    return signed_in
+
+
+def unverified_member(client: TestClient, *, email: str, password: str = MEMBER_PASSWORD, **extra) -> str:
+    """A member account that has not proven its address, holding a member
+    session on `client` — which only a session issued before 24 Dec 2026 can
+    be now that sign-in needs a verified address. For the guards that still
+    refuse such a session (sharing, Sprout, saved-result claims). The sign-up
+    email's link is in the mailbox, so `verify_member_email` works on it.
+    Returns the member id."""
+    from app.auth.models import UserAccount
+    from app.auth.principal import PORTAL_MEMBER
+    from app.auth.service import normalise_email
+    from app.db.session import SessionLocal
+
+    response = sign_up_request(client, email=email, password=password, **extra)
+    assert response.status_code == 202, response.text
+    provider = get_runtime().auth_provider
+    with SessionLocal() as db:
+        user = db.query(UserAccount).filter(UserAccount.email == normalise_email(email)).one()
+        issued = provider.issue(db, user, portal=PORTAL_MEMBER, remember=True)
+        db.commit()
+        member_id = str(user.member_id)
+    client.cookies.set(provider.cookie_name(PORTAL_MEMBER), issued.cookie_value)
+    return member_id
 
 
 def sign_in(client: TestClient, email: str, password: str = MEMBER_PASSWORD, remember: bool = True):

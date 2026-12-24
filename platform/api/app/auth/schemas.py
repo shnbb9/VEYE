@@ -115,11 +115,23 @@ class SignUpRequest(BaseModel):
 
 
 class SignUpResponse(BaseModel):
-    account: AccountOut
-    deliveries: list[DeliveryOut]
-    health_number_attempt_id: UUID | None = None
-    # none | unavailable | pending_verification
-    prospect_link: str = "none"
+    """The whole answer to a sign-up, the same for a new address, an account
+    never verified and a verified account: an email is on its way, and
+    nobody is signed in."""
+
+    status: Literal["verification_sent"] = "verification_sent"
+
+
+class ResendVerificationRequest(BaseModel):
+    """The signed-out "send the link again": the address is all there is. A
+    signed-in caller sends {} (or nothing) and the session decides."""
+
+    model_config = ConfigDict(extra="forbid")
+    email: EmailAddress | None = None
+
+
+class VerificationSentOut(BaseModel):
+    status: Literal["verification_sent"] = "verification_sent"
 
 
 class IdentitySignInRequest(BaseModel):

@@ -23,7 +23,7 @@ from app.main import app
 from app.notifications.email import DeliveryResult
 from app.notifications.models import Notification, NotificationOutbox
 from app.policies.models import PlatformPolicyVersion
-from tests.conftest import decide_sharing, sign_up, verify_member_email
+from tests.conftest import decide_sharing, sign_up, unverified_member, verify_member_email
 
 PASSWORD = "SharingAsk!2026-local"
 SUBJECT = "VEYE: Review a request to share your health information"
@@ -43,10 +43,12 @@ class Clock:
 def member(email: str, *, verified: bool = True) -> TestClient:
     http = TestClient(app)
     http.__enter__()
+    if not verified:
+        http.member_id = unverified_member(http, email=email, password=PASSWORD)
+        return http
     created = sign_up(http, email=email, password=PASSWORD)
     assert created.status_code == 201, created.text
-    if verified:
-        verify_member_email(http)
+    verify_member_email(http)
     http.member_id = created.json()["account"]["member_id"]
     return http
 

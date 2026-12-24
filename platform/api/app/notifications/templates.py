@@ -271,6 +271,40 @@ def password_changed_notice(first_name: str, support_email: str | None = None) -
     )
 
 
+def account_exists(first_name: str, web_base_url: str, support_email: str | None = None) -> Rendered:
+    """Sent to an account's own address when somebody signs up with it.
+
+    Sign-up answers the same whether or not the address has an account, so
+    the screen cannot tell a stranger which addresses are members; the person
+    who holds the mailbox is told here instead. It carries no link that
+    grants anything: the sign-in page, where "Forgot your password?" is."""
+    name = escape(first_name or "there")
+    login = f"{web_base_url}/login"
+    contact = _how_to_reach_us(support_email)
+    return Rendered(
+        subject="Someone tried to create a Veye account with your address",
+        text=(
+            f"Hi {first_name or 'there'},\n\nSomebody just tried to create a new Veye account with this email "
+            "address. It already has a Veye account, so nothing was created and nothing about your account "
+            "changed.\n\n"
+            f"If it was you, sign in instead: {login}\n"
+            "If you have forgotten your password, choose \"Forgot your password?\" on that page and we will "
+            "email you a reset link.\n\n"
+            f"If it was not you, you can ignore this message. {contact}\n"
+        ),
+        html=_wrap(
+            "You already have a Veye account",
+            [f"Hi {name},",
+             "Somebody just tried to create a new Veye account with this email address. It already has a "
+             "Veye account, so nothing was created and nothing about your account changed.",
+             "If it was you, sign in instead. If you have forgotten your password, choose "
+             "&ldquo;Forgot your password?&rdquo; on the sign-in page and we will email you a reset link.",
+             f"If it was not you, you can ignore this message. {escape(contact)}"],
+            ("Sign in to Veye", login),
+        ),
+    )
+
+
 def email_changed_notice(first_name: str, previous_email: str, new_email: str, support_email: str | None = None) -> Rendered:
     """Sent to the OLD address once a change has actually taken effect.
 

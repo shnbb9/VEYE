@@ -54,10 +54,22 @@ class AuthError(Exception):
 
 
 class AccountExists(AuthError):
-    """The address already has an account (checked, or lost a race for it)."""
+    """The address already has an account (checked, or lost a race for it).
+    Sign-up does not say so; other callers of `create_member_account` do."""
 
     def __init__(self) -> None:
         super().__init__(409, "An account with this email address already exists. Try signing in instead.")
+
+
+class EmailUnverified(AuthError):
+    """The member portal's password was right but the address was never
+    proven. No session; the route sends a fresh link (`resend_verification`)."""
+
+    code = "email_unverified"
+
+    def __init__(self, user: UserAccount) -> None:
+        super().__init__(403, "Please verify your email address first. We've sent you a new link.")
+        self.user = user
 
 
 @dataclass(frozen=True)
@@ -159,14 +171,65 @@ class AuthService:
         self.db.flush()
         return user
 
-    def sign_up(self, data: SignUpInput, *, remember: bool) -> tuple[UserAccount, IssuedSession, list[DeliveryStatus]]:
-        """Member sign-up only. It creates the identity and the member profile
-        and opens a MEMBER portal session; there is no admin self-registration.
-        The two emails are queued; the caller commits and then sends them."""
-        user = self.create_member_account(data)
-        deliveries = [self.send_verification(user), self.send_welcome(user)]
-        issued = self.provider.issue(self.db, user, portal=PORTAL_MEMBER, remember=remember)
-        return user, issued, deliveries
+    def sign_up(self, data: SignUpInput, *, limiter: "RateLimiter | None" = None) -> UserAccount | None:
+        """Member sign-up only; there is no admin self-registration. Returns
+        the new account, or None when the address already had one.
+
+        Nobody is signed in by it (owner, 24 Dec 2026): a member signs in
+        once the address is proven. And it never says whether the address had
+        an account. All three cases check the password the same way, do the
+        same argon2 work and queue one email, which the caller sends after the
+        answer:
+          * a new address: the account and member profile, and the
+            verification link (the welcome follows verification);
+          * an account never verified: a fresh verification link, at most so
+            many an hour; nothing about the account changes;
+          * a verified account: its owner is told somebody tried, at most so
+            many an hour."""
+        self.check_password(data.password)
+        existing = self.find_by_email(data.email)
+        if existing is None:
+            try:
+                user = self.create_member_account(data)
+            except AccountExists:
+                # Lost a race for the address: that sign-up stands, and this
+                # one is answered as an existing address is.
+                existing = self.find_by_email(data.email)
+                if existing is None:
+                    raise
+            else:
+                self.send_verification(user)
+                return user
+        else:
+            hash_password(data.password)  # the hashing a new account costs, so both take as long
+        if existing.is_active and existing.email_verified_at is None and existing.member_id is not None:
+            self.resend_verification(existing, limiter)
+        elif existing.is_active and existing.email_verified_at is not None:
+            self._tell_owner_of_attempt(existing, limiter)
+        return None
+
+    def resend_verification(self, user: UserAccount, limiter: "RateLimiter | None") -> DeliveryStatus | None:
+        """A fresh verification link for an account that has not proven its
+        address, at most so many an hour per account whoever asks (sign-up,
+        a refused sign-in, the resend button). None when over that or when
+        there is nothing to send."""
+        if user.email_verified_at is not None or not user.is_active:
+            return None
+        if limiter is not None:
+            subject = str(user.id)  # the same counter as the signed-in resend button
+            if limiter.check("resend_verification", subject=subject) is not None:
+                return None
+            limiter.record("resend_verification", subject=subject)
+        return self.send_verification(user)
+
+    def _tell_owner_of_attempt(self, user: UserAccount, limiter: "RateLimiter | None") -> DeliveryStatus | None:
+        if limiter is not None:
+            subject = f"account-exists:{user.id}"
+            if limiter.check("resend_verification", subject=subject) is not None:
+                return None
+            limiter.record("resend_verification", subject=subject)
+        rendered = templates.account_exists(user.first_name, self.settings.web_base_url, self._support_email())
+        return self._notify(user, "account_exists", rendered)
 
     def sign_in(self, email: str, password: str, *, portal: str, remember: bool) -> tuple[UserAccount, IssuedSession]:
         if portal not in PORTALS:
@@ -191,6 +254,12 @@ class AuthService:
             raise AuthError(403, "This account does not have a Veye member profile. Administrators sign in through the admin console.")
         if portal == PORTAL_MEMBER and user.member_archived:
             raise AuthError(403, "This member account is archived. Write to the Veye team to have it restored.")
+        # A member signs in only with a proven address (owner, 24 Dec 2026);
+        # the password is right, so this says so and the route sends a link.
+        # The console is unchanged: an administrator's address is proven by
+        # accepting the invitation it was sent to.
+        if portal == PORTAL_MEMBER and user.email_verified_at is None:
+            raise EmailUnverified(user)
         if portal == PORTAL_ADMIN and not user.admin_access:
             raise AuthError(403, "This account does not have administrator access to the Veye console.")
         issued = self.provider.issue(self.db, user, portal=portal, remember=remember)
@@ -300,6 +369,9 @@ class AuthService:
         user = token.user
         if user.email_verified_at is None:
             user.email_verified_at = datetime.now(timezone.utc)
+            # The welcome that sign-up used to send: once the address is real.
+            if user.member_id is not None:
+                self.send_welcome(user)
         self.db.flush()
         return user
 

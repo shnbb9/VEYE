@@ -131,21 +131,24 @@ def test_sign_up_emails_after_its_commit_holding_no_connection(client, watching)
             assert other.query(UserAccount).filter(UserAccount.email == MEMBER).one_or_none() is not None
 
     watching.on_send = account_is_already_committed
-    response = sign_up(client)
-    assert response.status_code == 201, response.text
-    # The screen still says whether each message went.
-    assert {d["kind"]: d["status"] for d in response.json()["deliveries"]} == {"email_verification": "sent",
-                                                                               "welcome": "sent"}
-    assert watching.connections_held == [0, 0], "a connection was held while the mail server answered"
+    from tests.conftest import sign_up_request
+
+    response = sign_up_request(client)
+    assert response.status_code == 202, response.text
+    assert [m.subject for m in watching.sent] == ["Verify your Veye email address"]
+    assert watching.connections_held == [0], "a connection was held while the mail server answered"
 
 
-def test_a_failed_sign_up_email_is_still_shown_as_not_sent(client):
+def test_a_failed_sign_up_email_is_kept_for_a_retry_never_called_sent(client):
     from app.notifications.email import NoEmailProvider
+    from app.notifications.models import NotificationOutbox
+    from tests.conftest import sign_up_request
 
     configure_runtime(email=NoEmailProvider())
-    response = sign_up(client)
-    assert response.status_code == 201
-    assert {d["status"] for d in response.json()["deliveries"]} == {"retry"}
+    assert sign_up_request(client).status_code == 202
+    with SessionLocal() as db:
+        rows = db.query(NotificationOutbox).all()
+        assert rows and {r.status for r in rows} == {"retry"}
 
 
 def test_forgot_password_answers_the_same_and_sends_after_the_answer(client, watching):
@@ -527,16 +530,30 @@ def test_require_verified_member_refuses_until_the_address_is_proven(member_clie
     from fastapi import Depends
 
     from app.auth.principal import CurrentPrincipal, require_verified_member
-    from tests.conftest import verify_member_email
 
     @app.get("/api/v1/_test/verified-only")
     def verified_only(principal: CurrentPrincipal = Depends(require_verified_member)) -> dict:
         return {"ok": True}
 
+    from app.auth.models import UserAccount
+
+    def set_verified(value):
+        with SessionLocal() as db:
+            db.query(UserAccount).filter(UserAccount.email == MEMBER).update(
+                {"email_verified_at": datetime.now(timezone.utc) if value else None})
+            db.commit()
+
     try:
+        assert member_client.get("/api/v1/_test/verified-only").status_code == 200
+        # A session from before sign-in required a proven address, on an
+        # account that never proved it: read from the row on every request.
+        set_verified(False)
         refused = member_client.get("/api/v1/_test/verified-only")
         assert refused.status_code == 403 and "Verify your email address" in refused.json()["detail"]
-        verify_member_email(member_client)
+        # The signed-in resend still takes the empty body the screen sends.
+        resent = member_client.post("/api/v1/auth/resend-verification", json={})
+        assert resent.status_code == 200 and resent.json()["status"] == "sent"
+        set_verified(True)
         assert member_client.get("/api/v1/_test/verified-only").status_code == 200
         assert TestClient(app).get("/api/v1/_test/verified-only").status_code == 401
     finally:
@@ -578,3 +595,218 @@ def test_one_address_is_sent_only_so_many_saved_result_confirmations(admin_clien
     assert statuses[-1] == 429
     # Another mailbox is unaffected.
     assert capture(client, email="someone.else@demo.veye.test").status_code == 201
+
+
+# ---- 11. a member signs in only with a proven address -----------------------------------------
+
+UNVERIFIED_ANSWER = {"detail": "Please verify your email address first. We've sent you a new link.",
+                     "code": "email_unverified"}
+
+
+def _verification_links(mailbox, to: str) -> list[str]:
+    return [m.text for m in mailbox.sent if m.to == to and "verify-email?token=" in m.text]
+
+
+def test_an_unverified_member_is_refused_a_session_and_sent_a_new_link(client, mailbox):
+    from tests.conftest import sign_up_request
+
+    assert sign_up_request(client).status_code == 202
+    wrong = sign_in(client, MEMBER, "not-the-password")
+    unknown = sign_in(client, "nobody.at.all@demo.veye.test", "not-the-password")
+    assert wrong.status_code == unknown.status_code == 401 and wrong.json() == unknown.json()
+    before = len(_verification_links(mailbox, MEMBER))
+    refused = sign_in(client, MEMBER, MEMBER_PASSWORD)
+    assert refused.status_code == 403 and refused.json() == UNVERIFIED_ANSWER
+    assert "veye_member_session" not in client.cookies
+    assert client.get("/api/v1/auth/me").json()["member"] is None
+    assert len(_verification_links(mailbox, MEMBER)) == before + 1
+
+
+def test_the_new_links_a_refused_sign_in_sends_are_limited_per_account(client, mailbox):
+    from app.core.rate_limit import LIMITS
+    from tests.conftest import sign_up_request
+
+    assert sign_up_request(client).status_code == 202
+    before = len(_verification_links(mailbox, MEMBER))
+    allowed = LIMITS["resend_verification"].per_subject
+    for _ in range(allowed + 2):
+        assert sign_in(TestClient(app), MEMBER, MEMBER_PASSWORD).json() == UNVERIFIED_ANSWER
+    assert len(_verification_links(mailbox, MEMBER)) - before == allowed
+
+
+def test_the_console_is_unchanged_and_a_dual_account_follows_the_member_rule(admin_client):
+    from app.seed.users import DUAL, _ensure_member
+
+    with SessionLocal() as db:
+        dual, _ = _ensure_member(db, DUAL, admin_access=True)
+        dual.email_verified_at = None
+        db.commit()
+        email = dual.email
+    member = sign_in(TestClient(app), email, DUAL.password)
+    assert member.status_code == 403 and member.json() == UNVERIFIED_ANSWER
+    console = admin_sign_in(TestClient(app), email, DUAL.password)
+    assert console.status_code == 200, console.text
+
+
+def test_accepting_an_invitation_proves_the_administrators_address(admin_client, mailbox):
+    from app.auth.models import UserAccount
+
+    invited = admin_client.post("/api/v1/admin/administrators/invite",
+                                json={"email": "new.admin@demo.veye.test", "first_name": "New"})
+    assert invited.status_code == 201, invited.text
+    token = _link(mailbox.sent[-1].text, "admin/accept-invitation")
+    accepted = TestClient(app).post("/api/v1/auth/admin-invitation/accept",
+                                    json={"token": token, "password": "a-good-admin-pass-1"})
+    assert accepted.status_code == 200, accepted.text
+    with SessionLocal() as db:
+        assert db.query(UserAccount).filter(UserAccount.email == "new.admin@demo.veye.test").one().email_verified_at
+    assert admin_sign_in(TestClient(app), "new.admin@demo.veye.test", "a-good-admin-pass-1").status_code == 200
+
+
+# ---- 9. sign-up says nothing about which addresses have accounts ---------------------------------
+
+def test_sign_up_answers_alike_for_new_unverified_and_verified_addresses(client, mailbox):
+    from tests.conftest import sign_up_request
+
+    assert sign_up(client, email="verified.one@demo.veye.test").status_code == 201
+    assert sign_up_request(TestClient(app), email="waiting.one@demo.veye.test").status_code == 202
+    sent_before = len(mailbox.sent)
+    answers = {}
+    for case, email in (("new", "brand.new@demo.veye.test"), ("unverified", "Waiting.One@demo.veye.test"),
+                        ("verified", " verified.one@DEMO.veye.test ")):
+        http = TestClient(app)
+        answers[case] = sign_up_request(http, email=email, password="a-different-pass-77", first_name="Someone")
+        assert "veye_member_session" not in http.cookies
+    assert {a.status_code for a in answers.values()} == {202}
+    assert {str(a.json()) for a in answers.values()} == {"{'status': 'verification_sent'}"}
+    new_mail = mailbox.sent[sent_before:]
+    assert [(m.to, m.subject) for m in new_mail] == [
+        ("brand.new@demo.veye.test", "Verify your Veye email address"),
+        ("waiting.one@demo.veye.test", "Verify your Veye email address"),
+        ("verified.one@demo.veye.test", "Someone tried to create a Veye account with your address"),
+    ]
+    notice = new_mail[-1]
+    assert "http://web.test/login" in notice.text and "Forgot your password?" in notice.text
+    assert "a-different-pass-77" not in notice.text
+    # Nothing about the existing accounts changed: their own passwords still work.
+    assert sign_in(TestClient(app), "verified.one@demo.veye.test", MEMBER_PASSWORD).status_code == 200
+
+
+def test_a_verified_owner_is_told_only_so_many_times_an_hour(client, mailbox, monkeypatch):
+    from app.auth import routes
+    from app.core.rate_limit import LIMITS
+    from tests.conftest import sign_up_request
+
+    assert sign_up(client).status_code == 201
+    _addresses(monkeypatch, routes)
+    before = len(mailbox.sent)
+    allowed = LIMITS["resend_verification"].per_subject
+    for _ in range(allowed + 2):
+        assert sign_up_request(TestClient(app)).status_code == 202
+    assert len(mailbox.sent) - before == allowed
+
+
+# ---- resend, signed out ---------------------------------------------------------------------------
+
+def test_a_signed_out_resend_answers_alike_and_sends_only_to_an_account_waiting_for_it(client, mailbox, monkeypatch):
+    from app.auth import routes
+    from tests.conftest import sign_up_request
+
+    assert sign_up(client, email="verified.two@demo.veye.test").status_code == 201
+    assert sign_up_request(TestClient(app), email="waiting.two@demo.veye.test").status_code == 202
+    _addresses(monkeypatch, routes)
+    before = len(mailbox.sent)
+    answers = [TestClient(app).post("/api/v1/auth/resend-verification", json={"email": email})
+               for email in ("nobody.two@demo.veye.test", "verified.two@demo.veye.test", "waiting.two@demo.veye.test")]
+    assert [a.status_code for a in answers] == [202, 202, 202]
+    assert {str(a.json()) for a in answers} == {"{'status': 'verification_sent'}"}
+    assert [m.to for m in mailbox.sent[before:]] == ["waiting.two@demo.veye.test"]
+
+
+def test_a_signed_out_resend_is_limited_per_caller_and_per_address(client, monkeypatch):
+    from app.auth import routes
+    from app.core.rate_limit import LIMITS
+
+    allowed = LIMITS["resend_verification"].per_subject
+    same_caller = TestClient(app)
+    statuses = [same_caller.post("/api/v1/auth/resend-verification", json={"email": f"x{i}@demo.veye.test"}).status_code
+                for i in range(allowed + 1)]
+    assert statuses == [202] * allowed + [429]
+    _addresses(monkeypatch, routes)
+    statuses = [TestClient(app).post("/api/v1/auth/resend-verification", json={"email": "one.box@demo.veye.test"}).status_code
+                for _ in range(allowed + 1)]
+    assert statuses == [202] * allowed + [429]
+
+
+# ---- 12. never-verified accounts are erased ---------------------------------------------------------
+
+def _age(email: str, *, created_days: int, link_days: int | None) -> None:
+    from app.auth.models import AuthToken, UserAccount
+
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        user = db.query(UserAccount).filter(UserAccount.email == email).one()
+        user.created_at = now - timedelta(days=created_days)
+        for token in db.query(AuthToken).filter(AuthToken.user_id == user.id, AuthToken.purpose == "verify_email"):
+            token.created_at = now - timedelta(days=link_days if link_days is not None else created_days)
+        db.commit()
+
+
+def _exists(email: str) -> bool:
+    from app.auth.models import UserAccount
+
+    with SessionLocal() as db:
+        return db.query(UserAccount).filter(UserAccount.email == email).one_or_none() is not None
+
+
+def test_never_verified_accounts_are_erased_after_thirty_days_and_no_sooner(client):
+    from app.erasure.models import ErasureRequest
+    from app.jobs.runner import run_job
+    from app.members.models import Member
+    from tests.conftest import sign_up_request
+
+    for email in ("old.one@demo.veye.test", "young.one@demo.veye.test", "recent.link@demo.veye.test"):
+        assert sign_up_request(TestClient(app), email=email).status_code == 202
+    _age("old.one@demo.veye.test", created_days=31, link_days=31)
+    _age("young.one@demo.veye.test", created_days=29, link_days=29)
+    _age("recent.link@demo.veye.test", created_days=40, link_days=2)   # a link sent lately resets the clock
+
+    dry = run_job(SessionLocal, "housekeeping", dry_run=True, triggered_by="test")
+    assert dry.status == "ok" and dry.counts["unverified_due"] == 1 and _exists("old.one@demo.veye.test")
+    run = run_job(SessionLocal, "housekeeping", triggered_by="test")
+    assert run.status == "ok", run.error
+    assert run.counts["unverified_purged"] == 1
+    assert not _exists("old.one@demo.veye.test")
+    assert _exists("young.one@demo.veye.test") and _exists("recent.link@demo.veye.test")
+    with SessionLocal() as db:
+        [request] = db.query(ErasureRequest).all()
+        assert request.state == "erased" and request.receipt_email is None and request.receipt_outbox_id is None
+        assert db.query(Member).filter(Member.email == "old.one@demo.veye.test").count() == 0
+
+
+def test_the_purge_never_touches_administrators_synthetic_or_verified_accounts(client, admin_client, monkeypatch):
+    from app.auth.models import UserAccount
+    from app.core.config import settings
+    from app.jobs.runner import run_job
+    from tests.conftest import sign_up_request
+
+    assert sign_up(TestClient(app), email="verified.old@demo.veye.test").status_code == 201
+    for email in ("dual.old@demo.veye.test", "synthetic.old@demo.veye.test"):
+        assert sign_up_request(TestClient(app), email=email).status_code == 202
+    with SessionLocal() as db:
+        db.query(UserAccount).filter(UserAccount.email == "dual.old@demo.veye.test").update({"admin_access": True})
+        db.query(UserAccount).filter(UserAccount.email == "synthetic.old@demo.veye.test").update({"is_synthetic": True})
+        db.commit()
+    for email in ("verified.old@demo.veye.test", "dual.old@demo.veye.test", "synthetic.old@demo.veye.test"):
+        _age(email, created_days=90, link_days=90)
+    run = run_job(SessionLocal, "housekeeping", triggered_by="test")
+    assert run.status == "ok" and run.counts["unverified_purged"] == 0
+    assert all(_exists(e) for e in ("verified.old@demo.veye.test", "dual.old@demo.veye.test",
+                                    "synthetic.old@demo.veye.test", "cara.hogue@demo.veye.test"))
+
+    # And 0 switches it off.
+    assert sign_up_request(TestClient(app), email="off.old@demo.veye.test").status_code == 202
+    _age("off.old@demo.veye.test", created_days=90, link_days=90)
+    monkeypatch.setattr(settings, "purge_unverified_days", 0)
+    assert run_job(SessionLocal, "housekeeping", triggered_by="test").counts["unverified_purged"] == 0
+    assert _exists("off.old@demo.veye.test")

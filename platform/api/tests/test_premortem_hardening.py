@@ -17,7 +17,7 @@ from app.core.config import Settings
 from app.core.runtime import get_runtime
 from app.db.session import SessionLocal, engine_options
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up, sign_up_request, unverified_member
 
 
 # ---- probes ------------------------------------------------------------------------
@@ -70,12 +70,13 @@ def test_postgres_gets_a_bounded_pool_and_server_side_timeouts():
 
 # ---- limits that count -------------------------------------------------------------
 
-def test_a_refused_sign_up_still_counts_toward_the_limit(client):
+def test_a_sign_up_for_a_taken_address_still_counts_toward_the_limit(client):
     """Each "that address already has an account" used to roll its own count
-    back, so probing which addresses are members was unlimited."""
+    back, so probing which addresses are members was unlimited. Since 24 Dec
+    2026 the answer does not say so at all; it still counts."""
     assert sign_up(client, email="taken@demo.veye.test").status_code == 201
-    codes = [sign_up(TestClient(app), email="taken@demo.veye.test").status_code for _ in range(25)]
-    assert 409 in codes and codes[-1] == 429, codes
+    codes = [sign_up_request(TestClient(app), email="taken@demo.veye.test").status_code for _ in range(25)]
+    assert 202 in codes and 409 not in codes and codes[-1] == 429, codes
 
 
 def test_the_current_password_cannot_be_guessed_without_limit(member_client):
@@ -138,7 +139,7 @@ def test_linking_an_unverified_registration_ends_whoever_registered_it(client):
     from app.auth.service import AuthService
 
     squatter = TestClient(app)
-    assert sign_up(squatter, email="victim@demo.veye.test").status_code == 201
+    unverified_member(squatter, email="victim@demo.veye.test")
     with SessionLocal() as db:
         auth = AuthService(db, get_runtime().auth_provider, None, get_runtime().settings)
         linked = auth._link_identity(SimpleNamespace(email="victim@demo.veye.test", email_verified=True, subject="google-uid-v"))
@@ -159,7 +160,7 @@ def test_an_account_email_that_failed_once_is_retried_not_dropped(client):
     from app.notifications.models import NotificationOutbox
 
     configure_runtime(email=NoEmailProvider())
-    assert sign_up(client, email="retry.me@demo.veye.test").status_code == 201
+    assert sign_up_request(client, email="retry.me@demo.veye.test").status_code == 202
     with SessionLocal() as db:
         rows = db.query(NotificationOutbox).filter(NotificationOutbox.to_email == "retry.me@demo.veye.test").all()
         assert rows and all(r.status == "retry" and r.next_attempt_at is not None for r in rows)
