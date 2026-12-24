@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.db.session import SessionLocal
@@ -16,6 +17,10 @@ from app.main import app
 from app.meal_plans.models import MealPlanDay
 from app.meal_plans.samples import COPY_NOTE
 from tests.conftest import sign_up
+
+# Prototype parity, so with its macro estimate switched on; what members get
+# with it off (the default) is in tests/test_uat_24dec.py.
+pytestmark = pytest.mark.usefixtures("estimates_on")
 
 DIARY = "/api/v1/members/me/food-diary"
 PLANS = "/api/v1/members/me/meal-plans"

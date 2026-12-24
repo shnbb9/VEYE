@@ -25,7 +25,7 @@ from app.notifications.email import EmailMessage, EmailProvider
 from app.notifications.models import Notification, NotificationOutbox, NotificationPreference
 
 NOTIFICATION_KINDS = ("welcome", "email_verification", "password_reset", "companion_escalation",
-                      "admin_invitation", "email_change", "email_changed", "account_deactivated",
+                      "admin_invitation", "email_change", "email_changed", "password_changed", "account_deactivated",
                       "prospect_confirmation", "health_sharing_request", "erasure_receipt", "member_invitation",
                       "request_received")
 # Security messages are always delivered regardless of preference: nobody may
@@ -36,7 +36,7 @@ NOTIFICATION_KINDS = ("welcome", "email_verification", "password_reset", "compan
 # The three V2 kinds are service messages about the person's own data — a
 # saved result, a request to share, a deletion — not updates anyone opted into.
 TRANSACTIONAL_KINDS = frozenset({"email_verification", "password_reset",
-                                 "admin_invitation", "email_change", "email_changed", "account_deactivated",
+                                 "admin_invitation", "email_change", "email_changed", "password_changed", "account_deactivated",
                                  "prospect_confirmation", "health_sharing_request", "erasure_receipt", "member_invitation"})
 
 # Outbox states for the commit-first path.

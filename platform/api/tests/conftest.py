@@ -87,6 +87,15 @@ def nothing_reaches_an_outside_service(monkeypatch):
 
 
 @pytest.fixture
+def estimates_on(monkeypatch):
+    """The Food Diary's prototype macro estimate, switched on. It is off for
+    members (owner, 22 Dec 2026); the rules stay tested for the day it returns."""
+    from app.food import estimate
+
+    monkeypatch.setattr(estimate, "ESTIMATES_ON", True)
+
+
+@pytest.fixture
 def client():
     with TestClient(app) as test_client:
         yield test_client

@@ -22,6 +22,10 @@ import { recordActivity } from "@/lib/member-api";
 const MEMBER_FONTS =
   "https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Nunito+Sans:wght@300;400;500;600;700;800;900&family=DM+Mono:wght@400;500&family=Kumbh+Sans:wght@200;300;400;500;600;700&family=Teachers:wght@400;500;600&display=swap";
 
+/* The bell is not connected yet, so it must not say that nothing is waiting:
+   replies from Veye and a request to share can be (UAT row 14, 24 Dec 2026).
+   It says where each one is instead. */
+const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
 const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
@@ -143,7 +147,7 @@ function MemberFrame({ children }: { children: ReactNode }) {
         <main className="main">
           <header className="topbar">
             <div className="topbar-actions">
-              <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash("Notifications are not connected yet — nothing is waiting for you")}>
+              <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash(BELL_NOTE)}>
                 <NavIcon name="bell" />
                 {/* No unread dot while notifications are not connected: it told
                     every member something was waiting when nothing was (UAT

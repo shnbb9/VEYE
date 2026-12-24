@@ -297,6 +297,8 @@ class AuthService:
         # Every existing session ends: whoever held the old password is out.
         self.provider.revoke_all(self.db, user.id)
         self.db.flush()
+        # A failed send must not undo a change made correctly: recorded, not raised.
+        self._notify(user, "password_changed", templates.password_changed_notice(user.first_name, self._support_email()))
         return user
 
     # ---- administrator invitations ----------------------------------------------------
@@ -426,6 +428,7 @@ class AuthService:
         user.password_hash = hash_password(new_password)
         ended = self.provider.revoke_others(self.db, user.id, keep_session_id=keep_session_id)
         self.db.flush()
+        self._notify(user, "password_changed", templates.password_changed_notice(user.first_name, self._support_email()))
         return ended
 
     def request_email_change(self, user: UserAccount, *, new_email: str, password: str) -> DeliveryStatus:

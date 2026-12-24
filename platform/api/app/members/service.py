@@ -20,7 +20,9 @@ from app.assessments.models import HealthNumberAttempt
 from app.auth.models import AuthSession, AuthToken, UserAccount
 from app.companion.models import (CompanionConversation, CompanionFeedback, CompanionMessage, CompanionMessageSource,
                                   MemberPersonalTip)
+from app.food import estimate as food_estimates
 from app.food.models import FoodDiaryDay, FoodDiaryEntry
+from app.food_choices.models import MemberFoodSelection, MemberHowToPlan
 from app.guided_flows.models import MemberGuidedFlowSession
 from app.health_permission.models import MemberHealthPermission, MemberHealthPermissionEvent
 from app.meal_plans.models import MealPlanDay
@@ -246,8 +248,11 @@ class MemberProfileService:
                                   for a in rows(HealthAssessmentAttempt, HealthAssessmentAttempt.completed_at)],
             "simple_quiz": [plain(a, attempt_fields + ("answers", "yes_count", "no_count")) for a in rows(SimpleQuizAttempt, SimpleQuizAttempt.completed_at)],
             "mood": [plain(m, ("entry_date", "mood", "note", "updated_at")) for m in rows(MoodEntry, MoodEntry.entry_date)],
-            "food_diary": [plain(m, ("entry_date", "meal_time", "description", "feelings", "notes", "protein_g", "carbs_g", "fat_g", "kcal",
-                                     "updated_at"))
+            # No macro figures while the prototype estimate is off: they were
+            # never the member's and never shown to them (UAT row 25, 24 Dec).
+            "food_diary": [plain(m, ("entry_date", "meal_time", "description", "feelings", "notes")
+                                 + (("protein_g", "carbs_g", "fat_g", "kcal") if food_estimates.ESTIMATES_ON else ())
+                                 + ("updated_at",))
                            for m in rows(FoodDiaryEntry, FoodDiaryEntry.entry_date)],
             "food_diary_saved_days": [plain(d, ("entry_date", "saved_at")) for d in rows(FoodDiaryDay, FoodDiaryDay.entry_date)],
             "meal_plans": [plain(d, ("name", "notes", "describe", "mode", "meals", "assigned_date", "created_at", "updated_at"))
@@ -266,7 +271,41 @@ class MemberProfileService:
             "sprout_personalization": self._sprout_export(member_id),
             "guided_sessions": [plain(s, ("flow_key", "flow_version", "status", "current_node", "started_at", "updated_at", "completed_at"))
                                 for s in rows(MemberGuidedFlowSession, MemberGuidedFlowSession.started_at)],
+            # UAT row 24 (24 Dec 2026): the deletion screen lists both, so the
+            # download carries both, as the member saw them.
+            "food_choices": {
+                "selections": [plain(s, ("sex", "selections", "write_ins", "checklist", "created_at", "updated_at"))
+                               for s in rows(MemberFoodSelection, MemberFoodSelection.created_at)],
+                "how_to_plans": [plain(p, ("state", "created_at", "updated_at", "completed_at"))
+                                 for p in rows(MemberHowToPlan, MemberHowToPlan.created_at)],
+            },
+            "sprout_conversations": self._sprout_conversations_export(member_id),
         }
+
+    def _sprout_conversations_export(self, member_id: UUID | None) -> list[dict[str, Any]]:
+        """Each conversation as the member saw it: who spoke, what was said and
+        when, and their own rating of a reply. Nothing the console adds (flags,
+        reviews, priority, the model, timings, safety results) is theirs to
+        receive, so none of it is here. A stored message is already in the
+        words the member read: the name is filled in before it is saved."""
+        if member_id is None:
+            return []
+        conversations = (self.db.query(CompanionConversation).filter(CompanionConversation.member_id == member_id)
+                         .order_by(CompanionConversation.started_at).all())
+        out = []
+        for conversation in conversations:
+            messages = sorted(conversation.messages, key=lambda m: m.created_at)
+            if not messages:
+                continue
+            out.append({
+                "started_at": conversation.started_at.isoformat(),
+                "messages": [{"from": "you" if m.role == "member" else "Sprout", "text": m.content,
+                              "at": m.created_at.isoformat(),
+                              **({"your_rating": {"rating": m.feedback.rating, "reason": m.feedback.reason, "comment": m.feedback.comment}}
+                                 if m.feedback is not None else {})}
+                             for m in messages],
+            })
+        return out
 
     def _sharing_export(self, member_id: UUID | None) -> dict[str, Any]:
         if member_id is None:

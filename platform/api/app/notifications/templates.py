@@ -245,6 +245,32 @@ def account_deactivated(first_name: str, support_email: str | None = None) -> Re
     )
 
 
+def password_changed_notice(first_name: str, support_email: str | None = None) -> Rendered:
+    """Sent once a password has actually changed, from Settings or a reset link
+    (UAT row 21, 24 Dec 2026: Settings promised it and nothing was sent). It
+    carries no password, link or token, so it is worth nothing to a thief; it
+    is how the owner of the mailbox learns of a change they did not make."""
+    name = escape(first_name)
+    contact = _how_to_reach_us(support_email)
+    return Rendered(
+        subject="Your Veye password was changed",
+        text=(
+            f"Hi {first_name},\n\nThe password for your Veye account was just changed, and other devices "
+            "that were signed in have been signed out.\n\n"
+            f"If you made this change, there is nothing to do. If you did not, reset your password from the "
+            f"sign-in page now and let us know. {contact}\n"
+        ),
+        html=_wrap(
+            "Your password was changed",
+            [f"Hi {name},",
+             "The password for your Veye account was just changed, and other devices that were signed in "
+             "have been signed out.",
+             f"If you made this change, there is nothing to do. If you did not, reset your password from the "
+             f"sign-in page now and let us know. {escape(contact)}"],
+        ),
+    )
+
+
 def email_changed_notice(first_name: str, previous_email: str, new_email: str, support_email: str | None = None) -> Rendered:
     """Sent to the OLD address once a change has actually taken effect.
 

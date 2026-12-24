@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import re
 from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.care.models import KINDS, STATUS_ARCHIVED, STATUS_DRAFT, STATUS_PUBLISHED, CareContentItem
-from app.care.schemas import CareItemIn, CareItemOut, MemberCareItem
+from app.care.schemas import CareItemIn, CareItemOut, MemberCareItem, youtube_video_id
 
 KIND_LABELS = {"fitness": "Fitness", "supplement": "Supplements", "resource": "Resources"}
 
-_YT_ID = re.compile(r"(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{6,})")
 
 
 class CareError(Exception):
@@ -26,10 +24,8 @@ class CareError(Exception):
 def youtube_embed_url(url: str | None) -> str | None:
     """Privacy-enhanced embed for an approved YouTube address (the approved
     member Fitness screen embeds via youtube-nocookie.com)."""
-    if not url:
-        return None
-    match = _YT_ID.search(url)
-    return f"https://www.youtube-nocookie.com/embed/{match.group(1)}" if match else None
+    video = youtube_video_id(url)
+    return f"https://www.youtube-nocookie.com/embed/{video}" if video else None
 
 
 def item_out(item: CareContentItem) -> CareItemOut:
@@ -97,6 +93,10 @@ class CareService:
         item = self.get(item_id)
         if item.status == STATUS_ARCHIVED:
             raise CareError(409, "Archived content cannot be published. Restore it to a draft first.")
+        # Members are shown a video only when it can be played, so a video with
+        # nothing to play is not published at all (UAT row 26, 24 Dec 2026).
+        if item.content_type == "video" and youtube_embed_url(item.youtube_url) is None and not item.video_object_key:
+            raise CareError(422, "Add the video's YouTube address before publishing it.")
         item.status = STATUS_PUBLISHED
         item.published_at = datetime.now(timezone.utc)
         item.published_by = by

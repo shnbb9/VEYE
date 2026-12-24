@@ -115,7 +115,7 @@ def test_mood_and_diary_are_isolated_between_members(member_client):
 
 
 # ---------------------------------------------------------------- food diary
-def test_food_diary_day_entries_and_history(member_client):
+def test_food_diary_day_entries_and_history(member_client, estimates_on):
     day = "2026-09-20"
     first = member_client.post("/api/v1/members/me/food-diary", json={"entry_date": day, "meal_time": "12:30", "description": "Grilled chicken salad",
                                                                        "feelings": ["Rushed", "Hungry"], "notes": "At the desk"})
