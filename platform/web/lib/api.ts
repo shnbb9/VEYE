@@ -86,9 +86,13 @@ export type BloodMarkersHistory = {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** A machine-readable reason the API added beside `detail`, e.g.
+   *  "email_unverified"; null when it gave none. */
+  code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -202,9 +206,10 @@ export async function apiJson<T>(path: string, options?: VeyeInit): Promise<T> {
     // the API who is signed in and lets the route guard take the person to
     // sign-in, instead of every card showing the refusal in place.
     if (response.status === 401) announceUnauthorized();
-    const detail = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = await response.json().catch(() => null) as { detail?: unknown; code?: unknown } | null;
     // A gateway's 502/504 page is not the API's sentence; the API's own words win.
-    throw new ApiError(response.status, describeDetail(detail?.detail) ?? fallbackMessage(response.status, response.headers.get("Retry-After")));
+    throw new ApiError(response.status, describeDetail(detail?.detail) ?? fallbackMessage(response.status, response.headers.get("Retry-After")),
+                       typeof detail?.code === "string" ? detail.code : null);
   }
   if (response.status === 204) return undefined as T;
   return readJson<T>(response);

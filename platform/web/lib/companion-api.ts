@@ -21,7 +21,13 @@ export type CompanionSession = {
   conversation: Conversation;
   provider: string;
   model: string | null;
+  /** False while the member's email address is not verified: Sprout then
+   *  answers nothing (owner, 24 Dec 2026). Absent from an older API, which
+   *  is read as verified. */
+  email_verified?: boolean | null;
 };
+/** The `code` the API sends with its 403 while the address is unverified. */
+export const EMAIL_UNVERIFIED = "email_unverified";
 export type AskResponse = {
   conversation_id: string;
   member_message_id: string;

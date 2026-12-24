@@ -805,3 +805,17 @@ a.progress-hero__guide { line-height: normal; }
   .fdx-blurb--wide { display: none; }
   .fdx-blurb--narrow { display: inline; }
 }
+
+/* ---- Sprout while the email address is not verified (owner, 24 Dec 2026) -- */
+/* The conversation rests, greyed and closed to input; a calm note says why and
+   offers the link again. Safety words Sprout has already said stay legible. */
+.sprout-verify { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid #DCE6C8; border-radius: 12px; background: #F6F9EE; color: #384C0C; font: 15px/1.45 'Teachers', sans-serif; }
+.sprout-verify p { margin: 0; flex: 1 1 260px; }
+.sprout-verify button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--olive-medium); color: #fff; font: 600 14px 'Teachers', sans-serif; cursor: pointer; }
+.sprout-verify button:disabled { opacity: .6; cursor: default; }
+.sprout-verify__done { color: #446514; font-weight: 600; flex: 0 1 auto; }
+.sprout-verify__error { flex-basis: 100%; color: var(--notify-red); font-size: 13px; }
+.chat-panel.is-locked .chat-thread > :not(.is-safety),
+.chat-panel.is-locked .quick-replies,
+.chat-panel.is-locked .chat-input { opacity: .5; }
+.chat-panel.is-locked .chat-input input:disabled { cursor: not-allowed; }

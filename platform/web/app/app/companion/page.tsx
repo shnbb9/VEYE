@@ -5,14 +5,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
 import { useSession } from "@/components/session";
-import { askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source } from "@/lib/companion-api";
+import { EMAIL_UNVERIFIED, askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source } from "@/lib/companion-api";
+import { resendVerification } from "@/lib/auth-api";
 import {
   FIRST_TIME_FLOW, PROGRESS_GUIDE_FLOW, answerFlow, askInFlow, getFlowSession, getGuidedOverview, pauseFlow, restartFlow, routeForAction,
   skipFlow, startFlow, type FlowSummary, type GuidedOverview, type Step,
 } from "@/lib/guided-flows-api";
 import { prefersReducedMotion } from "@/lib/member-format";
 import { soundsUrgent, URGENT_UNREACHABLE } from "@/lib/urgent";
-import { SubmissionKey } from "@/lib/api";
+import { ApiError, SubmissionKey } from "@/lib/api";
 import { draftKey, useDraft } from "@/lib/drafts";
 
 /* The approved Veye Companion view (build/dashboard.html, #view-bot): hero
@@ -24,7 +25,10 @@ import { draftKey, useDraft } from "@/lib/drafts";
    offers the step's options as buttons, and performs only the structured UI
    actions the server names. */
 
-type Row = Message & { pending?: boolean; typed?: boolean; guided?: boolean; withoutHealth?: boolean };
+type Row = Message & { pending?: boolean; typed?: boolean; guided?: boolean; withoutHealth?: boolean; safety?: boolean };
+
+/** The API refused because the member's email address is not verified yet. */
+const unverifiedRefusal = (reason: unknown) => reason instanceof ApiError && reason.status === 403 && reason.code === EMAIL_UNVERIFIED;
 
 const OUTCOME_NOTE: Record<string, string> = {
   prohibited: "Sprout does not give amounts or medical answers — a coach confirms those.",
@@ -44,6 +48,8 @@ const replyRow = (reply: AskResponse): Row => ({
   created_at: new Date().toISOString(),
   // Words somebody may need now are not typed out a letter at a time.
   typed: reply.safety_level !== null && reply.safety_level !== "feelings",
+  // Safety words stay fully legible, whatever state the page is in.
+  safety: reply.safety_level !== null && reply.safety_level !== "feelings",
   withoutHealth: reply.health_context === "off",
 });
 /** What a failed send says. Somebody who may not be safe is not left with "try again". */
@@ -84,6 +90,11 @@ function CompanionView() {
   // The words on their way, kept with the draft until Sprout has them, so a
   // session that expires mid-send does not take them along.
   const [sending, setSending] = useState("");
+  // Sprout is for members whose email address is verified (owner, 24 Dec
+  // 2026). Known from the session's `email_verified`, or from a 403 with the
+  // code `email_unverified`; anything else is treated as verified.
+  const [refusedUnverified, setRefusedUnverified] = useState(false);
+  const [resend, setResend] = useState<{ state: "idle" | "sending" | "sent" | "failed"; message?: string }>({ state: "idle" });
   useDraft(draftKey("sprout", member?.id), input || sending, (text) => !text.trim(),
            (saved) => { if (saved) setInput((typed) => typed || saved); });
 
@@ -97,6 +108,7 @@ function CompanionView() {
       setRows(data.conversation.messages.map((m) => ({ ...m, typed: true })));
     }).catch((reason) => {
       if (cancelled) return;
+      if (unverifiedRefusal(reason)) { setRefusedUnverified(true); return; }
       const message = reason instanceof Error ? reason.message : "Sprout is not available right now.";
       setError(`${message} If you need urgent help, please contact your local emergency services.`);
     });
@@ -194,11 +206,13 @@ function CompanionView() {
   }
 
   const awaiting = step && step.status === "in_progress" && step.node && step.node.type !== "COMPLETE" ? step.node : null;
+  const unverified = session?.email_verified === false || refusedUnverified;
 
   /* ---------------- free conversation ---------------- */
   async function send(text: string) {
     const trimmed = text.trim();
     if (!trimmed || thinking) return;
+    if (unverified) { setInput((typed) => typed || trimmed); return; }
     if (!session) {  // not here yet, or it could not be reached: nothing typed is lost, and nobody is left with silence
       setError(sendProblem(null, trimmed, "Sprout is not ready yet. Please try again in a moment."));
       setInput((typed) => typed || trimmed);
@@ -216,7 +230,11 @@ function CompanionView() {
       if (!isQuestion) {
         setFlowBusy(true);
         try { applyStep(await answerFlow(step.flow_key, { text: trimmed }), trimmed); }
-        catch (reason) { setError(sendProblem(reason, trimmed, "Sprout could not read that reply.")); setInput((typed) => typed || trimmed); }
+        catch (reason) {
+          if (unverifiedRefusal(reason)) setRefusedUnverified(true);
+          else setError(sendProblem(reason, trimmed, "Sprout could not read that reply."));
+          setInput((typed) => typed || trimmed);
+        }
         finally { setFlowBusy(false); }
         return;
       }
@@ -234,7 +252,8 @@ function CompanionView() {
         setStep(same);
       } catch (reason) {
         setRows((current) => current.filter((row) => row.id !== optimistic.id));
-        setError(sendProblem(reason, trimmed, "Sprout could not answer just now."));
+        if (unverifiedRefusal(reason)) setRefusedUnverified(true);
+        else setError(sendProblem(reason, trimmed, "Sprout could not answer just now."));
         setInput((typed) => typed || trimmed);
       } finally { setThinking(false); }
       return;
@@ -254,7 +273,8 @@ function CompanionView() {
     } catch (reason) {
       sproutKey.current.settle(reason);
       setRows((current) => current.filter((row) => row.id !== optimistic.id));
-      setError(sendProblem(reason, trimmed, "Sprout could not answer just now."));
+      if (unverifiedRefusal(reason)) setRefusedUnverified(true);
+      else setError(sendProblem(reason, trimmed, "Sprout could not answer just now."));
       setInput((typed) => typed || trimmed);  // what they wrote is not lost with it
     } finally { setThinking(false); }
   }
@@ -285,6 +305,18 @@ function CompanionView() {
 
   function copy(text: string) {
     navigator.clipboard?.writeText(text).then(() => toast.flash("Message copied")).catch(() => toast.flash("Copy is not available"));
+  }
+
+  async function sendLinkAgain() {
+    setResend({ state: "sending" });
+    try {
+      const delivery = await resendVerification();
+      setResend(delivery.status === "sent"
+        ? { state: "sent" }
+        : { state: "failed", message: "The link could not be sent just now. Please try again in a little while." });
+    } catch (reason) {
+      setResend({ state: "failed", message: reason instanceof Error ? reason.message : "The link could not be sent just now." });
+    }
   }
 
   const status = thinking ? "thinking" : speaking ? "speaking" : "online";
@@ -322,7 +354,7 @@ function CompanionView() {
       </header>
 
       <div className="bot-layout fade-in d1">
-        <section className="chat-panel">
+        <section className={`chat-panel${unverified ? " is-locked" : ""}`} data-testid="chat-panel">
           <header className="chat-panel-head">
             <div className="chat-panel-title"><span className="status-mini-dot" />Conversation</div>
             <button className="chat-clear" type="button" aria-label="Clear chat" onClick={() => void clear()}>
@@ -330,6 +362,18 @@ function CompanionView() {
               Clear
             </button>
           </header>
+
+          {unverified && (
+            <div className="sprout-verify" role="status" data-testid="sprout-verify">
+              <p>Please verify your email address to talk with Sprout. We sent you a link when you signed up.</p>
+              {resend.state === "sent"
+                ? <p className="sprout-verify__done" data-testid="sprout-verify-sent">Sent — check your inbox.</p>
+                : <button type="button" disabled={resend.state === "sending"} onClick={() => void sendLinkAgain()} data-testid="sprout-verify-resend">
+                    {resend.state === "sending" ? "Sending…" : "Send the link again"}
+                  </button>}
+              {resend.state === "failed" && <p className="sprout-verify__error" role="alert">{resend.message}</p>}
+            </div>
+          )}
 
           {step && step.status !== "skipped" && (
             <div className="guided-bar" role="status" aria-live="polite">
@@ -354,7 +398,7 @@ function CompanionView() {
             )}
             {rows.map((row, index) => row.role === "member"
               ? <UserRow key={row.id} row={row} initial={initial} onCopy={copy} />
-              : <BotRow key={row.id} row={row} content={row.content} typed={row.typed !== false} onTypingChange={setSpeaking}
+              : <BotRow key={row.id} row={row} content={row.content} typed={row.typed !== false} safety={row.safety === true} onTypingChange={setSpeaking}
                         // Said once, not under every answer in a run of them.
                         withoutHealth={healthNoteAt[index]}
                         onRate={row.guided ? undefined : (rating, reason) => void rate(row, rating, reason)} onCopy={copy} />)}
@@ -373,9 +417,9 @@ function CompanionView() {
             <div className="quick-replies guided-choices" id="guidedChoices">
               <span className="qr-label">{awaiting.type === "QUESTION" ? "When you're ready:" : "Choose:"}</span>
               {awaiting.type === "QUESTION"
-                ? <button className="qr-btn qr-btn--guided" type="button" disabled={flowBusy} onClick={() => void choose("", awaiting.answer_label ?? "Continue")}>{awaiting.answer_label ?? "Continue"}</button>
+                ? <button className="qr-btn qr-btn--guided" type="button" disabled={flowBusy || unverified} onClick={() => void choose("", awaiting.answer_label ?? "Continue")}>{awaiting.answer_label ?? "Continue"}</button>
                 : awaiting.choices.map((choice) => (
-                  <button key={choice.key} className="qr-btn qr-btn--guided" type="button" disabled={flowBusy} onClick={() => void choose(choice.key, choice.label)}>{choice.label}</button>
+                  <button key={choice.key} className="qr-btn qr-btn--guided" type="button" disabled={flowBusy || unverified} onClick={() => void choose(choice.key, choice.label)}>{choice.label}</button>
                 ))}
             </div>
           )}
@@ -387,23 +431,23 @@ function CompanionView() {
               <span className="qr-label">Sprout can guide you:</span>
               {guided.first_arrival_offer ? (
                 <>
-                  <button className="qr-btn qr-btn--guided" type="button" disabled={flowBusy} onClick={() => void openFlow(FIRST_TIME_FLOW, "start")}>Guide me</button>
-                  <button className="qr-btn" type="button" disabled={flowBusy} onClick={() => void explore()}>Explore on my own</button>
+                  <button className="qr-btn qr-btn--guided" type="button" disabled={flowBusy || unverified} onClick={() => void openFlow(FIRST_TIME_FLOW, "start")}>Guide me</button>
+                  <button className="qr-btn" type="button" disabled={flowBusy || unverified} onClick={() => void explore()}>Explore on my own</button>
                 </>
-              ) : flowsAvailable.map((flow) => <FlowChip key={flow.key} flow={flow} busy={flowBusy} onOpen={openFlow} />)}
+              ) : flowsAvailable.map((flow) => <FlowChip key={flow.key} flow={flow} busy={flowBusy || unverified} onOpen={openFlow} />)}
             </div>
           )}
 
           <div className={`quick-replies${showQuick ? "" : " hidden"}`} id="quickReplies">
             <span className="qr-label">Try asking:</span>
             {(session?.quick_prompts ?? []).map((prompt) => (
-              <button key={prompt.id} className="qr-btn" type="button" onClick={() => void send(prompt.prompt)}>{prompt.label}</button>
+              <button key={prompt.id} className="qr-btn" type="button" disabled={unverified} onClick={() => void send(prompt.prompt)}>{prompt.label}</button>
             ))}
           </div>
 
           <form className="chat-input" id="chatForm" method="post" onSubmit={submit}>
             <div ref={menuRef} style={{ display: "contents" }}>
-              <button type="button" className="chat-attach" aria-label="Open quick actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+              <button type="button" className="chat-attach" aria-label="Open quick actions" aria-haspopup="menu" aria-expanded={menuOpen} disabled={unverified} onClick={() => setMenuOpen((open) => !open)}>
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><line x1="10" y1="4" x2="10" y2="16" /><line x1="4" y1="10" x2="16" y2="10" /></svg>
               </button>
               <div className="chat-add-menu" role="menu" hidden={!menuOpen}>
@@ -416,8 +460,8 @@ function CompanionView() {
             </div>
             <input ref={inputRef} id="chatInput" type="text" autoComplete="off" maxLength={500}
                    placeholder={awaiting ? "Type an answer, or ask a question ending with ?" : `Ask ${name} anything…`}
-                   value={input} onChange={(event) => setInput(event.target.value)} disabled={session ? !session.enabled : false} />
-            <button type="submit" className="chat-send" aria-label="Send message" disabled={thinking || flowBusy || !input.trim()}>
+                   value={input} onChange={(event) => setInput(event.target.value)} disabled={unverified || (session ? !session.enabled : false)} />
+            <button type="submit" className="chat-send" aria-label="Send message" disabled={unverified || thinking || flowBusy || !input.trim()}>
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 10 L18 2 L14 18 L10 12 L2 10 Z" /><line x1="10" y1="12" x2="18" y2="2" /></svg>
             </button>
           </form>
@@ -458,8 +502,8 @@ function UserRow({ row, initial, onCopy }: { row: Row; initial: string; onCopy: 
   );
 }
 
-function BotRow({ row, content, typed, withoutHealth = false, onTypingChange, onRate, onCopy }: {
-  row?: Row; content: string; typed: boolean; withoutHealth?: boolean; onTypingChange: (typing: boolean) => void;
+function BotRow({ row, content, typed, safety = false, withoutHealth = false, onTypingChange, onRate, onCopy }: {
+  row?: Row; content: string; typed: boolean; safety?: boolean; withoutHealth?: boolean; onTypingChange: (typing: boolean) => void;
   onRate?: (rating: "helpful" | "not_helpful", reason?: string) => void; onCopy?: (text: string) => void;
 }) {
   const [shown, setShown] = useState(typed ? content : "");
@@ -488,7 +532,7 @@ function BotRow({ row, content, typed, withoutHealth = false, onTypingChange, on
   const sources: Source[] = row?.sources ?? [];
 
   return (
-    <div className="msg-row bot">
+    <div className={`msg-row bot${safety ? " is-safety" : ""}`}>
       <div className="msg-avatar">🌿</div>
       <div className="msg-content">
         <div className="msg-bubble"><span className="msg-typewriter">{shown}</span></div>
