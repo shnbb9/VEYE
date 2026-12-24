@@ -390,9 +390,16 @@ function FoodDiary() {
   return (
     <>
       <h1 className="fd-title">Food Diary</h1>
-      <p className="fdx-blurb">{SHOW_ESTIMATES
-        ? "Note the time, macronutrient content, and how you felt before you ate on the left, and your day summary will update on the right."
-        : "Note the time and how you felt before you ate on the left, and your day summary will update on the right."}</p>
+      {/* Left and right only where the panels sit side by side (owner, 24 Dec
+          2026); below 1100px they stack, so the words say the form below and the summary under it. */}
+      <p className="fdx-blurb">
+        <span className="fdx-blurb--wide">{SHOW_ESTIMATES
+          ? "Note the time, macronutrient content, and how you felt before you ate on the left, and your day summary will update on the right."
+          : "Note the time and how you felt before you ate on the left, and your day summary will update on the right."}</span>
+        <span className="fdx-blurb--narrow">{SHOW_ESTIMATES
+          ? "Note the time, macronutrient content, and how you felt before you ate in the form below, and your day summary under it will update."
+          : "Note the time and how you felt before you ate in the form below, and your day summary under it will update."}</span>
+      </p>
       <p className="fdx-blurb fdx-visible" data-testid="diary-visible">The Veye team can see your food diary and its photos, so they can help you.</p>
 
       <div className="fdx-layout">

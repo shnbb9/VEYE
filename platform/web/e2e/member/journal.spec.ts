@@ -97,6 +97,16 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     await page.locator("#fdxWhat").fill("Greek yoghurt with walnuts");
     await expect(page.locator("#fdxMacros")).toHaveCount(0);
     await expect(page.locator(".fdx-blurb").first()).not.toContainText("macronutrient");
+    // Left and right only while the panels sit side by side (owner, 24 Dec 2026).
+    await expect(page.locator(".fdx-blurb--wide")).toBeVisible();
+    await expect(page.locator(".fdx-blurb--wide")).toContainText("on the left");
+    await expect(page.locator(".fdx-blurb--narrow")).toBeHidden();
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator(".fdx-blurb--narrow")).toBeVisible();
+    await expect(page.locator(".fdx-blurb--narrow")).toContainText("in the form below");
+    await expect(page.locator(".fdx-blurb--wide")).toBeHidden();
+    if (wide) await page.setViewportSize(wide);
 
     // Required time is enforced, with the prototype's wording.
     await page.getByRole("button", { name: "Add Entry" }).click();
