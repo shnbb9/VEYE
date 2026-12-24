@@ -50,10 +50,11 @@ CLARIFICATION = "I want to be sure I follow you — please choose one of the opt
 
 
 class GuidedFlowError(Exception):
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(self, status_code: int, detail: str, code: str | None = None) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.code = code
 
 
 @dataclass
@@ -284,7 +285,7 @@ class GuidedFlowService:
             try:
                 reply = companion.ask(principal, text)
             except CompanionError as exc:
-                raise GuidedFlowError(exc.status_code, exc.detail) from exc
+                raise GuidedFlowError(exc.status_code, exc.detail, exc.code) from exc
         session = self.latest_session(principal, key)
         step = (Step(session_id=uuid4(), flow_key=key, flow_title="", flow_version=0, status=SESSION_SKIPPED) if session is None
                 else self._render(session))
@@ -305,7 +306,7 @@ class GuidedFlowService:
         try:
             reply = companion.ask(principal, question)
         except CompanionError as exc:
-            raise GuidedFlowError(exc.status_code, exc.detail) from exc
+            raise GuidedFlowError(exc.status_code, exc.detail, exc.code) from exc
         session.answers = {**session.answers, "questions_asked": int(session.answers.get("questions_asked", 0)) + 1}
         self.db.flush()
         return reply, self._render(session)

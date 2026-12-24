@@ -21,6 +21,8 @@ from app.fitness.routes import admin_router as admin_fitness_router, member_rout
 from app.companion.routes import router as companion_router
 from app.content.routes import admin_router as admin_content_router, public_router as content_router
 from app.auth.csrf import enforce as enforce_csrf, issue as issue_csrf
+from app.core.body_limit import BodyLimitMiddleware
+from app.core.errors import CodedHTTPException, coded_http_exception_handler
 from app.core.config import settings
 from app.core.runtime import get_runtime
 from app.admin.qa_routes import router as admin_qa_router
@@ -97,6 +99,13 @@ def _say_if_knowledge_cannot_be_searched() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # A production revision missing a setting would run on the development
+    # default (links to localhost, photos on a disk that is wiped, reversible
+    # telemetry pseudonyms). It does not start, the way the scheduled jobs do not.
+    if settings.is_production:
+        from app.jobs.runner import _refuse_laptop_settings
+
+        _refuse_laptop_settings(settings)
     # Provider absence never stops the API: an unconfigured LLM or a missing
     # Langfuse key becomes an honest status, not a boot failure.
     get_runtime()
@@ -122,6 +131,10 @@ async def lifespan(_: FastAPI):
 log = logging.getLogger("veye.api")
 
 app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
+# Added first, so it is the innermost middleware: a refused body is answered
+# through the security headers and CORS below like every other answer.
+app.add_middleware(BodyLimitMiddleware)
+app.add_exception_handler(CodedHTTPException, coded_http_exception_handler)
 
 
 def _unexpected(request: Request, exc: Exception) -> JSONResponse:

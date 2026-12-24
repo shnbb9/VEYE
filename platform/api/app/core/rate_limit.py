@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import DateTime, Index, String, func
+from sqlalchemy import DateTime, Index, String, func, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db.base import Base
@@ -204,11 +204,23 @@ class RateLimiter:
         """How many attempts are in the window, and when the oldest was. One
         aggregate row from the lookup index, rather than every attempt loaded
         into Python on every Companion message."""
+        self._serialise(bucket, subject)
         count, oldest = (self.db.query(func.count(RateLimitEvent.id), func.min(RateLimitEvent.created_at))
                          .filter(RateLimitEvent.bucket == bucket, RateLimitEvent.subject == subject,
                                  RateLimitEvent.created_at >= since)
                          .one())
         return int(count or 0), oldest
+
+    def _serialise(self, bucket: str, subject: str) -> None:
+        """Count-then-record is two statements: two requests at once could
+        both count 29 of 30 and both go on. On PostgreSQL the second waits here
+        until the first's transaction ends (the callers commit straight after
+        `enforce`), and then counts the first's attempt too. Taken in one order
+        (the subject, then its address) by every caller, so two never wait on
+        each other. SQLite has one writer at a time already."""
+        if self.db.get_bind().dialect.name != "postgresql":
+            return
+        self.db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"{bucket}:{subject}"})
 
     @staticmethod
     def _retry_after(oldest: datetime | None, limit: Limit) -> int:

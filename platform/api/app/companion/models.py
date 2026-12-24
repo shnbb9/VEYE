@@ -75,7 +75,8 @@ class CompanionMessage(Base):
     role: Mapped[str] = mapped_column(String(16), nullable=False)  # member | sprout
     content: Mapped[str] = mapped_column(Text, nullable=False)
     outcome: Mapped[str | None] = mapped_column(String(24), nullable=True)  # answered | prohibited | escalated | off_topic | unavailable
-    policy_decision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companion_policy_decisions.id", ondelete="SET NULL"), nullable=True)
+    policy_decision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companion_policy_decisions.id", ondelete="SET NULL"), nullable=True,
+                                                                index=True)
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

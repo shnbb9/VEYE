@@ -8,7 +8,7 @@ from app.db.session import SessionLocal
 from app.food.models import FoodDiaryEntry
 from app.food_choices import catalog
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, sign_in, sign_up, verify_member_email
 
 DIARY = "/api/v1/members/me/food-diary"
 EXPORT = "/api/v1/members/me/export"
@@ -60,6 +60,7 @@ def test_the_download_carries_food_choices_and_sprout_conversations_as_the_membe
     saved = member_client.put("/api/v1/members/me/food-choices/selections",
                               json={"sex": catalog.SEXES[0], "selections": {}, "write_ins": {}})
     assert saved.status_code == 200, saved.text
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     sent = member_client.post("/api/v1/companion/messages", json={"message": "What is a good breakfast?"})
     assert sent.status_code == 201, sent.text
     reply_id = sent.json()["reply_message_id"]

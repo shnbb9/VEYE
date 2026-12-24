@@ -20,7 +20,7 @@ from app.guided_flows.interpreter import interpret
 from app.guided_flows.member_state import MemberStateService
 from app.guided_flows.models import STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_DRAFT, GuidedFlow, MemberGuidedFlowSession
 from app.seed.knowledge import seed_knowledge
-from tests.conftest import sign_up
+from tests.conftest import sign_up, verify_member_email
 
 BASE = "/api/v1/companion/guided-flows"
 FT = f"{BASE}/first_time_user"
@@ -44,6 +44,7 @@ def member(client, flows):
     response = sign_up(client, email="asha.demo@demo.veye.test", first_name="Asha", last_name="Demo")
     assert response.status_code == 201, response.text
     client.account = response.json()["account"]
+    verify_member_email(client)     # Sprout writes for a proved address only (24 Dec 2026)
     return client
 
 

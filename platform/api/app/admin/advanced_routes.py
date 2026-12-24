@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session, selectinload
 
@@ -25,7 +26,8 @@ from app.admin.schemas import (
     SafetyAnalyticsOut,
     TraceRowOut,
 )
-from app.auth.principal import require_admin
+from app.admin.audit import record_audit
+from app.auth.principal import CurrentPrincipal, require_admin
 from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision
 from app.companion.settings import get_or_create_settings
 from app.core.config import Settings, reveal
@@ -33,6 +35,8 @@ from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
 from app.knowledge.service import SEARCH_FAILED, IndexNotReady, KnowledgeService
 from app.observability.models import AiTraceEvent
+from app.observability.retention import CHOICES, read_retention, write_retention
+from app.companion import retention as conversation_retention
 
 router = APIRouter(prefix="/api/v1/admin/companion/advanced", tags=["admin-advanced"], dependencies=[Depends(require_admin)])
 
@@ -77,6 +81,96 @@ def ai_monitoring(days: int = Query(default=30, ge=1, le=365), db: Session = Dep
         by_error=_count_by([e for e in events if e.error_category], "error_category"), feedback=_count_by([e for e in events if e.feedback], "feedback"),
         telemetry=runtime.telemetry.describe(), langfuse_status=runtime.langfuse_status, recent=[trace_row(e) for e in recent],
     )
+
+
+class RetentionChoice(BaseModel):
+    days: int
+    label: str
+
+
+class TraceRetentionOut(BaseModel):
+    days: int
+    label: str
+    choices: list[RetentionChoice]
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class TraceRetentionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: int
+
+
+def _retention_out(db: Session) -> TraceRetentionOut:
+    days, at, by = read_retention(db)
+    return TraceRetentionOut(days=days, label=CHOICES[days], choices=[RetentionChoice(days=d, label=l) for d, l in CHOICES.items()],
+                             updated_at=at, updated_by=by)
+
+
+@router.get("/ai-monitoring/retention", response_model=TraceRetentionOut)
+def trace_retention(db: Session = Depends(get_db)) -> TraceRetentionOut:
+    """How long trace logs are kept. Changed here, never deleted from here:
+    there is no route that removes traces on demand (owner, 24 Dec 2026)."""
+    return _retention_out(db)
+
+
+@router.put("/ai-monitoring/retention", response_model=TraceRetentionOut)
+def set_trace_retention(payload: TraceRetentionIn, principal: CurrentPrincipal = Depends(require_admin),
+                        db: Session = Depends(get_db)) -> TraceRetentionOut:
+    if payload.days not in CHOICES:
+        raise HTTPException(status_code=422, detail="Choose 1 month, 3 months, 6 months or 1 year.")
+    before, _, _ = read_retention(db)
+    write_retention(db, payload.days, by=principal.display_name)
+    record_audit(db, principal, "ai_trace_retention.set", "product_setting", "ai_trace_retention_days",
+                 {"days": payload.days, "previous_days": before})
+    db.commit()
+    return _retention_out(db)
+
+
+class ConversationRetentionChoice(BaseModel):
+    keep: str | int
+    label: str
+
+
+class ConversationRetentionOut(BaseModel):
+    keep: str | int
+    label: str
+    choices: list[ConversationRetentionChoice]
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class ConversationRetentionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # "until_account_deleted", or 30, 90, 180 or 365 (days since last used).
+    keep: str | int
+
+
+def _conversation_retention_out(db: Session) -> ConversationRetentionOut:
+    keep, at, by = conversation_retention.read_retention(db)
+    return ConversationRetentionOut(keep=keep, label=conversation_retention.CHOICES[keep],
+                                    choices=[ConversationRetentionChoice(keep=k, label=l) for k, l in conversation_retention.CHOICES.items()],
+                                    updated_at=at, updated_by=by)
+
+
+@router.get("/conversation-retention", response_model=ConversationRetentionOut)
+def sprout_conversation_retention(db: Session = Depends(get_db)) -> ConversationRetentionOut:
+    """How long Sprout conversations are kept. There is no route that
+    deletes a conversation on demand (owner, 24 Dec 2026)."""
+    return _conversation_retention_out(db)
+
+
+@router.put("/conversation-retention", response_model=ConversationRetentionOut)
+def set_sprout_conversation_retention(payload: ConversationRetentionIn, principal: CurrentPrincipal = Depends(require_admin),
+                                      db: Session = Depends(get_db)) -> ConversationRetentionOut:
+    if not conversation_retention.valid(payload.keep):
+        raise HTTPException(status_code=422, detail="Choose until the account is deleted, 1 month, 3 months, 6 months or 1 year.")
+    before, _, _ = conversation_retention.read_retention(db)
+    conversation_retention.write_retention(db, payload.keep, by=principal.display_name)
+    record_audit(db, principal, "conversation_retention.set", "product_setting", conversation_retention.RETENTION_KEY,
+                 {"keep": payload.keep, "previous": before})
+    db.commit()
+    return _conversation_retention_out(db)
 
 
 @router.get("/retrieval-diagnostics", response_model=RetrievalDiagnosticsOut)

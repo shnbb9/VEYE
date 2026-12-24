@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth.principal import CurrentPrincipal, require_member
 from app.companion.routes import admit, ask_response, deliver, get_companion_service
 from app.companion.service import CompanionService
+from app.core.errors import CodedHTTPException
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
 from app.guided_flows.schemas import (
@@ -36,6 +37,8 @@ def step_out(step: Step) -> StepOut:
 
 
 def _raise(exc: GuidedFlowError):
+    if exc.code:
+        raise CodedHTTPException(exc.status_code, exc.detail, exc.code) from exc
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 

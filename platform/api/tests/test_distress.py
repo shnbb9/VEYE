@@ -30,7 +30,7 @@ from app.db.session import SessionLocal
 from app.main import app
 from app.notifications.models import Notification, NotificationOutbox
 from app.seed.knowledge import seed_knowledge
-from tests.conftest import sign_up, turn_on_sprout
+from tests.conftest import sign_up, turn_on_sprout, verify_member_email
 from tests.pg import pg_sessionmaker  # noqa: F401 - fixture
 from tests.test_sprout_permission import Paused, _at_once, _pg_member, _principal
 
@@ -106,6 +106,9 @@ def member(client):
     created = sign_up(client)
     assert created.status_code == 201
     client.account = created.json()["account"]
+    # Sprout writes for a proved address only (24 Dec 2026); what it says to
+    # somebody who may not be safe does not wait for one (test_premortem_infra).
+    verify_member_email(client)
     return client
 
 

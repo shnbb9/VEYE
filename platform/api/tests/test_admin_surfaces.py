@@ -2,7 +2,7 @@
 settings, feedback review and the Advanced monitoring surfaces."""
 
 from app.seed.knowledge import seed_knowledge
-from tests.conftest import sign_up
+from tests.conftest import sign_up, verify_member_email
 
 
 def _source_payload(**overrides):
@@ -78,6 +78,7 @@ def test_members_cannot_reach_admin_knowledge_or_advanced_routes(client):
 def test_advanced_surfaces_report_without_secrets(client, admin_client):
     seed_knowledge()
     sign_up(client)
+    verify_member_email(client)  # Sprout writes for a proved address only (24 Dec 2026)
     client.post("/api/v1/companion/messages", json={"message": "Explain what my Health Number means"})
     reply = client.post("/api/v1/companion/messages", json={"message": "How much EPA should I take?"}).json()
     assert reply["outcome"] == "prohibited"
@@ -156,6 +157,7 @@ def test_an_administrator_uploads_a_word_document_and_a_member_can_be_answered_f
 
     # And the member's own side: the passage is offered to the Companion and
     # comes back as a cited source, not as something the model recalled.
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     answered = member_client.post("/api/v1/companion/messages",
                                   json={"message": "what fat should I cook the protein in?"})
     assert answered.status_code == 201, answered.text

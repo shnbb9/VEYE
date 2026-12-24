@@ -466,7 +466,10 @@ def switched(client):
 
 
 def test_sprout_does_not_answer_without_the_knowledge_it_should_have(switched, member_client):
+    from tests.conftest import verify_member_email
+
     provider, fake, model = switched
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     body = member_client.post(ASK, json={"message": "Explain what my Health Number means"}).json()
     assert body["outcome"] == "unavailable" and body["reply"].startswith("Sprout is not connected to a language model"), "not 'in a moment': it will be the same"
     assert model.requests == [] and fake.sent == [], "nothing was asked of anybody"

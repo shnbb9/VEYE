@@ -160,6 +160,9 @@ def test_another_members_companion_message_cannot_be_given_feedback():
     a = _member("iso.c@demo.veye.test")
     b = _member("iso.d@demo.veye.test")
     try:
+        from tests.conftest import verify_member_email
+
+        verify_member_email(a)  # Sprout writes for a proved address only (24 Dec 2026)
         sent = a.post("/api/v1/companion/messages", json={"message": "What should I eat today?"})
         assert sent.status_code == 201, sent.text
         # Feedback is left on Sprout's reply — what the console's Feedback

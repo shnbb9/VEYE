@@ -63,6 +63,13 @@ def sniff_photo_type(data: bytes) -> str | None:
     return None
 
 
+def utc_instant(at: datetime) -> str:
+    """The same text for the same instant, however the database hands it
+    back (SQLite drops the zone; a PostgreSQL session may use another). A
+    photo's version is a cache key now, so it must not change on re-reading."""
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
 def photo_version(user: UserAccount) -> str | None:
     if not user.photo_object_key or not user.photo_updated_at:
         return None
@@ -71,7 +78,7 @@ def photo_version(user: UserAccount) -> str | None:
     # explicit and so this keeps working where SHA-1 is disabled for security
     # use (FIPS mode), which it otherwise would not.
     return hashlib.sha1(
-        f"{user.photo_object_key}:{user.photo_updated_at.isoformat()}".encode(),
+        f"{user.photo_object_key}:{utc_instant(user.photo_updated_at)}".encode(),
         usedforsecurity=False,
     ).hexdigest()[:12]
 
