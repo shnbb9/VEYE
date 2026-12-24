@@ -49,7 +49,7 @@ test.describe.serial("Guided experiences", () => {
     await expect.poll(() => choices.evaluate((box) => [...box.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().right > box.getBoundingClientRect().right + 0.5).map((b) => b.textContent))).toEqual([]);
     await page.setViewportSize({ width: 1440, height: 900 });
     await choices.getByRole("button", { name: /why to/i }).click();
-    await expect(page.locator(".guided-bar")).toContainText("First-Time User · WHY TO");
+    await expect(page.locator(".guided-bar")).toContainText("Introduction to the Veye program · WHY TO");
 
     // A typed reply that maps to an option advances; nonsense asks for clarification.
     await reply(page, "hmm not sure what you mean");

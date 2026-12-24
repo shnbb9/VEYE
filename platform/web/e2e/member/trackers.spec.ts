@@ -94,7 +94,7 @@ test.describe.serial("Member trackers", () => {
     await page.locator("#bmi_height").fill("70");
     await page.locator("#bmi_fourth").fill("7");
     await page.getByRole("button", { name: "Save Measurements" }).click();
-    await expect(page.getByText(/calculation version/)).toBeVisible();
+    await expect(page.locator(".bmi-trend-note").filter({ hasText: /^Saved / })).toBeVisible();
     const saved = await history(page, "body-composition");
     expect(saved.history).toHaveLength(1);
     expect(saved.latest.bmi).toBeGreaterThan(20);

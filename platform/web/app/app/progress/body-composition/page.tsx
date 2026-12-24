@@ -234,7 +234,7 @@ function ResultCard({ latest, history, sex, onEdit }: { latest: BodyCompositionH
               ? COMMENTARY
               : `Your measurements were saved, but they fall ${latest.unavailable_reason ?? "outside the Veye body-fat table"}, so no body-fat percentage is reported. The table covers weight 120-300 lb and waist minus wrist 22-50 in for men, and the printed ranges for women.`}
           </p>
-          <p className="bmi-trend-note">Saved {formatUpd(latest.completed_at)} · calculation version {latest.calculation_version}</p>
+          <p className="bmi-trend-note">Saved {formatUpd(latest.completed_at)}</p>
         </div>
         {/* No sourced Body Fat % -> dose table exists, so the prototype hides its
             supplement block; it is not rendered here either. */}

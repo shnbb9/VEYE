@@ -27,7 +27,7 @@ type Row = Message & { pending?: boolean; typed?: boolean; guided?: boolean; wit
 const OUTCOME_NOTE: Record<string, string> = {
   prohibited: "Sprout does not give amounts or medical answers — a coach confirms those.",
   escalated: "Sprout handed this conversation to a person from the Veye team.",
-  off_topic: "That question is outside what Sprout can help with.",
+  // off_topic has no note: the reply itself already says it is outside what Sprout can help with.
   unavailable: "Sprout could not generate a reply just now.",
 };
 
@@ -317,7 +317,7 @@ function CompanionView() {
             <div className="guided-bar" role="status" aria-live="polite">
               <span className="guided-bar__label">
                 <span className="guided-bar__dot" aria-hidden="true" />
-                {step.flow_title}{step.section_title ? <> &middot; {step.section_title}</> : null}
+                {FLOW_LABEL[step.flow_key] ?? step.flow_title}{step.section_title ? <> &middot; {step.section_title}</> : null}
                 {step.status === "paused" && <> &middot; paused</>}
                 {step.status === "completed" && <> &middot; complete</>}
               </span>
@@ -390,7 +390,7 @@ function CompanionView() {
               </button>
               <div className="chat-add-menu" role="menu" hidden={!menuOpen}>
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void openFlow(PROGRESS_GUIDE_FLOW, "start"); }}>Progress Tracker Guide</button>
-                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void openFlow(FIRST_TIME_FLOW, "start"); }}>Introduction to Veye</button>
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void openFlow(FIRST_TIME_FLOW, "start"); }}>{FLOW_LABEL[FIRST_TIME_FLOW]}</button>
                 <button type="button" role="menuitem" onClick={() => router.push("/app/food-diary")}>Add a food diary entry</button>
                 <button type="button" role="menuitem" onClick={() => router.push("/app/mood")}>Log today&rsquo;s mood</button>
                 <button type="button" role="menuitem" onClick={() => router.push("/app/progress")}>View My Progress</button>
@@ -488,7 +488,8 @@ function BotRow({ row, content, typed, withoutHealth = false, onTypingChange, on
             {sourcesOpen && (
               <ul className="msg-sources__list">
                 {sources.map((source) => (
-                  <li key={source.chunk_id}>{source.title} <span className="msg-sources__meta">v{source.source_version} · match {Math.round(source.score * 100)}%</span></li>
+                  // The version and the retrieval score are the console's business; the member reads the title.
+                  <li key={source.chunk_id}>{source.title}</li>
                 ))}
               </ul>
             )}

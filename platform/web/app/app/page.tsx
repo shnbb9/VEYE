@@ -186,7 +186,7 @@ export default function MemberDashboard() {
             <h3>Daily Health tip</h3>
             {dailyTip === undefined && <p>&nbsp;</p>}
             {dailyTip && <TypedTip index={0}>{dailyTip}</TypedTip>}
-            {dailyTip === null && <p className="tip-muted">Veye has not published a daily tip yet. Tips are written and published in the Veye console and appear here the moment one goes live.</p>}
+            {dailyTip === null && <p className="tip-muted">There is no daily tip yet. When the Veye team shares one, it appears here.</p>}
           </div>
 
           <div className="card tip-card fade-in d4" data-testid="personal-tip">

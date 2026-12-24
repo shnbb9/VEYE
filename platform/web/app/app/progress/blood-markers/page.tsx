@@ -318,7 +318,7 @@ function HistoryPane({ entries }: { entries: BloodMarkersHistoryItem[] }) {
             ))}
           </tbody>
         </table>
-        <p className="bmi-trend-note" style={{ marginTop: 10 }}>Latest entry saved {formatUpd(latest.completed_at)} · calculation version {latest.calculation_version}</p>
+        <p className="bmi-trend-note" style={{ marginTop: 10 }}>Latest entry saved {formatUpd(latest.completed_at)}</p>
       </div>
 
       <div className="interp-guide">

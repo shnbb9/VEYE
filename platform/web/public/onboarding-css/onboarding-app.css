@@ -16,6 +16,14 @@ button.opt { width: 100%; text-align: center; letter-spacing: inherit; }
 /* Result actions are links and buttons alike; both take the pill treatment. */
 a.quiz__btn { text-decoration: none; }
 
+/* On a phone the 12 step numbers are 11px type scaled to 78% (8.6px), and the
+   "n/12" count sat under the track because the group was capped at 100% width.
+   The group keeps its 455px (scaled it fits a 390px screen), the numbers inside
+   the bar give way to the count, and the count is readable. */
+@media (max-width: 700px) { .quiz__progress { width: 455px; max-width: none; } }
+@media (max-width: 620px) { .pnum { display: none; } .quiz__count { font-size: 16px; line-height: 16px; } }
+@media (max-width: 380px) { .quiz__progress { transform: scale(.7); } }
+
 /* Saving a result (architecture V2 §2.1): the storage notice and its unticked
    box inside the approved gate, compact so the gate keeps its geometry. Shown
    only when an administrator has switched saving on; with retention at Never

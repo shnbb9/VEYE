@@ -102,7 +102,7 @@ function TeamSharing() {
 
           {permission.policy_version && permission.policy_version !== permission.current_policy_version && (
             <p className="settings-help" data-testid="health-sharing-older-terms">
-              You decided under an earlier version of the terms ({permission.policy_version}); the current version is {permission.current_policy_version}.
+              You decided under an earlier version of these terms. Your choice still stands; the words have been updated since.
             </p>
           )}
 

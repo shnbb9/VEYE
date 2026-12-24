@@ -116,7 +116,7 @@ export default function SimpleQuizPage() {
               <p className="result-desc" id="simpleResultDesc">{latest.progress_note}</p>
             </div>
             <Donut item={latest} />
-            <p className="sq-saved">Saved {formatUpd(latest.completed_at)} · calculation version {latest.calculation_version}</p>
+            <p className="sq-saved">Saved {formatUpd(latest.completed_at)}</p>
             <div className="result-actions">
               <button className="btn-ghost" id="simpleRetake" type="button" onClick={retake}>Re-take quiz</button>
               <Link className="btn-primary" id="simpleResultBack" href="/app/progress">Back to Progress</Link>

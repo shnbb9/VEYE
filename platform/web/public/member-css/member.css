@@ -527,6 +527,12 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
    the button's to keep the hero's geometry identical. */
 a.progress-hero__guide { line-height: normal; }
 
+/* My Progress: the "UPD: 12/24/26" chip was 8px type (Figma dash-2a). It keeps
+   its place, overhanging the card's right edge, and grows to fit 11px words. */
+.module-upd { width: auto; min-width: 68px; height: 20px; padding: 0 9px; font-size: 11px; letter-spacing: .2px;
+  text-transform: none; color: #3B4A26; white-space: nowrap; }
+.module-upd--none { color: #5E6B4E; }
+
 /* ---- Fitness library (15 Nov 2026): the prototype's preview frame made real.
    A video player needs 16:9 where the static banner was a wide crop; cards are
    buttons that play in the big player; more than nine videos page. ---------- */
@@ -614,11 +620,13 @@ a.progress-hero__guide { line-height: normal; }
    where they are and only the conversation moves. The top is compact here:
    the bar's 60px WordPress top margin and the 80px avatar were 140px before
    the first word of the conversation; the heading and the status share one
-   line. Every other page keeps the WordPress top. */
+   line. Other pages share the compact bar but scroll as a page. */
 .main--chat { overflow: hidden; }
-.main--chat > .topbar { padding-top: 14px; padding-bottom: 10px; }
-.main--chat .topbar .avatar { width: 52px; height: 52px; right: -6px; }
-.main--chat .topbar .avatar--initial { font-size: 22px; }
+/* The compact bar is on every member page (owner, 24 Dec 2026), with a
+   background so what scrolls under it does not show through. */
+.main > .topbar { padding-top: 14px; padding-bottom: 10px; background: var(--cream-warm); }
+.topbar .avatar { width: 52px; height: 52px; right: -6px; }
+.topbar .avatar--initial { font-size: 22px; }
 .main--chat > .content { padding-top: 2px; padding-bottom: 16px; }
 .main--chat .bot-hero { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 12px; }
 .main--chat .bot-hero-text { flex: 0 1 auto; }
@@ -630,9 +638,9 @@ a.progress-hero__guide { line-height: normal; }
   .app:has(.main--chat) { height: calc(100dvh - 5px); }
 }
 @media (max-width: 880px) {
-  .main--chat > .topbar { padding: 8px 12px 6px; gap: 10px; }
-  .main--chat .topbar .avatar { width: 40px; height: 40px; right: -4px; }
-  .main--chat .topbar .avatar--initial { font-size: 17px; }
+  .main > .topbar { padding: 8px 12px 6px; gap: 10px; }
+  .topbar .avatar { width: 40px; height: 40px; right: -4px; }
+  .topbar .avatar--initial { font-size: 17px; }
   .main--chat > .content { padding: 4px 12px 10px; }
   .main--chat .bot-hero h1 { font-size: 18px; line-height: 1.25; }
 }

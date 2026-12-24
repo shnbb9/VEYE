@@ -213,8 +213,8 @@ test.describe("health sharing settings in the browser", () => {
       // The member's decision stands, and Settings says it was made against earlier words.
       await open(page, "/app/settings");
       await expect(page.getByTestId("health-sharing-state")).toContainText("Shared with the Veye team");
-      await expect(page.getByTestId("health-sharing-older-terms")).toContainText(original.terms.label);
-      await expect(page.getByTestId("health-sharing-older-terms")).toContainText(after.terms.label);
+      await expect(page.getByTestId("health-sharing-older-terms")).toContainText("earlier version of these terms");
+      await expect(page.getByTestId("health-sharing-older-terms")).not.toContainText(after.terms.label);
       const history = page.getByTestId("health-sharing-history");
       await expect(history).toContainText("asked to see your results");
       await expect(history).toContainText("You started sharing your results");

@@ -103,7 +103,7 @@ function ProgressModule({ title, desc, updated, error, href, viz }: {
     <div className="progress-module">
       {/* "UPD: 06/24/24" used to show for every module, saved or not. That was a
           Figma sample date; an unsaved module reads "Not started". */}
-      <span className={`module-upd${updated ? "" : " module-upd--none"}`}>{updated ? `UPD: ${formatUpd(updated)}` : "Not started"}</span>
+      <span className={`module-upd${updated ? "" : " module-upd--none"}`}>{updated ? `Updated ${formatUpd(updated)}` : "Not started"}</span>
       <div className="module-title">{title}</div>
       <div className="module-desc">{desc}</div>
       {error && <p className="module-desc" role="alert" style={{ color: "#C0492F" }}>{error}</p>}
@@ -208,7 +208,7 @@ function HealthNumberCard({ state }: { state: Loaded<HealthNumberHistory> }) {
   const latest = state.data?.latest ?? null;
   const taken = latest !== null;
   const bucket = taken ? latest.bucket : "none";
-  const chip = taken ? `UPD: ${formatUpd(latest.completed_at)}` : state.error ? "Unavailable" : state.data ? "Not taken" : "Loading";
+  const chip = taken ? `Updated ${formatUpd(latest.completed_at)}` : state.error ? "Unavailable" : state.data ? "Not taken" : "Loading";
   return (
     <aside className={`hn-card hn-card--${bucket}`}>
       <span className={`module-upd${taken ? "" : " module-upd--none"}`}>{chip}</span>
