@@ -22,6 +22,7 @@ from app.food import estimate as estimates
 from app.food.estimate import ESTIMATE_VERSION, MacroEstimate, day_feedback, estimate
 from app.food.models import FEELINGS, FoodDiaryDay, FoodDiaryEntry
 from app.food.photos import MealPhotoError, MealPhotoService, meal_photo_version
+from app.storage.photo_http import photo_response
 from app.storage.media_changes import committed_with
 from app.storage.remote_image import RemoteImageFetcher
 
@@ -338,16 +339,16 @@ def remove_meal_photo(meal_id: UUID, principal: CurrentPrincipal = Depends(requi
 
 
 @router.get("/{meal_id}/photo")
-def meal_photo(meal_id: UUID, size: Literal["full", "thumb"] = "full", principal: CurrentPrincipal = Depends(require_member),
-               db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime)) -> Response:
+def meal_photo(meal_id: UUID, request: Request, size: Literal["full", "thumb"] = "full",
+               principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+               runtime: Runtime = Depends(get_runtime)) -> Response:
     assert principal.member_id is not None
     row = _own_meal(db, principal.member_id, meal_id)
+    db.commit()  # the transaction ends before the picture is fetched: no connection waits on storage
     try:
-        data, content_type = _photos(db, runtime).read(row, size)
+        return photo_response(request, meal_photo_version(row), size, lambda: _photos(db, runtime).read(row, size))
     except MealPhotoError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return Response(content=data, media_type=content_type,
-                    headers={"Cache-Control": "private, max-age=0, must-revalidate", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/days/{entry_date}/save", response_model=DayOut)

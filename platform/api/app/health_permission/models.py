@@ -120,7 +120,7 @@ class MemberHealthPermissionEvent(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     permission_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("member_health_permissions.id", ondelete="CASCADE"),
-                                                     nullable=False)
+                                                     nullable=False, index=True)
     member_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     from_state: Mapped[str] = mapped_column(String(16), nullable=False)
     to_state: Mapped[str] = mapped_column(String(16), nullable=False)

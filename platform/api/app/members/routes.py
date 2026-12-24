@@ -29,7 +29,8 @@ from app.core.rate_limit import RateLimiter, client_address
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
 from app.members.photo_crop import CropIn, form_crop
-from app.members.service import MemberProfileService, ProfileError
+from app.members.service import MemberProfileService, ProfileError, photo_version
+from app.storage.photo_http import photo_response
 from app.storage.media_changes import committed_with
 
 router = APIRouter(prefix="/api/v1/members/me", tags=["member-account"])
@@ -113,17 +114,17 @@ def remove_photo(principal: CurrentPrincipal = Depends(require_member), db: Sess
 
 
 @router.get("/photo")
-def my_photo(size: str = "full", principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+def my_photo(request: Request, size: str = "full", principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
              service: MemberProfileService = Depends(_service)) -> Response:
     """`original` is the picture the crop editor works on — the owner's own,
     and only through this route."""
     user = _user(db, principal)
+    db.commit()  # the transaction ends before the picture is fetched: no connection waits on storage
     variant: Literal["full", "thumb", "original"] = "thumb" if size == "thumb" else "original" if size == "original" else "full"
     try:
-        data, content_type = service.read_photo(user, variant)
+        return photo_response(request, photo_version(user), variant, lambda: service.read_photo(user, variant))
     except ProfileError as exc:
         _raise(exc)
-    return Response(content=data, media_type=content_type, headers={"Cache-Control": "private, max-age=0, must-revalidate"})
 
 
 @router.get("/export")

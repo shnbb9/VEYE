@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, decide_sharing, held_join_beta, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, decide_sharing, held_join_beta, sign_in, sign_up, verify_member_email
 
 # A real 1x1 PNG. The one here before had a bad IDAT checksum; nothing
 # noticed until uploads were decoded rather than sniffed (V2 §5.3).
@@ -301,6 +301,7 @@ def test_an_empty_sprout_conversation_is_not_listed_in_the_console(member_client
     feed = admin_client.get("/api/v1/admin/overview").json()["recent_activity"]
     assert not [row for row in feed if row["kind"] == "companion" and row["member_id"] == member_id]
 
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     assert member_client.post("/api/v1/companion/messages", json={"message": "What is inflammation?"}).status_code == 201
     spoken = admin_client.get(f"/api/v1/admin/members/{member_id}").json()["conversations"]
     assert len(spoken) == 1 and spoken[0]["message_count"] >= 2

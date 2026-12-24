@@ -35,7 +35,15 @@ class ConversationOut(BaseModel):
     started_at: datetime
     message_count: int
     flagged: bool
+    # The newest PAGE_SIZE messages, oldest first; `has_earlier` says there
+    # are more before them (GET .../conversations/{id}/messages?before=).
     messages: list[MessageOut]
+    has_earlier: bool = False
+
+
+class MessagePageOut(BaseModel):
+    messages: list[MessageOut]
+    has_earlier: bool
 
 
 class QuickPromptOut(BaseModel):
@@ -52,6 +60,9 @@ class CompanionSessionOut(BaseModel):
     conversation: ConversationOut
     provider: str
     model: str | None
+    # False: Sprout answers only from fixed words until the address is proved,
+    # so the screen can say so before anybody types.
+    email_verified: bool = True
 
 
 class AskRequest(BaseModel):

@@ -33,7 +33,8 @@ from app.db.session import get_db
 from app.members.models import Member
 from app.members.photo_crop import CropIn, form_crop
 from app.storage.media_changes import committed_with
-from app.members.service import MemberProfileService, ProfileError
+from app.members.service import MemberProfileService, ProfileError, photo_version
+from app.storage.photo_http import photo_response
 
 router = APIRouter(prefix="/api/v1/admin/account", tags=["admin-account"], dependencies=[Depends(require_admin)])
 # Other administrators' pictures, read-only, for the Administrators list.
@@ -103,22 +104,21 @@ def _photos(db: Session, runtime: Runtime) -> MemberProfileService:
     return MemberProfileService(db, runtime.media_store, photo_max_bytes=runtime.settings.profile_photo_max_bytes)
 
 
-def _photo_response(data: bytes, content_type: str) -> Response:
-    return Response(content=data, media_type=content_type,
-                    headers={"Cache-Control": "private, max-age=0, must-revalidate", "X-Content-Type-Options": "nosniff"})
+def _photo_response(request: Request, db: Session, runtime: Runtime, user: UserAccount, size: str) -> Response:
+    try:
+        return photo_response(request, photo_version(user), size, lambda: _photos(db, runtime).read_photo(user, size))
+    except ProfileError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.get("/photo")
-def my_photo(size: Literal["full", "thumb", "original"] = "full", principal: CurrentPrincipal = Depends(require_admin),
+def my_photo(request: Request, size: Literal["full", "thumb", "original"] = "full", principal: CurrentPrincipal = Depends(require_admin),
              db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime)) -> Response:
     """The signed-in administrator's own picture; `original` feeds their crop
     editor and is never served for anyone else."""
     user = _user(db, principal)
-    try:
-        data, content_type = _photos(db, runtime).read_photo(user, size)
-    except ProfileError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return _photo_response(data, content_type)
+    db.commit()  # the transaction ends before the picture is fetched: no connection waits on storage
+    return _photo_response(request, db, runtime, user, size)
 
 
 @router.post("/photo", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
@@ -176,18 +176,15 @@ def remove_my_photo(principal: CurrentPrincipal = Depends(require_admin), db: Se
 
 
 @peers_router.get("/{user_id}/photo")
-def administrator_photo(user_id: UUID, size: Literal["full", "thumb"] = "thumb", db: Session = Depends(get_db),
+def administrator_photo(user_id: UUID, request: Request, size: Literal["full", "thumb"] = "thumb", db: Session = Depends(get_db),
                         runtime: Runtime = Depends(get_runtime)) -> Response:
     """Another administrator's picture, for the Administrators list. Only an
     account that holds console access is served here — never a member's."""
     user = db.get(UserAccount, user_id)
     if user is None or not user.admin_access:
         raise HTTPException(status_code=404, detail="No such administrator.")
-    try:
-        data, content_type = _photos(db, runtime).read_photo(user, size)
-    except ProfileError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return _photo_response(data, content_type)
+    db.commit()  # the transaction ends before the picture is fetched: no connection waits on storage
+    return _photo_response(request, db, runtime, user, size)
 
 
 # ---- an administrator's OWN member profile (architecture V2 §5.2) -----------------------

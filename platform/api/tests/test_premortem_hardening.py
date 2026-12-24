@@ -17,7 +17,7 @@ from app.core.config import Settings
 from app.core.runtime import get_runtime
 from app.db.session import SessionLocal, engine_options
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up, verify_member_email
 
 
 # ---- probes ------------------------------------------------------------------------
@@ -226,6 +226,7 @@ def test_a_failed_sprout_request_gives_its_idempotency_key_back(member_client, m
         raise CompanionError(503, "Sprout is not available right now.")
 
     monkeypatch.setattr(CompanionService, "ask", broken)
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     body = {"message": "What should I eat before a run?", "idempotency_key": "retry-me-0001"}
     assert member_client.post("/api/v1/companion/messages", json=body).status_code == 503
     monkeypatch.undo()

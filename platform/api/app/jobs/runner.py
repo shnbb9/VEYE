@@ -75,18 +75,39 @@ def _housekeeping(db: Session, dry_run: bool) -> dict:
               "idempotency_records": prune_idempotency_records(db),
               "sign_in_attempts": prune_sign_in_attempts(db, settings)}
     counts.update(prune_dead_credentials(db, settings))
+    counts["ai_trace_events"] = _prune_ai_traces(db)
+    counts.update({f"companion_{k}": v for k, v in _prune_companion_conversations(db, dry_run).items()})
     db.flush()
     return counts
+
+
+def _prune_companion_conversations(db: Session, dry_run: bool) -> dict:
+    """Sprout conversations idle for longer than the console's setting (kept
+    until the account is deleted unless somebody chooses a period). Never one
+    that was handed to a person. Commits a batch at a time."""
+    from app.companion.retention import prune_conversations
+
+    return prune_conversations(db, dry_run=dry_run)
+
+
+def _prune_ai_traces(db: Session) -> int:
+    """Sprout's trace logs older than the period chosen in the console
+    (Companion -> Advanced -> AI Monitoring; one year until somebody chooses)."""
+    from app.observability.retention import prune_ai_traces
+
+    return prune_ai_traces(db)
 
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
-def _refuse_laptop_settings() -> None:
+def _refuse_laptop_settings(settings=None) -> None:
     """A production job with a setting nobody passed runs on the development
     default: retried emails would go to a mail server on 127.0.0.1 with links
-    to localhost in them. Failing loudly is the better night."""
-    from app.core.config import settings
+    to localhost in them. Failing loudly is the better night. The API runs the
+    same check when it starts (`app.main.lifespan`)."""
+    if settings is None:
+        from app.core.config import settings
 
     if not settings.is_production:
         return
@@ -101,6 +122,12 @@ def _refuse_laptop_settings() -> None:
         local.append("VEYE_MEDIA_OBJECT_STORE")
     if settings.knowledge_object_store == "local":
         local.append("VEYE_KNOWLEDGE_OBJECT_STORE")
+    from app.core.config import Settings
+
+    # The key that turns member ids into telemetry pseudonyms: the one in this
+    # public repository makes them reversible by anybody who reads it.
+    if settings.telemetry_pseudonym_key.get_secret_value() == Settings.model_fields["telemetry_pseudonym_key"].default.get_secret_value():
+        local.append("VEYE_TELEMETRY_PSEUDONYM_KEY")
     if local:
         raise RuntimeError("Not configured for production: " + ", ".join(local) + " still has its development default.")
 
@@ -127,6 +154,11 @@ JOBS: dict[str, JobFn] = {
     "process-erasures": _process_erasures,
     "housekeeping": _housekeeping,
 }
+# The order `run all` and the local loop use. Privacy work first; email last,
+# because the one job that waits on somebody else's server (an SMTP relay that
+# hangs) must not be able to keep erasures, retention or housekeeping waiting.
+SCHEDULE: tuple[str, ...] = ("process-erasures", "purge-prospects", "housekeeping", "daily-tip", "deliver-outbox")
+assert set(SCHEDULE) == set(JOBS), "every scheduled job has a place in SCHEDULE"
 # Run on demand (`python -m app.jobs run replay-erasures`) as part of every
 # restore runbook, not on a schedule: it reads the whole ledger.
 ON_DEMAND: dict[str, JobFn] = {
@@ -196,7 +228,7 @@ class JobLoop:
 
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
-            for job in JOBS:
+            for job in SCHEDULE:
                 try:
                     run_job(self.session_factory, job, triggered_by="in-process loop")
                 except Exception:  # pragma: no cover - run_job records its own failures

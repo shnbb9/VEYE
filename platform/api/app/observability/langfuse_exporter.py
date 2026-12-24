@@ -4,7 +4,11 @@ Disabled unless `VEYE_LANGFUSE_ENABLED=true` and both keys are present. The
 exporter receives only the already-masked payload from `TelemetryRecorder`;
 as a second line of defence the Langfuse client is constructed with a `mask`
 callback that scrubs every value the SDK is about to send. Any SDK failure is
-logged and swallowed — Sprout never depends on Langfuse being reachable."""
+logged and swallowed — Sprout never depends on Langfuse being reachable.
+
+Nothing here waits for the network: the SDK sends from its own background
+thread in batches, and flushes when the process exits. A `flush()` per turn
+made every Sprout answer wait for Langfuse."""
 
 from __future__ import annotations
 
@@ -68,7 +72,6 @@ class LangfuseTraceExporter:
             span.update(output={"safety_result": payload["safety_result"], "policy_outcome": payload["policy"]["outcome"]})
         finally:
             span.end()
-        self.client.flush()
         return getattr(span, "trace_id", None)
 
     def record_feedback(self, trace_id: str, external_id: str | None, rating: str, value: float) -> None:
@@ -76,7 +79,6 @@ class LangfuseTraceExporter:
             return
         self.client.create_score(name="member_feedback", value=value, trace_id=external_id, data_type="NUMERIC",
                                  comment=rating)
-        self.client.flush()
 
     def describe(self) -> dict[str, object]:
         return {"exporter": self.name, "configured": True}

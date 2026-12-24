@@ -57,6 +57,9 @@ def _make_active_source(tmp_path):
 
 
 def _ask(member_client) -> dict:
+    from tests.conftest import verify_member_email
+
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     response = member_client.post("/api/v1/companion/messages", json={"message": QUESTION})
     assert response.status_code == 201, response.text
     return response.json()

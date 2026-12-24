@@ -46,7 +46,9 @@ def meal_photo_version(row: FoodDiaryEntry) -> str | None:
     """Changes whenever the photo does: a cache key for its URL, not a secret."""
     if not row.photo_object_key or not row.photo_updated_at:
         return None
-    return hashlib.sha1(f"{row.photo_object_key}:{row.photo_updated_at.isoformat()}".encode(),
+    from app.members.service import utc_instant
+
+    return hashlib.sha1(f"{row.photo_object_key}:{utc_instant(row.photo_updated_at)}".encode(),
                         usedforsecurity=False).hexdigest()[:12]
 
 

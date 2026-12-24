@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.dependencies import get_notification_service
@@ -14,6 +15,7 @@ from app.companion.schemas import (
     FeedbackOut,
     FeedbackRequest,
     MessageOut,
+    MessagePageOut,
     QuickPromptOut,
     SourceOut,
 )
@@ -24,7 +26,8 @@ from pydantic import BaseModel
 from app.core.idempotency import Idempotency, Replay
 from app.core.rate_limit import RateLimiter, client_address
 from app.companion.personal_tip import PersonalTipService
-from app.companion.service import CompanionError, CompanionReply, CompanionService
+from app.companion.service import CompanionError, CompanionReply, CompanionService, unverified_error
+from app.core.errors import CodedHTTPException
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import SessionLocal, get_db
 from app.notifications.service import NotificationService
@@ -50,24 +53,42 @@ def message_out(message: CompanionMessage) -> MessageOut:
     )
 
 
-def loaded_for_display(db: Session, conversation_id: UUID) -> CompanionConversation:
-    """The conversation as it now stands, with every message's sources and
-    feedback in two more queries, instead of two per message: the whole
-    conversation is shown on every app open and it has no length limit."""
-    return (db.query(CompanionConversation)
-            .options(selectinload(CompanionConversation.messages).selectinload(CompanionMessage.sources),
-                     selectinload(CompanionConversation.messages).selectinload(CompanionMessage.feedback))
-            .populate_existing()
-            .filter(CompanionConversation.id == conversation_id)
-            .one())
+PAGE_SIZE = 50
 
 
-def conversation_out(conversation: CompanionConversation) -> ConversationOut:
+def message_page(db: Session, conversation_id: UUID, *, before: CompanionMessage | None = None,
+                 limit: int = PAGE_SIZE) -> tuple[list[CompanionMessage], bool]:
+    """Up to `limit` messages before `before` (the newest when None), oldest
+    first, and whether there are earlier ones. Sources and feedback come in two
+    more queries, not two per message. A conversation has no length limit, so
+    it is never loaded whole."""
+    query = (db.query(CompanionMessage)
+             .options(selectinload(CompanionMessage.sources), selectinload(CompanionMessage.feedback))
+             .populate_existing()
+             .filter(CompanionMessage.conversation_id == conversation_id))
+    if before is not None:
+        query = query.filter(or_(CompanionMessage.created_at < before.created_at,
+                                 and_(CompanionMessage.created_at == before.created_at, CompanionMessage.id < before.id)))
+    rows = query.order_by(CompanionMessage.created_at.desc(), CompanionMessage.id.desc()).limit(limit + 1).all()
+    return list(reversed(rows[:limit])), len(rows) > limit
+
+
+def loaded_for_display(db: Session, conversation_id: UUID) -> tuple[CompanionConversation, list[CompanionMessage], bool]:
+    """The conversation as it now stands, with its newest messages."""
+    conversation = db.query(CompanionConversation).populate_existing().filter(CompanionConversation.id == conversation_id).one()
+    messages, earlier = message_page(db, conversation_id)
+    return conversation, messages, earlier
+
+
+def conversation_out(loaded: tuple[CompanionConversation, list[CompanionMessage], bool]) -> ConversationOut:
+    conversation, messages, earlier = loaded
     return ConversationOut(id=conversation.id, started_at=conversation.started_at, message_count=conversation.message_count,
-                           flagged=conversation.flagged, messages=[message_out(m) for m in conversation.messages])
+                           flagged=conversation.flagged, messages=[message_out(m) for m in messages], has_earlier=earlier)
 
 
 def _raise(exc: CompanionError):
+    if exc.code:
+        raise CodedHTTPException(exc.status_code, exc.detail, exc.code) from exc
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
@@ -78,13 +99,14 @@ def session(principal: CurrentPrincipal = Depends(require_member), db: Session =
     returning = conversation.message_count > 0 or service.has_previous_conversations(principal)
     settings = service.settings
     db.commit()
-    conversation = loaded_for_display(db, conversation.id)
+    loaded = loaded_for_display(db, conversation.id)
     return CompanionSessionOut(
         enabled=settings.enabled, name=settings.name,
         welcome=settings.returning_welcome if returning else settings.welcome,
         quick_prompts=[QuickPromptOut(id=p["id"], label=p["label"], prompt=p["prompt"]) for p in settings.quick_prompts if p.get("active", True)],
-        conversation=conversation_out(conversation),
+        conversation=conversation_out(loaded),
         provider=service.llm.name, model=getattr(service.llm, "model", None),
+        email_verified=principal.email_verified,
     )
 
 
@@ -179,6 +201,25 @@ def feedback(message_id: UUID, payload: FeedbackRequest, principal: CurrentPrinc
     return FeedbackOut(rating=row.rating, reason=row.reason, comment=row.comment, submitted_at=row.submitted_at)
 
 
+@router.get("/conversations/{conversation_id}/messages", response_model=MessagePageOut)
+def earlier_messages(conversation_id: UUID, before: UUID = Query(..., description="the id of the oldest message already shown"),
+                     limit: int = Query(default=PAGE_SIZE, ge=1, le=PAGE_SIZE),
+                     principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+                     service: CompanionService = Depends(get_companion_service)) -> MessagePageOut:
+    """The messages before one already shown, in the member's own
+    conversation only (another member's, or a message from another
+    conversation, is "not found")."""
+    try:
+        conversation = service.conversation_for_member(principal, conversation_id)
+    except CompanionError as exc:
+        _raise(exc)
+    cursor = db.get(CompanionMessage, before)
+    if cursor is None or cursor.conversation_id != conversation.id:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    messages, earlier = message_page(db, conversation.id, before=cursor, limit=limit)
+    return MessagePageOut(messages=[message_out(m) for m in messages], has_earlier=earlier)
+
+
 @router.post("/conversations/clear", response_model=ConversationOut)
 def clear(principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
           service: CompanionService = Depends(get_companion_service)) -> ConversationOut:
@@ -204,6 +245,8 @@ def personal_tip(principal: CurrentPrincipal = Depends(require_member), db: Sess
                  runtime: Runtime = Depends(get_runtime)) -> PersonalTipOut:
     """Cached per member and regenerated only when their own summaries move or
     the tip gets old — a dashboard refresh never costs a model call."""
+    if not principal.email_verified:
+        _raise(unverified_error())
     # A cached tip is free, so the limit is only spent when one would be
     # written: this guards the regeneration path, not the read.
     tip = PersonalTipService(db, runtime.llm, limiter=RateLimiter(db),

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.models import UserAccount
@@ -174,11 +175,27 @@ def _level_of(rule: str | None) -> str:
     return SELF_HARM if rule in CRISIS_FLOOR else DISTRESS
 
 
+# Earlier turns are read this many at a time, newest first (see _history).
+HISTORY_PAGE = 50
+
+
 class CompanionError(Exception):
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(self, status_code: int, detail: str, code: str | None = None) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.code = code
+
+
+# Sprout writes with a model only for an account whose address is proved
+# (owner, 24 Dec 2026). `code` is what the web reads; the words are shown.
+EMAIL_UNVERIFIED = "email_unverified"
+VERIFY_TO_TALK = ("Please verify your email address to talk with Sprout. We've sent you a link; "
+                  "you can send it again from here.")
+
+
+def unverified_error() -> CompanionError:
+    return CompanionError(403, VERIFY_TO_TALK, code=EMAIL_UNVERIFIED)
 
 
 @dataclass(frozen=True)
@@ -260,6 +277,11 @@ class CompanionService:
         assessment = self.assess(principal, text)
         if not self.settings.enabled and not assessment.urgent:
             raise CompanionError(503, "Sprout is switched off at the moment.")
+        # Only what a model would write waits for a proved address: whatever is
+        # answered from fixed words (somebody who may not be safe, a hand-over,
+        # support) is answered all the same.
+        if not principal.email_verified and self.asks_a_model(assessment):
+            raise unverified_error()
 
         try:
             conversation = (self.conversation_for_member(principal, conversation_id) if conversation_id
@@ -555,32 +577,60 @@ class CompanionService:
         left out: an answer Sprout gave yesterday is still their information in
         front of it today. What somebody said when they were not all right is
         never put in a prompt."""
-        # The policy decision is read for every earlier message below: loaded
-        # with them, not one query per message on every turn.
-        earlier = (self.db.query(CompanionMessage)
-                   .options(selectinload(CompanionMessage.policy_decision))
-                   .filter(CompanionMessage.conversation_id == conversation.id, CompanionMessage.id != member_message.id,
-                           CompanionMessage.role.in_(("member", "sprout")))
-                   .order_by(CompanionMessage.created_at).all())
-        if any(m.from_records for m in earlier) and not self.context_service.may_use(principal):
-            earlier = [m for m in earlier if not m.from_records]
-        earlier = [m for m in earlier if m.policy_decision is None or m.policy_decision.outcome not in (OUTCOME_ESCALATE, OUTCOME_SUPPORT)]
-        kept = earlier[-limit:]
+        # Newest first, a page at a time, until `limit` turns are kept: the
+        # same turns as reading the whole conversation, without reading it.
+        # The policy decision comes with each page, not one query per message.
+        base = (self.db.query(CompanionMessage)
+                .options(selectinload(CompanionMessage.policy_decision))
+                .filter(CompanionMessage.conversation_id == conversation.id, CompanionMessage.id != member_message.id,
+                        CompanionMessage.role.in_(("member", "sprout")))
+                .order_by(CompanionMessage.created_at.desc(), CompanionMessage.id.desc()))
+        may_use: bool | None = None
+        kept: list[CompanionMessage] = []
+        offset = 0
+        while len(kept) < limit:
+            page = base.offset(offset).limit(HISTORY_PAGE).all()
+            for m in page:
+                if m.from_records:
+                    if may_use is None:
+                        may_use = self.context_service.may_use(principal)
+                    if not may_use:
+                        continue
+                if m.policy_decision is not None and m.policy_decision.outcome in (OUTCOME_ESCALATE, OUTCOME_SUPPORT):
+                    continue
+                kept.append(m)
+                if len(kept) == limit:
+                    break
+            if len(page) < HISTORY_PAGE:
+                break
+            offset += HISTORY_PAGE
+        kept.reverse()
         turns = [(m.role, as_written(m.content, principal.first_name) if m.role == "sprout" else m.content) for m in kept]
-        return turns, any(m.from_records for m in kept), self._quotes_the_client(earlier)
+        if may_use is None and self._recalls_records(conversation, member_message):
+            may_use = self.context_service.may_use(principal)
+        return turns, any(m.from_records for m in kept), self._quotes_the_client(conversation, member_message, may_use is not False)
 
-    def _quotes_the_client(self, earlier: list[CompanionMessage]) -> bool:
+    def _recalls_records(self, conversation: CompanionConversation, member_message: CompanionMessage) -> bool:
+        return self.db.query(CompanionMessage.id).filter(
+            CompanionMessage.conversation_id == conversation.id, CompanionMessage.id != member_message.id,
+            ~CompanionMessage.not_from_records()).first() is not None
+
+    def _quotes_the_client(self, conversation: CompanionConversation, member_message: CompanionMessage, may_use: bool) -> bool:
         """A reply may repeat what it was written from, and the replies after
         it may repeat that: so the whole conversation is looked at, not only
         what still fits. Fixed words repeat nothing, whatever had been found.
-        A source that is not known any more is taken to be the client's."""
-        replies = [m.id for m in earlier if m.role == "sprout" and m.outcome == OUTCOME_ANSWERED]
-        if not replies:
-            return False
-        sources = (self.db.query(CompanionMessageSource.source_id, KnowledgeSource.is_synthetic)
+        A source that is not known any more is taken to be the client's. A
+        reply written from the member's records counts only while it may be
+        used. One EXISTS over the conversation, not the conversation loaded."""
+        replies = (self.db.query(CompanionMessageSource.id)
+                   .join(CompanionMessage, CompanionMessage.id == CompanionMessageSource.message_id)
                    .outerjoin(KnowledgeSource, KnowledgeSource.id == CompanionMessageSource.source_id)
-                   .filter(CompanionMessageSource.message_id.in_(replies)))
-        return any(not synthetic for _, synthetic in sources)
+                   .filter(CompanionMessage.conversation_id == conversation.id, CompanionMessage.id != member_message.id,
+                           CompanionMessage.role == "sprout", CompanionMessage.outcome == OUTCOME_ANSWERED,
+                           or_(KnowledgeSource.id.is_(None), KnowledgeSource.is_synthetic.is_(False))))
+        if not may_use:
+            replies = replies.filter(CompanionMessage.not_from_records())
+        return replies.first() is not None
 
     @staticmethod
     def _used(trace: CompanionTrace, response: LLMResponse) -> None:

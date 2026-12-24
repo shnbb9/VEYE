@@ -36,6 +36,23 @@ log = logging.getLogger("veye.storage.gcs")
 # the worker thread lived on.
 READ_TIMEOUT = (3, 15)
 WRITE_TIMEOUT = (3, 30)
+# And the retries around them: the library's DEFAULT_RETRY keeps trying for
+# 120 s. A read gives up after 20 s in all, a write after 45 s.
+READ_RETRY_SECONDS = 20.0
+WRITE_RETRY_SECONDS = 45.0
+
+
+def bounded_retry(seconds: float):
+    """The library's own retry policy (which errors, what backoff) with a
+    shorter overall deadline. None when the optional extra is not installed;
+    then nothing can reach a bucket anyway (an injected test client excepted)."""
+    try:
+        from google.cloud.storage.retry import DEFAULT_RETRY
+    except ImportError:
+        return None
+    if hasattr(DEFAULT_RETRY, "with_timeout"):
+        return DEFAULT_RETRY.with_timeout(seconds)
+    return DEFAULT_RETRY.with_deadline(seconds)  # google-api-core before 2.17
 
 
 def is_not_found(exc: Exception) -> bool:
@@ -62,6 +79,12 @@ class GcsObjectStorage:
         self.prefix = prefix.strip("/")
         self._client = client
         self._bucket = None
+        self._reads = self._options(READ_TIMEOUT, bounded_retry(READ_RETRY_SECONDS))
+        self._writes = self._options(WRITE_TIMEOUT, bounded_retry(WRITE_RETRY_SECONDS))
+
+    @staticmethod
+    def _options(timeout, retry) -> dict:
+        return {"timeout": timeout, **({"retry": retry} if retry is not None else {})}
 
     def _ensure_bucket(self):
         if self._bucket is not None:
@@ -84,7 +107,7 @@ class GcsObjectStorage:
     # ---- ObjectStorage -------------------------------------------------------
     def put(self, key: str, data: bytes, content_type: str) -> StoredObject:
         blob = self._ensure_bucket().blob(self._blob_name(key))
-        blob.upload_from_string(data, content_type=content_type, timeout=WRITE_TIMEOUT)
+        blob.upload_from_string(data, content_type=content_type, **self._writes)
         return StoredObject(key=key, byte_size=len(data), sha256=hashlib.sha256(data).hexdigest(),
                             content_type=content_type)
 
@@ -92,7 +115,7 @@ class GcsObjectStorage:
         blob = self._ensure_bucket().blob(self._blob_name(key))
         # One round trip, not exists() and then a download.
         try:
-            return blob.download_as_bytes(timeout=READ_TIMEOUT)
+            return blob.download_as_bytes(**self._reads)
         except Exception as exc:
             if is_not_found(exc):
                 # The same error the local store raises, so a caller cannot
@@ -103,18 +126,18 @@ class GcsObjectStorage:
     def delete(self, key: str) -> None:
         blob = self._ensure_bucket().blob(self._blob_name(key))
         try:
-            blob.delete(timeout=WRITE_TIMEOUT)
+            blob.delete(**self._writes)
         except Exception as exc:
             if not is_not_found(exc):
                 raise
 
     def exists(self, key: str) -> bool:
-        return bool(self._ensure_bucket().blob(self._blob_name(key)).exists(timeout=READ_TIMEOUT))
+        return bool(self._ensure_bucket().blob(self._blob_name(key)).exists(**self._reads))
 
     def list_keys(self, prefix: str) -> list[str]:
         full = f"{self.prefix}/{prefix}" if self.prefix else prefix
         cut = len(self.prefix) + 1 if self.prefix else 0
-        return sorted(blob.name[cut:] for blob in self._ensure_bucket().list_blobs(prefix=full))
+        return sorted(blob.name[cut:] for blob in self._ensure_bucket().list_blobs(prefix=full, **self._reads))
 
     def describe(self) -> dict[str, object]:
         return {
