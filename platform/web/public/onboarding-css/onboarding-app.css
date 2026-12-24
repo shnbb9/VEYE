@@ -72,3 +72,8 @@ a.quiz__btn { text-decoration: none; }
   .quiz__options .opt--other { padding: 0; }
   .opt--other input { min-width: 0; }
 }
+
+/* The Back arrow's tap area is at least 40px, even where the header is scaled
+   down (owner, 24 Dec 2026). The arrow itself does not move or grow. */
+.quiz__back { width: 44px; height: 44px; left: -15px; top: -15px; }
+@media (max-width: 380px) { .quiz__back { width: 58px; height: 58px; left: -22px; top: -22px; } }

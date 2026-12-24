@@ -769,3 +769,32 @@ a.progress-hero__guide { line-height: normal; }
      desktop (an outer 17px scrollbar); the frame is now exactly the window. */
 .app, .app:has(.main--chat) { height: calc(100vh - 22px); }
 @supports (height: 100dvh) { .app, .app:has(.main--chat) { height: calc(100dvh - 22px); } }
+
+/* Approved by the owner, 24 Dec 2026 (phone sweep).
+   Mood on phones: a day square shows its mood colour and its date only (the
+   emoji covered half the number in a 39px square); the emoji stays in the
+   button's accessible name and in the day detail. The four stat cards sit two
+   by two so the calendar comes up sooner. */
+@media (max-width: 600px) {
+  .mood-stats-row { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mood-stat-card { padding: 14px 14px 14px 16px; min-width: 0; }
+  .mood-stat-card .stat-num { font-size: 26px; }
+  .cal-day.has-mood .day-emoji {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
+
+/* Labels no smaller than 12px on phones and tablets (owner, 24 Dec 2026). */
+@media (max-width: 880px) {
+  .activity-half .lbl, .module-upd, .module-cta, .result-eyebrow,
+  .main table th, .cal-weekdays span, .modal-eyebrow, .mood-stat-card .stat-label,
+  .mood-legend h4, .sq-latest-label, .sq-latest-date, .history-caret, .history-hint,
+  .range-src, .ranges-title, .lab-calc-badge, .emoji-btn .lbl, .fc-tile-cta,
+  .bot-status .status-label, .assess-chart-note, .fit-rec__kicker {
+    font-size: 12px;
+  }
+}
+
+/* Buttons at least 40px tall (owner, 24 Dec 2026): the Food Diary feeling chips. */
+.fdx-feel { min-height: 40px; }

@@ -359,3 +359,6 @@ body.site { position: relative; overflow-x: clip; }
   .help-cats__row .help-cat:nth-child(3):last-child { grid-column: 1 / -1; }
   .help-cats__row--tall { margin-top: 12px; }
 }
+
+/* "Ask a Question" is at least 40px tall to tap (owner, 24 Dec 2026); it looks the same. */
+.help__more { min-height: 44px; }

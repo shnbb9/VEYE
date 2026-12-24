@@ -486,3 +486,8 @@ body.site {
   .features .feature .feature__icon { top: 4px; }
   .features .feature .feature__weekdays { width: calc(100% - 140px); max-width: 190px; height: auto; }
 }
+
+/* Hero stat captions no smaller than 12px on phones (owner, 24 Dec 2026). */
+@media (max-width: 620px) {
+  .hero-stat span { font-size: 12px; line-height: 15px; }
+}
