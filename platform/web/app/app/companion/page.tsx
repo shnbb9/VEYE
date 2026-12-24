@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
 import { useSession } from "@/components/session";
-import { EMAIL_UNVERIFIED, askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source } from "@/lib/companion-api";
+import { EMAIL_UNVERIFIED, getEarlierMessages, hasEarlier as answerHasEarlier, askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source } from "@/lib/companion-api";
 import { resendVerification } from "@/lib/auth-api";
 import {
   FIRST_TIME_FLOW, PROGRESS_GUIDE_FLOW, answerFlow, askInFlow, getFlowSession, getGuidedOverview, pauseFlow, restartFlow, routeForAction,
@@ -38,6 +38,9 @@ const OUTCOME_NOTE: Record<string, string> = {
 };
 
 const FLOW_LABEL: Record<string, string> = { [FIRST_TIME_FLOW]: "Introduction to the Veye program", [PROGRESS_GUIDE_FLOW]: "Progress Tracker Guide" };
+
+/** A message the server has stored (local rows carry made-up ids). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let rowSeq = 0;
 const localId = (prefix: string) => `${prefix}-${Date.now()}-${++rowSeq}`;
@@ -81,6 +84,10 @@ function CompanionView() {
   const [step, setStep] = useState<Step | null>(null);
   const [flowBusy, setFlowBusy] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
+  // Sprout opens on the latest 50 messages; older ones load on request, above,
+  // without moving what the member is reading.
+  const [earlier, setEarlier] = useState<{ more: boolean; busy: boolean; error: string }>({ more: false, busy: false, error: "" });
+  const keepFromBottom = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const pendingNav = useRef<number | null>(null);
@@ -106,6 +113,7 @@ function CompanionView() {
       if (cancelled) return;
       setSession(data);
       setRows(data.conversation.messages.map((m) => ({ ...m, typed: true })));
+      setEarlier({ more: answerHasEarlier(data), busy: false, error: "" });
     }).catch((reason) => {
       if (cancelled) return;
       if (unverifiedRefusal(reason)) { setRefusedUnverified(true); return; }
@@ -124,10 +132,36 @@ function CompanionView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedFlow, guided !== null]);
 
-  useEffect(() => {
+  // New rows at the bottom follow the conversation down; rows added above
+  // (earlier messages) keep the member exactly where they were reading.
+  useLayoutEffect(() => {
     const thread = threadRef.current;
-    if (thread) thread.scrollTop = thread.scrollHeight;
+    if (!thread) return;
+    if (keepFromBottom.current !== null) {
+      thread.scrollTop = thread.scrollHeight - keepFromBottom.current;
+      keepFromBottom.current = null;
+      return;
+    }
+    thread.scrollTop = thread.scrollHeight;
   }, [rows, thinking]);
+
+  async function showEarlier() {
+    const oldest = rows.find((row) => !row.pending && UUID.test(row.id));
+    if (!oldest || earlier.busy) return;
+    setEarlier((current) => ({ ...current, busy: true, error: "" }));
+    try {
+      const page = await getEarlierMessages(oldest.id);
+      const thread = threadRef.current;
+      keepFromBottom.current = thread ? thread.scrollHeight - thread.scrollTop : null;
+      setRows((current) => {
+        const seen = new Set(current.map((row) => row.id));
+        return [...page.messages.filter((m) => !seen.has(m.id)).map((m) => ({ ...m, typed: true })), ...current];
+      });
+      setEarlier({ more: page.has_earlier && page.messages.length > 0, busy: false, error: "" });
+    } catch (reason) {
+      setEarlier((current) => ({ ...current, busy: false, error: reason instanceof Error ? reason.message : "Earlier messages could not be loaded." }));
+    }
+  }
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -291,6 +325,7 @@ function CompanionView() {
     try {
       const conversation = await clearConversation();
       setRows([]);
+      setEarlier({ more: false, busy: false, error: "" });
       setSession((current) => current ? { ...current, conversation, welcome: current.welcome } : current);
     } catch { toast.flash("Could not clear the conversation"); }
   }
@@ -393,6 +428,14 @@ function CompanionView() {
           )}
 
           <div className="chat-thread" ref={threadRef} aria-live="polite">
+            {earlier.more && (
+              <div className="chat-earlier">
+                <button type="button" className="chat-earlier__btn" disabled={earlier.busy} onClick={() => void showEarlier()} data-testid="sprout-earlier">
+                  {earlier.busy ? "Loading earlier messages…" : "Show earlier messages"}
+                </button>
+                {earlier.error && <p className="chat-error" role="alert">{earlier.error}</p>}
+              </div>
+            )}
             {session && rows.length === 0 && !thinking && (
               <BotRow content={session.welcome} typed={false} onTypingChange={setSpeaking} />
             )}

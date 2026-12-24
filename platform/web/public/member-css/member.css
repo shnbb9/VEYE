@@ -819,3 +819,9 @@ a.progress-hero__guide { line-height: normal; }
 .chat-panel.is-locked .quick-replies,
 .chat-panel.is-locked .chat-input { opacity: .5; }
 .chat-panel.is-locked .chat-input input:disabled { cursor: not-allowed; }
+
+/* ---- Sprout: earlier messages, loaded on request above the latest 50 ----- */
+.chat-earlier { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0 0 12px; }
+.chat-earlier__btn { min-height: 40px; padding: 0 16px; border: 1px solid #DCE6C8; border-radius: 999px; background: #fff; color: #446514; font: 600 13px 'Teachers', sans-serif; cursor: pointer; }
+.chat-earlier__btn:hover:not(:disabled) { background: #F6F9EE; }
+.chat-earlier__btn:disabled { opacity: .6; cursor: default; }
