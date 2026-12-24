@@ -930,6 +930,7 @@ def deactivate_member(member_id: UUID, principal: CurrentPrincipal = Depends(req
     delivery = auth.set_account_active(user, active=False)
     record_audit(db, principal, "member_account.deactivated", "user_account", str(user.id), {"email": user.email})
     db.commit()
+    (delivery,) = auth.deliver_now(delivery)  # after the commit, nothing held open
     return MemberAccountActionOut(
         account=_account_out(db, user, runtime),
         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail) if delivery else None,
@@ -962,6 +963,7 @@ def resend_member_verification(member_id: UUID, principal: CurrentPrincipal = De
     record_audit(db, principal, "member_account.verification_resent", "user_account", str(user.id),
                  {"email": user.email, "delivery": delivery.status})
     db.commit()
+    (delivery,) = auth.deliver_now(delivery)
     return MemberAccountActionOut(
         account=_account_out(db, user, runtime),
         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail),
@@ -982,6 +984,7 @@ def send_member_password_reset(member_id: UUID, principal: CurrentPrincipal = De
     record_audit(db, principal, "member_account.password_reset_sent", "user_account", str(user.id),
                  {"email": user.email, "delivery": delivery.status})
     db.commit()
+    (delivery,) = auth.deliver_now(delivery)
     return MemberAccountActionOut(
         account=_account_out(db, user, runtime),
         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail),

@@ -120,6 +120,58 @@ def _daily_tip(db: Session, dry_run: bool) -> dict:
     return {"written": int(row is not None and row.status in ("draft", "published")), "status": row.status if row else "claimed"}
 
 
+NEW_ADMINISTRATOR_ENV = ("VEYE_NEW_ADMINISTRATOR_EMAIL", "VEYE_NEW_ADMINISTRATOR_FIRST_NAME",
+                         "VEYE_NEW_ADMINISTRATOR_LAST_NAME")
+
+
+def _create_administrator(db: Session, dry_run: bool) -> dict:
+    """Provision a console administrator from the command line — the way in
+    when there is nobody in the console to send an invitation (a new
+    deployment, or every administrator gone).
+
+    It does exactly what the console's invitation does and nothing more: the
+    account is created without a usable password and the ordinary single-use
+    activation link goes to that mailbox. No password is set, chosen or
+    printed here, and access starts only when the link is used. The address
+    and name come from VEYE_NEW_ADMINISTRATOR_EMAIL / _FIRST_NAME /
+    _LAST_NAME, so nothing about them is kept in a shell's argument history
+    or in this run's record beyond the counts.
+
+    An address that already belongs to a member is refused: giving a member
+    console access is decided by an administrator who can see who that member
+    is, in the console (Settings -> Administrators)."""
+    import os
+
+    from app.admin.models import AdminAuditEntry
+    from app.auth.service import AuthService, normalise_email
+    from app.core.runtime import get_runtime
+    from app.notifications.service import NotificationService
+
+    email = normalise_email(os.environ.get(NEW_ADMINISTRATOR_ENV[0], ""))
+    first_name = os.environ.get(NEW_ADMINISTRATOR_ENV[1], "").strip()
+    last_name = os.environ.get(NEW_ADMINISTRATOR_ENV[2], "").strip()
+    if "@" not in email or not first_name:
+        raise ValueError(f"Set {NEW_ADMINISTRATOR_ENV[0]} and {NEW_ADMINISTRATOR_ENV[1]} "
+                         f"(and optionally {NEW_ADMINISTRATOR_ENV[2]}).")
+    runtime = get_runtime()
+    auth = AuthService(db, runtime.auth_provider, NotificationService(db, runtime.email), runtime.settings)
+    existing = auth.find_by_email(email)
+    if existing is not None and existing.member_id is not None and not existing.admin_access:
+        raise ValueError("That address belongs to a member account. Give a member console access from "
+                         "the console (Settings -> Administrators), not from the command line.")
+    if dry_run:
+        return {"would_invite": 1, "new_account": int(existing is None)}
+    user, delivery, created = auth.invite_administrator(email=email, first_name=first_name, last_name=last_name,
+                                                        invited_by=None)
+    db.add(AdminAuditEntry(actor_user_id=None, actor_name="Command line", action="administrator.invited",
+                           entity_type="user_account", entity_id=str(user.id),
+                           details={"email": user.email, "new_account": created, "delivery": delivery.status,
+                                    "via": "create-administrator"}))
+    db.commit()
+    (delivery,) = auth.deliver_now(delivery)
+    return {"invited": 1, "new_account": int(created), "delivery": delivery.status if delivery else "failed"}
+
+
 JOBS: dict[str, JobFn] = {
     "daily-tip": _daily_tip,
     "purge-prospects": _purge_prospects,
@@ -133,6 +185,8 @@ ON_DEMAND: dict[str, JobFn] = {
     "replay-erasures": _replay_erasures,
     # Once, when somebody has decided to search with another embedding provider.
     "reindex-knowledge": _reindex_knowledge,
+    # Once, when the console has nobody who could send an invitation.
+    "create-administrator": _create_administrator,
 }
 
 

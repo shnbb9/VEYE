@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -148,10 +148,21 @@ def _target(db: Session, user_id: UUID) -> UserAccount:
 
 def _other_active_admins(db: Session, user: UserAccount) -> int:
     """Accounts other than this one that can sign in to the console right now —
-    seeded or invited. If this reaches zero the console has no way in."""
-    return (db.query(UserAccount)
-            .filter(UserAccount.id != user.id, UserAccount.admin_access.is_(True), UserAccount.is_active.is_(True))
-            .count())
+    seeded or invited. If this reaches zero the console has no way in.
+
+    Every active administrator row is locked (in one order, so two of these
+    cannot deadlock) before they are counted. Counted without the lock, two
+    administrators switching each other off at the same moment each saw the
+    other still active, and both went: no way in. With it, the second waits
+    for the first to commit and then counts what is really left. The lock is
+    held until the caller commits. (SQLite ignores FOR UPDATE; PostgreSQL,
+    which runs the service, does not.)"""
+    ids = (db.query(UserAccount.id)
+           .filter(UserAccount.admin_access.is_(True), UserAccount.is_active.is_(True))
+           .order_by(UserAccount.id)
+           .with_for_update()
+           .all())
+    return sum(1 for (row_id,) in ids if row_id != user.id)
 
 
 @router.get("", response_model=AdministratorsOut)
@@ -179,6 +190,7 @@ def invite_administrator(payload: InviteRequest, principal: CurrentPrincipal = D
     record_audit(db, principal, "administrator.invited", "user_account", str(user.id),
                  {"email": user.email, "new_account": created, "delivery": delivery.status})
     db.commit()
+    (delivery,) = service.deliver_now(delivery)  # after the commit, nothing held open
     return ActionResult(row=_row(db, user, principal, runtime),
                         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail))
 
@@ -196,6 +208,7 @@ def resend_invitation(user_id: UUID, principal: CurrentPrincipal = Depends(requi
     record_audit(db, principal, "administrator.invitation_resent", "user_account", str(user.id),
                  {"email": user.email, "delivery": delivery.status})
     db.commit()
+    (delivery,) = service.deliver_now(delivery)
     return ActionResult(row=_row(db, user, principal, runtime),
                         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail))
 
@@ -217,7 +230,7 @@ def revoke_invitation(user_id: UUID, principal: CurrentPrincipal = Depends(requi
 
 
 @router.post("/{user_id}/deactivate", response_model=ActionResult)
-def deactivate_administrator(user_id: UUID, principal: CurrentPrincipal = Depends(require_admin),
+def deactivate_administrator(user_id: UUID, background: BackgroundTasks, principal: CurrentPrincipal = Depends(require_admin),
                              db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime),
                              service: AuthService = Depends(get_auth_service)) -> ActionResult:
     user = _target(db, user_id)
@@ -228,7 +241,10 @@ def deactivate_administrator(user_id: UUID, principal: CurrentPrincipal = Depend
     service.set_account_active(user, active=False)
     record_audit(db, principal, "administrator.deactivated", "user_account", str(user.id), {"email": user.email})
     db.commit()
-    return ActionResult(row=_row(db, user, principal, runtime))
+    service.deliver_later(background)  # the "your account was switched off" notice
+    result = ActionResult(row=_row(db, user, principal, runtime))
+    db.commit()  # the request's session outlives the background send: hold nothing during it
+    return result
 
 
 @router.post("/{user_id}/reactivate", response_model=ActionResult)

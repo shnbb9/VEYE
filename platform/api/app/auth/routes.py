@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.assessments.repository import record_health_number_attempt
@@ -94,9 +94,34 @@ def sign_up(
             payload.prospect_claim_token, user=user, attempt_id=attempt_id)
     db.commit()
     db.refresh(user)
+    account = account_out(user, PORTAL_MEMBER)
+    db.commit()  # the read above ends here: nothing is held open while the mail server answers
+    # Sent after the commit, with nothing held open: the screen says whether
+    # each message went, so this waits for the answer rather than guessing.
+    deliveries = auth.deliver_now(*deliveries)
     set_session_cookie(response, issued, runtime)
-    return SignUpResponse(account=account_out(user, PORTAL_MEMBER), deliveries=[DeliveryOut(**d.__dict__) for d in deliveries],
+    return SignUpResponse(account=account, deliveries=[DeliveryOut(**d.public()) for d in deliveries],
                           health_number_attempt_id=attempt_id, prospect_link=prospect_link)
+
+
+def _counted_first(throttle: SignInThrottle, db: Session, *, email: str | None, address: str, portal: str):
+    """Count this attempt as a failure and commit that BEFORE the lockout is
+    read or any credential checked, so attempts sent in parallel each see the
+    others. Refused here, the attempt is taken back out and the caller gets
+    the one lockout answer, the same whoever it is."""
+    attempt = throttle.begin(email=email, client_ip=address, portal=portal)
+    db.commit()
+    lockout = throttle.locked(email, address, exclude=attempt)
+    if lockout is not None:
+        throttle.withdraw(attempt)
+        db.commit()
+        minutes = max(1, round(lockout.retry_after / 60))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many sign-in attempts. Try again in about {minutes} minute{'' if minutes == 1 else 's'}.",
+            headers={"Retry-After": str(lockout.retry_after)},
+        )
+    return attempt
 
 
 def _portal_sign_in(portal: str, payload: SignInRequest, request: Request, response: Response, db: Session,
@@ -105,24 +130,16 @@ def _portal_sign_in(portal: str, payload: SignInRequest, request: Request, respo
     # password check, and says the same thing whoever it is.
     throttle = SignInThrottle(db, runtime.settings)
     address = client_address(request)
-    lockout = throttle.locked(payload.email, address)
-    if lockout is not None:
-        minutes = max(1, round(lockout.retry_after / 60))
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many sign-in attempts. Try again in about {minutes} minute{'' if minutes == 1 else 's'}.",
-            headers={"Retry-After": str(lockout.retry_after)},
-        )
+    attempt = _counted_first(throttle, db, email=payload.email, address=address, portal=portal)
     try:
         user, issued = auth.sign_in(payload.email, payload.password, portal=portal, remember=payload.remember)
     except AuthError as exc:
         # A wrong password and an account that may not use this portal are both
-        # failures worth counting: each is an attempt on that identity.
-        throttle.record(email=payload.email, client_ip=address, portal=portal, succeeded=False)
+        # failures worth counting: each is an attempt on that identity. The
+        # row written before the check already says so.
         db.commit()
         _raise(exc)
-    throttle.record(email=payload.email, client_ip=address, portal=portal, succeeded=True)
+    throttle.succeeded(attempt, email=payload.email, client_ip=address)
     after_successful_sign_in(db, user.id, runtime.settings)
     db.commit()
     set_session_cookie(response, issued, runtime)
@@ -169,15 +186,7 @@ def _identity_sign_in(portal: str, payload: IdentitySignInRequest, request: Requ
     """
     throttle = SignInThrottle(db, runtime.settings)
     address = client_address(request)
-    lockout = throttle.locked(None, address)
-    if lockout is not None:
-        minutes = max(1, round(lockout.retry_after / 60))
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many sign-in attempts. Try again in about {minutes} minute{'' if minutes == 1 else 's'}.",
-            headers={"Retry-After": str(lockout.retry_after)},
-        )
+    attempt = _counted_first(throttle, db, email=None, address=address, portal=portal)
     try:
         user, issued = auth.sign_in_with_identity(
             payload.id_token, portal=portal, remember=payload.remember, verifier=runtime.identity,
@@ -185,10 +194,9 @@ def _identity_sign_in(portal: str, payload: IdentitySignInRequest, request: Requ
             accepted_factors=runtime.settings.admin_second_factors,
         )
     except AuthError as exc:
-        throttle.record(email=None, client_ip=address, portal=portal, succeeded=False)
         db.commit()
         _raise(exc)
-    throttle.record(email=user.email, client_ip=address, portal=portal, succeeded=True)
+    throttle.succeeded(attempt, email=user.email, client_ip=address)
     after_successful_sign_in(db, user.id, runtime.settings)
     db.commit()
     set_session_cookie(response, issued, runtime)
@@ -310,33 +318,41 @@ def resend_verification(
         raise HTTPException(status_code=409, detail="This email address is already verified.")
     delivery = auth.send_verification(user)
     db.commit()
-    return DeliveryOut(**delivery.__dict__)
+    (delivery,) = auth.deliver_now(delivery)
+    return DeliveryOut(**delivery.public())
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordResponse, status_code=status.HTTP_202_ACCEPTED)
 def forgot_password(
-    payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db),
+    payload: ForgotPasswordRequest, request: Request, background: BackgroundTasks, db: Session = Depends(get_db),
     auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ) -> ForgotPasswordResponse:
     # Keyed on the caller, never on the address they typed: a table of probed
     # addresses is exactly what this must not become.
-    RateLimiter(db).enforce("forgot_password", subject=f"ip:{client_address(request)}")
-    delivery = auth.request_password_reset(payload.email, portal=payload.portal)
+    limiter = RateLimiter(db)
+    limiter.enforce("forgot_password", subject=f"ip:{client_address(request)}")
+    # ...and on the account, by its id, so one mailbox is not flooded from
+    # many callers. Over that, the answer is the unknown-address answer.
+    auth.request_password_reset(payload.email, portal=payload.portal, limiter=limiter)
     db.commit()
+    # The link goes after the answer. Sent here, an address with an account
+    # answered a mail server's round trip later than one without, and the
+    # delay said which addresses have accounts. For the same reason nothing
+    # about the delivery is in the answer, in any environment.
+    auth.deliver_later(background)
     message = "If an account exists for that address, a password-reset link has been sent."
-    exposed = None
-    if delivery is not None and not runtime.settings.is_production:
-        exposed = DeliveryOut(**delivery.__dict__)
-    return ForgotPasswordResponse(accepted=True, message=message, delivery=exposed)
+    return ForgotPasswordResponse(accepted=True, message=message, delivery=None)
 
 
 @router.post("/reset-password", response_model=OkResponse)
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
+def reset_password(payload: ResetPasswordRequest, background: BackgroundTasks, db: Session = Depends(get_db),
+                   auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     try:
         auth.reset_password(payload.token, payload.password)
     except AuthError as exc:
         _raise(exc)
     db.commit()
+    auth.deliver_later(background)
     return OkResponse(ok=True, message="Your password has been changed. Sign in with your new password.")
 
 
@@ -379,7 +395,7 @@ def accept_admin_invitation(payload: ResetPasswordRequest, db: Session = Depends
 
 
 @router.post("/confirm-email-change", response_model=OkResponse)
-def confirm_email_change(payload: TokenRequest, db: Session = Depends(get_db),
+def confirm_email_change(payload: TokenRequest, background: BackgroundTasks, db: Session = Depends(get_db),
                          auth: AuthService = Depends(get_auth_service)) -> OkResponse:
     """Finish an email change. The link was sent to the NEW address, so using
     it proves that mailbox is reachable; every session then ends."""
@@ -388,6 +404,7 @@ def confirm_email_change(payload: TokenRequest, db: Session = Depends(get_db),
     except AuthError as exc:
         _raise(exc)
     db.commit()
+    auth.deliver_later(background)  # the notice to the old address
     return OkResponse(ok=True, message=f"Your email address is now {user.email}. Please sign in again.")
 
 
