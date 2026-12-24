@@ -187,3 +187,38 @@ test.describe("Sprout", () => {
     await expect(page.locator(".chat-error")).toHaveCount(0);
   });
 });
+
+test.describe("Sprout's earlier messages", () => {
+  test("the latest page opens, and Show earlier messages prepends the page before it", async ({ page }) => {
+    await signedIn(page);
+    const message = (id: string, role: "member" | "sprout", content: string, at: string) =>
+      ({ id, role, content, outcome: role === "sprout" ? "answered" : null, sources: [], feedback: null, created_at: at });
+    const latest = [
+      message("00000000-0000-4000-8000-00000000e002", "member", "E2E latest question", "2026-12-20T10:00:00Z"),
+      message("00000000-0000-4000-8000-00000000e003", "sprout", "E2E latest answer", "2026-12-20T10:00:05Z"),
+    ];
+    const older = [message("00000000-0000-4000-8000-00000000e001", "member", "E2E older question", "2026-12-19T09:00:00Z")];
+    const asked: string[] = [];
+    await page.route(/\/api\/v1\/companion\/session(\?|$)/, async (route) => {
+      if (!isGet(route.request())) return route.fallback();
+      const url = new URL(route.request().url());
+      asked.push(url.search);
+      const response = await route.fetch({ url: `${url.origin}${url.pathname}` });
+      const session = await response.json() as { conversation: Record<string, unknown> };
+      const before = url.searchParams.get("before");
+      const conversation = before
+        ? { ...session.conversation, messages: older, has_earlier: false }
+        : { ...session.conversation, messages: latest, has_earlier: true };
+      await route.fulfill({ response, json: { ...session, conversation } });
+    });
+    await open(page, "/app/companion");
+    const bubbles = page.locator(".chat-thread .msg-bubble");
+    await expect(bubbles.first()).toContainText("E2E latest question");
+
+    await page.getByTestId("sprout-earlier").click();
+    await expect(bubbles.first()).toContainText("E2E older question");
+    await expect(bubbles.nth(1)).toContainText("E2E latest question");
+    await expect(page.getByTestId("sprout-earlier")).toHaveCount(0);       // nothing earlier than that
+    expect(asked).toContain("?before=00000000-0000-4000-8000-00000000e002&limit=50");
+  });
+});

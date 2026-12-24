@@ -74,3 +74,38 @@ test.describe("console states the pre-mortem asked for", () => {
     if (await page.locator("#rqReply").count()) await expect(page.locator("#rqReply")).toHaveValue("");
   });
 });
+
+test.describe("Sprout trace record retention", () => {
+  test("the period is chosen from four, saved, and nothing is deleted from the screen", async ({ page }) => {
+    await signedIn(page);
+    let kept = 90;
+    const saved: unknown[] = [];
+    await page.route("**/api/v1/admin/companion/trace-retention", async (route) => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON() as { days: number };
+        saved.push(body);
+        kept = body.days;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ days: kept }) });
+    });
+    await open(page, "/admin/companion/settings/advanced/ai-monitoring");
+    const card = page.getByTestId("trace-retention");
+    await expect(card).toContainText("Older trace records are deleted automatically.");
+    const select = card.getByTestId("trace-retention-select");
+    await expect(select).toHaveValue("90");
+    await expect(select.locator("option")).toHaveText(["1 month", "3 months", "6 months", "1 year"]);
+    await select.selectOption({ label: "6 months" });
+    await expect(card.getByTestId("trace-retention-note")).toContainText("6 months");
+    expect(saved).toEqual([{ days: 180 }]);
+    await expect(card.getByRole("button", { name: /delete/i })).toHaveCount(0);
+  });
+
+  test("a period that did not load is not guessed", async ({ page }) => {
+    await signedIn(page);
+    await page.route("**/api/v1/admin/companion/trace-retention", (route) =>
+      route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"Service unavailable."}' }));
+    await open(page, "/admin/companion/settings/advanced/ai-monitoring");
+    await expect(page.getByTestId("trace-retention-failed")).toBeVisible();
+    await expect(page.getByTestId("trace-retention-select")).toBeDisabled();
+  });
+});
