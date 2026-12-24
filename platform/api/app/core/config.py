@@ -149,6 +149,14 @@ class Settings(BaseSettings):
     # A hosted deployment refuses the developer key; this lets the daily tip,
     # and nothing else, use it there. Owner's decision for staging, 22 Dec 2026.
     daily_tip_hosted_developer_key: bool = False
+    # Sprout on the staging service only (owner, 24 Dec 2026: "on staging use
+    # my own Gemini key", for every staging account, knowing the key is on the
+    # free tier). It lets Sprout use the developer key on a hosted service, for
+    # real accounts' messages and the client's passages. Members' stored
+    # records stay out (sprout_permission.terms.COVERS_OUTSIDE_AI). It applies
+    # only where Cloud Run itself names the service as staging (K_SERVICE),
+    # which no env file can set: copied into production, it does nothing.
+    sprout_staging_developer_key: bool = False
     # Sending a member's health summaries to an external model is a disclosure,
     # and whether it is a permitted one is a BAA/covered-service question
     # nobody has answered. Until a deployment says otherwise, a prompt carrying
@@ -263,6 +271,12 @@ class Settings(BaseSettings):
         if os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB"):
             return True
         return self.environment.strip().lower() in {"production", "prod", "staging", "stage"}
+
+    @property
+    def sprout_on_staging_key(self) -> bool:
+        """VEYE_SPROUT_STAGING_DEVELOPER_KEY, on a Cloud Run service whose own
+        name says staging. Nowhere else, whatever the env file says."""
+        return self.sprout_staging_developer_key and "staging" in (os.environ.get("K_SERVICE") or "").lower()
 
     @property
     def is_local(self) -> bool:

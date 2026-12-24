@@ -69,6 +69,19 @@ def build_tip_llm(config: Settings) -> LLMProvider | None:
     return None
 
 
+def build_sprout_llm(config: Settings) -> LLMProvider:
+    """Sprout's provider. The developer key leaves a laptop only for the
+    staging service (Settings.sprout_on_staging_key, owner 24 Dec 2026)."""
+    return build_llm_provider(config.llm_provider, groq_api_key=reveal(config.groq_api_key), groq_model=config.groq_model,
+                              timeout_seconds=config.llm_timeout_seconds,
+                              gemini={"backend": config.gemini_backend, "project": config.gcp_project or "",
+                                      "location": config.gcp_location, "model": config.gemini_model,
+                                      "api_key": reveal(config.gemini_api_key),
+                                      "local": config.is_local or config.sprout_on_staging_key,
+                                      "staging_test": config.sprout_on_staging_key,
+                                      "member_data_cleared": config.gemini_member_data_cleared})
+
+
 def build_runtime(config: Settings | None = None) -> Runtime:
     from app.db.session import SessionLocal
 
@@ -88,12 +101,7 @@ def build_runtime(config: Settings | None = None) -> Runtime:
     # The two deployment facts every message carries: where it really came
     # from, and whether replying reaches anybody.
     templates.configure(environment=config.environment, reply_to=config.email_reply_to)
-    llm = build_llm_provider(config.llm_provider, groq_api_key=reveal(config.groq_api_key), groq_model=config.groq_model,
-                             timeout_seconds=config.llm_timeout_seconds,
-                             gemini={"backend": config.gemini_backend, "project": config.gcp_project or "",
-                                     "location": config.gcp_location, "model": config.gemini_model,
-                                     "api_key": reveal(config.gemini_api_key), "local": config.is_local,
-                                     "member_data_cleared": config.gemini_member_data_cleared})
+    llm = build_sprout_llm(config)
     tip_llm = build_tip_llm(config)
     embeddings = build_embedding_provider(config.embedding_provider,
                                           dimensions=config.embedding_dimensions, settings=config)

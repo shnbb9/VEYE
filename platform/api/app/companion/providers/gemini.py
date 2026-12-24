@@ -86,9 +86,15 @@ class GeminiLLMProvider:
     name = "gemini"
 
     def __init__(self, *, backend: str, project: str = "", location: str = "", model: str = "", api_key: str | None = None,
-                 member_data_cleared: bool = False, local: bool = False, timeout_seconds: float = 30.0, **extra) -> None:
+                 member_data_cleared: bool = False, local: bool = False, timeout_seconds: float = 30.0,
+                 staging_test: bool = False, **extra) -> None:
         self.model = model or DEFAULT_MODEL
         self.member_data_cleared = bool(member_data_cleared)
+        # Settings.sprout_on_staging_key (owner, 24 Dec 2026): on the staging
+        # service the developer key may carry staging accounts' own words and
+        # the client's passages. Records stay out of the prompt (context.py),
+        # and the contradiction check below still stands.
+        self.staging_test = bool(staging_test)
         self.backend = choose_backend(
             backend, model=self.model, project=project, location=location or DEFAULT_LOCATION, api_key=api_key, local=local,
             member_data_cleared=self.member_data_cleared, timeout_seconds=timeout_seconds, **extra)
@@ -100,7 +106,8 @@ class GeminiLLMProvider:
         #    Personal Tip carries a member's summaries in the user message
         #    under no heading and a member's own question can carry health
         #    information a context block never mentions.
-        if request.carries_real_member_data:
+        staging = self.staging_test and self.backend.is_developer
+        if request.carries_real_member_data and not staging:
             if self.backend.is_developer:
                 # A developer credential never carries a real person's data, no
                 # matter what else is configured.
@@ -126,7 +133,7 @@ class GeminiLLMProvider:
 
         # 3. Whose words are the passages? On the developer's key, only
         #    synthetic documents.
-        if self.backend.is_developer and carries_client_content(request):
+        if self.backend.is_developer and not staging and carries_client_content(request):
             raise ClientContentNotAllowed(
                 "This prompt carries passages from documents that are not marked synthetic, and this deployment is using "
                 "a developer API key. The client's own documents go only through Vertex AI.")

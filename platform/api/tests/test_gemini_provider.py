@@ -429,3 +429,63 @@ def test_thinking_level_is_left_at_its_default():
                       client=vertex).complete(_request(WITHOUT_CONTEXT, DataClassification.GENERAL))
     assert "thinking_level" not in vertex.sent[0]["config"]
     assert "thinking_budget" not in vertex.sent[0]["config"]
+
+
+# ---- Sprout on the staging service, through the developer key (owner, 24 Dec 2026) ----
+
+def test_on_staging_the_developer_key_carries_staging_accounts_words_and_the_clients_passages():
+    sent = FakeVertex()
+    staging = GeminiLLMProvider(backend="developer", local=True, model="m", api_key="dev-key", client=sent,
+                                staging_test=True)
+    staging.complete(_request(EMPTY_CONTEXT, DataClassification.REAL_MEMBER, message="Is oatmeal a good breakfast?"))
+    staging.complete(_request(WITHOUT_CONTEXT, DataClassification.REAL_MEMBER, client_content=True))
+    assert len(sent.sent) == 2
+    # A record that reached the prompt under a "general" label is still a contradiction, and refused.
+    with pytest.raises(MemberDataNotCleared):
+        staging.complete(_request(WITH_CONTEXT, DataClassification.GENERAL))
+    assert len(sent.sent) == 2
+
+
+def test_without_the_staging_switch_nothing_changes():
+    sent = FakeVertex()
+    plain = GeminiLLMProvider(backend="developer", local=True, model="m", api_key="dev-key", client=sent)
+    with pytest.raises(MemberDataNotCleared):
+        plain.complete(_request(EMPTY_CONTEXT, DataClassification.REAL_MEMBER))
+    with pytest.raises(ClientContentNotAllowed):
+        plain.complete(_request(WITHOUT_CONTEXT, DataClassification.SYNTHETIC_MEMBER, client_content=True))
+    # The switch never loosens Vertex: an uncleared deployment still refuses member context there.
+    vertex = GeminiLLMProvider(backend="vertex", project="p", location="us", model="m", client=sent, staging_test=True)
+    with pytest.raises(MemberDataNotCleared):
+        vertex.complete(_request(WITH_CONTEXT, DataClassification.REAL_MEMBER))
+    assert sent.sent == []
+
+
+def test_the_staging_switch_applies_only_where_cloud_run_names_the_service_staging(monkeypatch):
+    from app.core.config import Settings
+    hosted = dict(environment="production", database_url="sqlite://", sprout_staging_developer_key=True)
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    assert Settings(**hosted).sprout_on_staging_key is False
+    monkeypatch.setenv("K_SERVICE", "veye")
+    assert Settings(**hosted).sprout_on_staging_key is False
+    monkeypatch.setenv("K_SERVICE", "veye-production")
+    assert Settings(**hosted).sprout_on_staging_key is False
+    monkeypatch.setenv("K_SERVICE", "veye-staging")
+    assert Settings(**hosted).sprout_on_staging_key is True
+    assert Settings(**{**hosted, "sprout_staging_developer_key": False}).sprout_on_staging_key is False
+
+
+def test_the_staging_runtime_builds_sprout_on_the_developer_key_and_production_cannot(monkeypatch):
+    from app.core.config import Settings
+    from app.core.runtime import build_sprout_llm
+    hosted = dict(environment="production", database_url="sqlite://", llm_provider="gemini", gemini_backend="developer",
+                  gemini_api_key="k" * 39, gemini_model="gemini-3.5-flash-lite", sprout_staging_developer_key=True)
+    monkeypatch.setenv("K_SERVICE", "veye-staging")
+    on_staging = build_sprout_llm(Settings(**hosted))
+    assert isinstance(on_staging, GeminiLLMProvider) and on_staging.staging_test is True
+    monkeypatch.setenv("K_SERVICE", "veye-production")
+    in_production = build_sprout_llm(Settings(**hosted))
+    assert not isinstance(in_production, GeminiLLMProvider)
+    assert in_production.describe().get("configured") is False
+    monkeypatch.setenv("K_SERVICE", "veye-staging")
+    off = build_sprout_llm(Settings(**{**hosted, "sprout_staging_developer_key": False}))
+    assert not isinstance(off, GeminiLLMProvider)
