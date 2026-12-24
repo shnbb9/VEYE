@@ -150,3 +150,18 @@ button.kpi--button[aria-pressed="true"] { border-color: var(--green-deep, #44651
 .conv-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
 .meal-thumb { display: inline-block; width: 64px; height: 48px; border-radius: 8px; overflow: hidden; vertical-align: middle; }
 .meal-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Phone sweep (24 Dec 2026), measured at 360x740 and 390x844; nothing above 760px
+   changes. See artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - A card's footer kept its buttons on one line: at 360px "Guided Experiences"
+     on Home ran to x=386 and the request footer to x=367, so the whole console
+     slid sideways. They wrap instead.
+   - A long sign-in address in a row's meta line (Settings -> Administrators)
+     could not break and pushed the page to 363px.
+   - iOS Safari zooms the page into any text field under 16px when it is focused;
+     the console's fields are 14-15px. */
+@media (max-width: 480px) { .card__foot { flex-wrap: wrap; } }
+.rowitem__meta { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .input, .select, .textarea, .input--sm, .select--sm, .search__input { font-size: 16px; }
+}
