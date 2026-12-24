@@ -32,3 +32,12 @@ a.quiz__btn { text-decoration: none; }
 .result__saved--warn { color: #8A3B2A; }
 .result__link { background: none; border: none; padding: 0; font: inherit; color: #446514; text-decoration: underline; cursor: pointer; }
 .result__link:focus-visible { outline: 2px solid var(--green-900); outline-offset: 2px; }
+
+/* Below desktop PREVIOUS / NEXT were still pinned 96px above the bottom of the
+   step, so a long step (How did you find out about Veye?) ran under them and
+   the buttons touched the screen edges. They follow the step instead, as the
+   BMI step already does. The back arrow was an 18x15 target. */
+@media (max-width: 1024px) {
+  .quiz__main > .quiz__nav { position: static; margin-top: 36px; }
+}
+.quiz__back { width: 32px; height: 32px; left: -9px; top: -9px; display: flex; align-items: center; justify-content: center; }

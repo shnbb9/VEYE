@@ -144,7 +144,9 @@ function MemberFrame({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <main className="main">
+        {/* Sprout keeps its bar and heading still and scrolls only the conversation
+            (owner, 24 Dec 2026); every other page scrolls as a page. */}
+        <main className={`main${pathname?.startsWith("/app/companion") ? " main--chat" : ""}`}>
           <header className="topbar">
             <div className="topbar-actions">
               <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash(BELL_NOTE)}>
