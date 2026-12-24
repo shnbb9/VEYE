@@ -254,6 +254,14 @@ export const getSettings = () => apiJson<Settings>(`${BASE}/settings`);
 export const saveSettings = (input: SettingsInput) => postJson<Settings>(`${BASE}/settings`, input, "PUT");
 
 export const getAiMonitoring = (days = 30) => apiJson<AiMonitoring>(`${BASE}/advanced/ai-monitoring?days=${days}`);
+
+/* How long Sprout's trace records are kept (owner, 24 Dec 2026). Older ones are
+   deleted by the maintenance job; the console chooses the period, never deletes. */
+export const TRACE_RETENTION_DAYS = [30, 90, 180, 365] as const;
+export type TraceRetentionDays = (typeof TRACE_RETENTION_DAYS)[number];
+export const TRACE_RETENTION_LABELS: Record<TraceRetentionDays, string> = { 30: "1 month", 90: "3 months", 180: "6 months", 365: "1 year" };
+export const getTraceRetention = () => apiJson<{ days: number }>(`${BASE}/trace-retention`);
+export const setTraceRetention = (days: TraceRetentionDays) => postJson<{ days: number }>(`${BASE}/trace-retention`, { days }, "PUT");
 export const getRetrievalDiagnostics = () => apiJson<RetrievalDiagnostics>(`${BASE}/advanced/retrieval-diagnostics`);
 export const runDiagnosticQuery = (query: string, scopes: string[]) => postJson<DiagnosticHit[]>(`${BASE}/advanced/retrieval-diagnostics/query`, { query, scopes, limit: 5 }, "POST", SLOW_TIMEOUT_MS);
 export const getSafetyAnalytics = (days = 30) => apiJson<SafetyAnalytics>(`${BASE}/advanced/safety-analytics?days=${days}`);
