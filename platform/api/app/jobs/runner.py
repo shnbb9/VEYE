@@ -82,6 +82,14 @@ def _housekeeping(db: Session, dry_run: bool) -> dict:
     return counts
 
 
+# Until this release a member was signed in at sign-up and could use Veye for
+# months without opening the verification link. Such an account holds real
+# records: it is never purged. Only accounts made since a verified address has
+# been needed to sign in, which therefore never got in, are (security review,
+# 25 Dec 2026). Tests move it back.
+VERIFIED_SIGN_IN_SINCE = datetime(2026, 12, 25, tzinfo=timezone.utc)
+
+
 def _purge_unverified_accounts(db: Session, dry_run: bool) -> dict:
     """Member accounts whose address was never verified, older than
     VEYE_PURGE_UNVERIFIED_DAYS both from sign-up and from the latest
@@ -99,6 +107,7 @@ def _purge_unverified_accounts(db: Session, dry_run: bool) -> dict:
     from app.core.runtime import get_runtime
     from app.erasure.models import OPEN_STATES, ErasureRequest
     from app.erasure.service import build_service
+    from app.members.activity import MemberActivityDay
 
     days = int(settings.purge_unverified_days or 0)
     if days <= 0:
@@ -107,11 +116,14 @@ def _purge_unverified_accounts(db: Session, dry_run: bool) -> dict:
     latest_link = (db.query(AuthToken.user_id, func.max(AuthToken.created_at).label("at"))
                    .filter(AuthToken.purpose == PURPOSE_VERIFY).group_by(AuthToken.user_id).subquery())
     being_erased = db.query(ErasureRequest.subject_user_id).filter(ErasureRequest.state.in_(OPEN_STATES))
+    # Somebody who was ever in Veye is somebody, whatever the address says.
+    visited = db.query(MemberActivityDay.member_id).filter(MemberActivityDay.member_id == UserAccount.member_id).exists()
     candidates = (db.query(UserAccount)
                   .outerjoin(latest_link, latest_link.c.user_id == UserAccount.id)
                   .filter(UserAccount.member_id.is_not(None), UserAccount.email_verified_at.is_(None),
                           UserAccount.admin_access.is_(False), UserAccount.is_synthetic.is_(False),
                           UserAccount.invited_at.is_(None), UserAccount.created_at < cutoff,
+                          UserAccount.created_at >= VERIFIED_SIGN_IN_SINCE, ~visited,
                           (latest_link.c.at.is_(None)) | (latest_link.c.at < cutoff),
                           UserAccount.id.not_in(being_erased))
                   .order_by(UserAccount.created_at).limit(200).all())
