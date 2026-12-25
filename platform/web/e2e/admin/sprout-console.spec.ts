@@ -86,7 +86,7 @@ test("a file that cannot be read says why and leaves the approved version answer
   await expect(row.getByTestId("source-availability")).toContainText("Sprout uses this");
   await row.locator('input[type="file"]').setInputFiles({ name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 not a pdf") });
   await confirmDialog(page);
-  await expect(page.getByRole("alert")).toContainText("broken.pdf could not be read");
+  await expect(page.locator("p[role=alert]")).toContainText("broken.pdf could not be read");
   await expect(row).toContainText("replaced nothing");
   await expect(row.getByTestId("source-availability")).toContainText("Sprout uses this");
   await sendAs(page, "POST", `/api/v1/admin/companion/knowledge-sources/${made.body.id}/archive`, {});
@@ -105,7 +105,10 @@ test("settings: a keyword list can be typed, commas and all, and a switch is kep
   await words.pressSequentially(", winter blues, low spirits");
   await expect(words).toHaveValue(`${original}, winter blues, low spirits`);
   const sources = page.getByRole("checkbox", { name: "Show members which approved source a reply came from" });
-  await sources.uncheck({ force: true });
+  // The box itself is drawn by its label, which is what somebody presses.
+  const pressSources = () => page.locator("label.switch", { has: sources }).click();
+  await pressSources();
+  await expect(sources).not.toBeChecked();
   await save.click();
   await expect(page.getByRole("status")).toContainText("saved");
   await page.reload();
@@ -113,7 +116,8 @@ test("settings: a keyword list can be typed, commas and all, and a switch is kep
   await expect(sources).not.toBeChecked();
   // As it was.
   await words.fill(original);
-  await sources.check({ force: true });
+  await pressSources();
+  await expect(sources).toBeChecked();
   await save.click();
   await expect(page.getByRole("status")).toContainText("saved");
 });
