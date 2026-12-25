@@ -179,6 +179,15 @@ class Settings(BaseSettings):
     knowledge_bucket: str | None = None
     knowledge_object_prefix: str = "knowledge/"
     retrieval_limit: int = 4
+    # The lowest score a passage may have and still be used, for the index this
+    # deployment searches. Empty means the figure measured for that index
+    # (app/knowledge/relevance.py), or none where nobody has measured it.
+    retrieval_min_score: float | None = None
+    # An isolated QA stack only: a document that is, byte for byte, one of the
+    # made-up ones in app/seed/qa_fixtures.py is known to be made up when it is
+    # uploaded through the console, so the real upload-to-answer path can be
+    # tried on a developer key. Does nothing outside local development.
+    qa_synthetic_fixtures: bool = False
 
     # ---- member media (profile photos) -------------------------------------------
     # ObjectStorage: "local" keeps bytes under var/ (a Docker volume locally);
@@ -232,7 +241,7 @@ class Settings(BaseSettings):
 
     @field_validator("smtp_username", "smtp_password", "smtp_tls_mode", "email_reply_to",
                      "gcp_project", "gemini_api_key", "media_bucket", "knowledge_bucket",
-                     "prospect_encryption_keys", mode="before")
+                     "prospect_encryption_keys", "retrieval_min_score", mode="before")
     @classmethod
     def _blank_smtp_value_is_unset(cls, value, info):
         # Env files list these names with empty values; empty means "not set".
@@ -272,6 +281,12 @@ class Settings(BaseSettings):
         if os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB"):
             return False
         return self.environment.strip().lower() in {"development", "local", "local-docker", "test"}
+
+    @property
+    def accepts_qa_fixtures(self) -> bool:
+        """Asked for, and somebody's own machine. Staging and production are
+        not, whatever their environment file says."""
+        return self.qa_synthetic_fixtures and self.is_local and not self.is_production
 
     @model_validator(mode="after")
     def _secure_cookies_in_production(self) -> "Settings":

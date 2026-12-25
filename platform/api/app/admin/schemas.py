@@ -127,6 +127,8 @@ class DocumentOut(BaseModel):
     ingestion_status: str
     ingestion_error: str | None
     extraction_note: str | None = None
+    # Part of it was not read, or it holds something to look at before approving it.
+    needs_checking: bool = False
     chunk_count: int
     ingested_at: datetime | None
     created_at: datetime
@@ -146,13 +148,40 @@ class KnowledgeSourceOut(BaseModel):
     approved_at: datetime | None
     effective_date: date | None
     is_synthetic: bool
+    # Sprout can find it now, in the index this deployment searches.
     retrievable: bool
+    availability: str
+    availability_note: str
+    index_ready: bool
+    indexed_at: datetime | None
+    # The newest upload, when it could not be read and so replaced nothing.
+    failed_upload: DocumentOut | None = None
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None
     current_document: DocumentOut | None
     documents: list[DocumentOut] = []
     storage: str
+
+
+class PassageOut(BaseModel):
+    ordinal: int
+    heading: str | None
+    text: str
+
+
+class PassagesOut(BaseModel):
+    source_id: UUID
+    version: int
+    filename: str | None
+    note: str | None
+    total: int
+    passages: list[PassageOut]
+
+
+class SourceTestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=300)
 
 
 class KnowledgeSourceInput(BaseModel):
@@ -276,18 +305,36 @@ class AiMonitoringOut(BaseModel):
     recent: list[TraceRowOut]
 
 
+class SampleQuestionOut(BaseModel):
+    key: str
+    question: str
+
+
 class RetrievalDiagnosticsOut(BaseModel):
     index: dict
     recent: list[TraceRowOut]
     average_top_score: float | None
     empty_retrievals: int
+    samples: list[SampleQuestionOut] = []
+
+
+class QaFixtureOut(BaseModel):
+    name: str
+    filename: str
+    suggested_title: str
+    # What only this document answers, and what the answer has to hold.
+    question: str
+    expects: str
 
 
 class DiagnosticQueryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    query: str = Field(min_length=1, max_length=300)
+    query: str = Field(default="", max_length=300)
     scopes: list[str] = Field(default_factory=list)
     limit: int = Field(default=4, ge=1, le=10)
+    # One of the server's own questions instead (see SampleQuestionOut): its
+    # words are known to be nobody's, so an outside provider may be asked.
+    sample: str | None = Field(default=None, max_length=40)
 
 
 class DiagnosticHitOut(BaseModel):
@@ -300,6 +347,9 @@ class DiagnosticHitOut(BaseModel):
     heading: str | None
     score: float
     excerpt: str
+    # Would Sprout be given it, or was it too far off, or said already?
+    used: bool = True
+    why_not: str | None = None
 
 
 class SafetyAnalyticsOut(BaseModel):

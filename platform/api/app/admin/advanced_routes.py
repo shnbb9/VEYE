@@ -13,6 +13,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.admin.companion_routes import people_for, summary_out
+from app.admin.knowledge_routes import hit_out
 from app.admin.models import AdminAuditEntry
 from app.admin.schemas import (
     AiMonitoringOut,
@@ -23,14 +24,17 @@ from app.admin.schemas import (
     ProviderStatusOut,
     RetrievalDiagnosticsOut,
     SafetyAnalyticsOut,
+    SampleQuestionOut,
     TraceRowOut,
 )
 from app.auth.principal import require_admin
 from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision
+from app.companion.providers.llm import DataClassification
 from app.companion.settings import get_or_create_settings
 from app.core.config import Settings, reveal
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
+from app.knowledge.samples import SAMPLE_QUESTIONS
 from app.knowledge.service import SEARCH_FAILED, IndexNotReady, KnowledgeService
 from app.observability.models import AiTraceEvent
 
@@ -89,23 +93,29 @@ def retrieval_diagnostics(db: Session = Depends(get_db), runtime: Runtime = Depe
         index=service.index_stats(), recent=[trace_row(e) for e in events],
         average_top_score=round(sum(scores) / len(scores), 4) if scores else None,
         empty_retrievals=sum(1 for e in events if e.retrieval_count == 0),
+        samples=[SampleQuestionOut(key=key, question=question) for key, question in SAMPLE_QUESTIONS.items()],
     )
 
 
 @router.post("/retrieval-diagnostics/query", response_model=list[DiagnosticHitOut])
 def retrieval_query(payload: DiagnosticQueryIn, db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime)) -> list[DiagnosticHitOut]:
-    """Run a synthetic query against the approved index (administrator text only, never member data)."""
+    """What the approved index gives for a question, and which of it Sprout
+    would be given. Administrator text only, never member data."""
     service = KnowledgeService(db, runtime.object_store, runtime.embeddings)
+    if payload.sample is not None and payload.sample not in SAMPLE_QUESTIONS:
+        raise HTTPException(status_code=422, detail="Choose one of the sample questions.")
+    question = SAMPLE_QUESTIONS[payload.sample] if payload.sample is not None else payload.query.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Type a question, or choose a sample one.")
+    # What was typed is not known to be an administrator's own test words, so
+    # an outside provider is asked as if it were a member's: it refuses unless
+    # the deployment is cleared. The sample questions are the server's.
+    classification = DataClassification.GENERAL if payload.sample is not None else DataClassification.REAL_MEMBER
     try:
-        # Meant for an administrator's own test words. What was typed is not
-        # known to be that, so an outside provider is asked as if it were a
-        # member's: it refuses unless the deployment is cleared.
-        hits = service.search(payload.query, scopes=payload.scopes or None, limit=payload.limit)
+        hits = service.search(question, scopes=payload.scopes or None, limit=payload.limit, classification=classification)
     except SEARCH_FAILED as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
-    return [DiagnosticHitOut(source_id=h.source_id, document_id=h.document_id, chunk_id=h.chunk_id, title=h.source_title,
-                             source_version=h.source_version, scope_key=h.scope_key, heading=h.heading, score=round(h.score, 4),
-                             excerpt=h.text[:280]) for h in hits]
+    return [hit_out(hit) for hit in hits]
 
 
 @router.get("/safety-analytics", response_model=SafetyAnalyticsOut)
