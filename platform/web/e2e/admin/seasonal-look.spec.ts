@@ -6,8 +6,6 @@ import { adminSignIn, csrfHeaders, expectAdminHome, expectMemberDashboard, membe
    live before it is saved, the snow travels with its card, the pages underneath
    keep working, and off means off. The setting is put back as it was. */
 
-test.describe.configure({ mode: "serial" });
-
 const PATH = `${API_URL}/api/v1/admin/settings/seasonal`;
 const everyDay = { from: "01-01", to: "12-31" };
 const christmas = {
@@ -44,7 +42,8 @@ test("the preview shows each look on each screen, and nothing is live until it i
   await page.getByTestId("seasonal-mode-xmas").check();
   await expect(frame.locator(".ws-layer .ws-bank").first()).toBeAttached();
   await expect(frame.locator(".ws-lights")).toHaveCount(1);
-  await page.getByTestId("seasonal-switch-lights").uncheck({ force: true });
+  await page.locator("label.switch", { has: page.getByTestId("seasonal-switch-lights") }).click();
+  await expect(page.getByTestId("seasonal-switch-lights")).not.toBeChecked();
   await expect(frame.locator(".ws-lights")).toHaveCount(0);
 
   const preview = page.getByTestId("seasonal-preview");

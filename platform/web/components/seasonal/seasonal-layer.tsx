@@ -18,7 +18,7 @@ import type { Choice, RunningSeason } from "@/lib/seasonal/engine";
 
 export const SEASONAL_EVENT = "veye:seasonal-look";
 const REMEMBER = "veye.seasonal-look";
-const SHEET = "/seasonal/season.css";
+const SHEET = "/seasonal/season.css", SHEET_ID = "seasonal-look-rules";
 
 let asked: Promise<SeasonalSettings | null> | null = null;
 const askOnce = () => (asked ??= fetch(apiPath("/api/v1/settings/seasonal"), { credentials: "omit", signal: AbortSignal.timeout(8000) })
@@ -34,16 +34,22 @@ function remember(choice: Choice) {
   try { localStorage.setItem(REMEMBER, JSON.stringify(choice)); } catch { /* private windows may refuse; it still holds for this page */ }
 }
 
-export function loadSheet(doc: Document): Promise<void> {
-  if (doc.querySelector(`link[href="${SHEET}"]`)) return Promise.resolve();
-  return new Promise((done, failed) => {
-    const link = doc.createElement("link");
-    link.rel = "stylesheet";
-    link.href = SHEET;
-    link.onload = () => done();
-    link.onerror = () => { link.remove(); failed(new Error("The seasonal stylesheet did not load.")); };
-    doc.head.append(link);
+/* The rules are fetched and put on the page whole. A <link> would leave a
+   stylesheet pending on a page people are already reading. */
+let rules: Promise<string> | null = null;
+export async function loadSheet(doc: Document): Promise<void> {
+  if (doc.getElementById(SHEET_ID)) return;
+  rules ??= fetch(SHEET, { credentials: "omit" }).then((response) => {
+    if (!response.ok) throw new Error("The seasonal stylesheet did not load.");
+    return response.text();
   });
+  let text: string;
+  try { text = await rules; } catch (reason) { rules = null; throw reason; }
+  if (doc.getElementById(SHEET_ID)) return;
+  const style = doc.createElement("style");
+  style.id = SHEET_ID;
+  style.textContent = text;
+  doc.head.append(style);
 }
 
 export function SeasonalLayer() {

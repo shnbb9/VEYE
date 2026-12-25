@@ -9,8 +9,6 @@ import { adminSignIn, csrfHeaders, expectAdminHome, expectMemberDashboard, membe
    On a branch without the look only the first half runs, so the same file can
    measure both. With E2E_SCREENSHOTS=1 every page is also kept as a picture. */
 
-test.describe.configure({ mode: "serial" });
-
 const PATH = `${API_URL}/api/v1/admin/settings/seasonal`;
 const LOOKS = ["snow", "garden", "day"] as const;
 const everyDay = { from: "01-01", to: "12-31" };
@@ -49,9 +47,9 @@ async function measure(page: Page) {
   });
   return page.evaluate(() => {
     const at: Record<string, string> = {}, covered: string[] = [], seen = new Map<string, number>();
-    // The strip of conditions never stands still, and the lights and scenes are what is being tested.
+    // The two moving strips never stand still, and Sprout in his hat takes a place beside the title of his own page.
     for (const el of document.querySelectorAll<HTMLElement>("a, button, input, select, textarea, h1, h2, h3, p, .card, .kpi, .mini-card, .lead, .footer, .step__card")) {
-      if (el.closest(".ws, .announce, .conditions") || !el.checkVisibility({ visibilityProperty: true })) continue;
+      if (el.closest(".ws, .announce, .conditions, .bot-hero") || !el.checkVisibility({ visibilityProperty: true })) continue;
       const box = el.getBoundingClientRect();
       if (box.width < 2 || box.height < 2) continue;
       const base = `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? `.${el.className.trim().split(/\s+/)[0]}` : ""} "${(el.textContent || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 26)}"`;

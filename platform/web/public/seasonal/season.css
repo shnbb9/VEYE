@@ -5,9 +5,11 @@
 .ws { pointer-events: none; }
 .ws canvas { display: block; }
 .ws-sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; }
-/* A sheet with no size at the top of whatever scrolls. The snow hangs from it,
-   so the browser carries it along with the cards. */
-.ws-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 20; }
+/* A sheet with no height at the top of whatever scrolls. The snow hangs from it,
+   so the browser carries it along with the cards. Snow lies a little past the
+   ends of a card, and on a narrow screen that is past the edge of the page:
+   cut off there, so that the page never grows wider. */
+.ws-layer { position: absolute; left: 0; top: 0; width: 100%; height: 0; overflow-x: clip; overflow-y: visible; z-index: 20; }
 .ws-bank, .ws-branch { position: absolute; max-width: none; pointer-events: none; }
 .ws-lights { position: absolute; display: block; max-width: none; z-index: -1; }
 .ws-tuck { transition: opacity .25s ease, transform .25s ease; }

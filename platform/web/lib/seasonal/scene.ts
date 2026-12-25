@@ -86,7 +86,7 @@ export class Scene {
     const { w, h, mood } = this;
     for (const man of this.people) {
       const feet = this.feet(man.u), tall = (stackTop(man.balls) + 14) * this.base() * man.size;
-      if (man.falling || Math.abs(x - man.u * w) > 24 || y < feet - tall || y > feet + 16) continue;
+      if (man.falling || Math.abs(x - man.u * w) > 24 || y < feet - tall) continue; // the snow at his feet counts as him
       if (man.balls >= 3 && man.resident) { man.hopSpeed = 120; man.wagSpeed = 9; }
       else if (man.balls >= 3) man.falling = 0.01; // one ball too many: a pile of snow
       else {
