@@ -107,7 +107,7 @@ def test_uploading_the_same_file_again_changes_nothing(admin_client):
 @pytest.mark.parametrize("filename, data, status, says", [
     ("empty.txt", b"", 422, "empty"),
     ("large.txt", b"a" * (5 * 1024 * 1024 + 1), 413, "5 MB"),
-])
+], ids=["empty", "over-5-MB"])  # short ids: Windows refuses a 5 MB test name in PYTEST_CURRENT_TEST
 def test_a_file_that_is_never_taken(admin_client, filename, data, status, says):
     source = make(admin_client)
     refused = attach(admin_client, source, "paperclip", data=data, filename=filename)
