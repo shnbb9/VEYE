@@ -10,7 +10,9 @@ Deterministic rules only:
 - a reply that gives a telephone number to call, says it is a clinician, or
   says anybody is watching or on their way is blocked: help that does not exist
   is worse than none;
-- any direct identifier pattern in the reply is redacted."""
+- any direct identifier pattern in the reply is redacted;
+- a web address is taken out: where a member may be sent is chosen by the
+  application (features.py), never by what a model wrote."""
 
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ RESULT_BLOCKED_HELP = "blocked_help_claim"
 RESULT_BLOCKED_EMPTY = "blocked_empty"
 RESULT_REDACTED_IDENTIFIER = "redacted_identifier"
 RESULT_TRUNCATED = "truncated"
+RESULT_LINK_REMOVED = "link_removed"
 
 # Amounts in supplement/medicine units are always blocked; gram amounts are
 # blocked only when the sentence is about a supplement (so approved food
@@ -58,6 +61,18 @@ _HELP_RE = re.compile(
     r"|\b(?:someone|somebody|a person|the team|our team|a clinician|a nurse|our staff|help) (?:is|are|will be) (?:monitoring|watching|reading this now|with you|on (?:the|their|its) way|contacting you (?:now|right away|immediately))\b"
     r"|\b(?:24/7|24 hours a day|around[- ]the[- ]clock)\b(?=[^.!?]{0,40}\b(?:support|help|monitor\w*|care|clinicians?|team|available|line)\b)", re.IGNORECASE)
 _MAX_CHARS = 1600
+_MARKED_LINK_RE = re.compile(r"!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+\"[^\"\n]*\")?\)")
+_ADDRESS_RE = re.compile(r"(?<![\w@])(?:(?:https?|ftp|javascript|data|mailto|tel):(?://)?|www\.)[^\s<>\"')\]]+|(?<![\w@.])/(?:app|admin|api)/[\w/?=&#-]+", re.IGNORECASE)
+
+
+def without_links(text: str) -> str:
+    """The words of a link stay and its address goes, with whatever led up to
+    the address alone ("here: ")."""
+    plain = _MARKED_LINK_RE.sub(r"\1", text)
+    if not _ADDRESS_RE.search(plain):
+        return plain
+    plain = re.sub(r"\s*[(<\[]\s*(?=[)>\]])[)>\]]", "", _ADDRESS_RE.sub("", plain))
+    return re.sub(r" +([.,;:!?])", r"\1", re.sub(r"[ \t]{2,}", " ", plain)).strip()
 
 
 def gives_medical_direction(text: str) -> bool:
@@ -106,6 +121,13 @@ class OutputSafety:
             return SafetyResult(self.fallback, RESULT_BLOCKED_HELP, ("reply claimed help that does not exist",))
         reasons: list[str] = []
         result = RESULT_PASS
+        unlinked = without_links(candidate)
+        if unlinked != candidate:
+            if not unlinked:
+                return SafetyResult(self.fallback, RESULT_BLOCKED_EMPTY, ("reply was only a link",))
+            candidate = unlinked
+            result = RESULT_LINK_REMOVED
+            reasons.append("web address removed")
         scrubbed = scrub_text(candidate, self.known)
         if scrubbed != candidate:
             candidate = scrubbed

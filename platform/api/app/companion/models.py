@@ -35,6 +35,9 @@ class CompanionSettings(Base):
     escalation_response: Mapped[str] = mapped_column(Text, nullable=False)
     quick_prompts: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
     policy: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    # The switches beside the policy (companion/settings.py, OPTIONS). One that
+    # is not in here is on.
+    options: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict, server_default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
     updated_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
@@ -88,6 +91,9 @@ class CompanionMessage(Base):
     # it only while they share with the team.
     context_scopes: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
     personal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # The buttons shown under a reply: [{"type", "target", "label"}], each
+    # checked against features.py before it was stored.
+    suggested_actions: Mapped[list] = mapped_column(JsonType, nullable=False, default=list, server_default="[]")
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

@@ -57,6 +57,7 @@ export const askInFlow = (key: string, question: string) => postJson<{ reply: As
 
 /** The only routes a flow may send the member to. Anything else is ignored. */
 const TRACKER_ROUTES: Record<string, string> = {
+  health_number: "/app/progress/health-number",
   blood_markers: "/app/progress/blood-markers",
   body_composition: "/app/progress/body-composition",
   health_assessment: "/app/progress/health-assessment",
@@ -69,6 +70,12 @@ export function routeForAction(action: UiAction): string | null {
     case "OPEN_FOOD_CHOICES": return "/app/food-choices";
     case "OPEN_MEAL_PLANNING": return "/app/meal-planning";
     case "OPEN_COMPANION": return "/app/companion";
+    case "OPEN_FOOD_DIARY": return "/app/food-diary";
+    case "OPEN_MOOD": return "/app/mood";
+    case "OPEN_SUPPLEMENTS": return "/app/supplements";
+    case "OPEN_FITNESS": return "/app/fitness";
+    case "OPEN_RESOURCES": return "/app/resources";
+    case "OPEN_PRIVACY_SETTINGS": return "/app/settings?section=privacy";
     case "OPEN_TRACKER": return action.target ? TRACKER_ROUTES[action.target] ?? null : null;
     default: return null; // START_FLOW is handled by the Companion page, not as a route
   }

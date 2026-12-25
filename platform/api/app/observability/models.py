@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Index, DateTime, Float, Integer, JSON, String, Text
+from sqlalchemy import Boolean, Index, DateTime, Float, Integer, JSON, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,5 +38,7 @@ class AiTraceEvent(Base):
     top_retrieval_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     feedback: Mapped[str | None] = mapped_column(String(24), nullable=True)
     error_category: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    # From a demo or test account; None where nobody recorded it.
+    is_synthetic: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     exporters: Mapped[str] = mapped_column(Text, nullable=False, default="")
     payload: Mapped[dict] = mapped_column(JsonType, nullable=False)
