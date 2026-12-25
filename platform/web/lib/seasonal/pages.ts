@@ -99,7 +99,7 @@ export function readPage(doc: Document, place: Place): PageParts | null {
   // Groups such as the console's figures are a ledge whose own children are the cards.
   const cards = shelves.filter((el) => !sills.includes(el)).flatMap((el) => (el.matches(".kpis, .metrics") ? [...el.children] as HTMLElement[] : [el]));
   const loose = outermost(all(`${CONTROLS}, ${CLEAR}`).filter((el) => !cards.some((card) => card.contains(el))));
-  const bar = place === "portal" ? all(".topbar-actions", host) : [];
+  const bar = place === "portal" ? all(".topbar-actions, .topbar-actions > *", host) : [];
   const solid = [...cards, ...loose, ...bar].slice(0, MOST_PARTS);
   const words = outermost(all(WORDS).filter((el) => !solid.some((card) => card.contains(el)))).slice(0, MOST_PARTS);
   // The title and the opening lines of each public page are drawn into its banner.

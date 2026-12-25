@@ -107,6 +107,8 @@ jobs:
         run: node platform/web/tests/help-categories.test.js
       - name: aria-selected has a role that means it
         run: node platform/web/tests/aria-roles.test.js
+      - name: the seasonal look keeps to its days and pages
+        run: node platform/web/tests/seasonal-look.test.js
 
   e2e:
     name: Playwright

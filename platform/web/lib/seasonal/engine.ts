@@ -740,7 +740,8 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     step, draw: paint, look, banks, branches, scenes, lights, sky: null,
     flakes: () => flakes, balls: () => balls, powder: () => powder, origin: () => origin, solid: () => solid, fits: sizeFor,
   };
-  if (level !== "off") {
+  function open() {
+    if (level === "off") return;
     if (full && options.onChoice) addChoice();
     if (!choice.hidden) {
       if (build()) start();
@@ -754,15 +755,19 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
       undo.push(() => { win.clearTimeout(placed); win.removeEventListener("scroll", onScroll, { capture: true }); });
     }
   }
-  return {
-    inside,
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      rest();
-      letGoOfHold();
-      if (root.style.cursor) root.style.cursor = "";
-      for (const act of undo.reverse()) act();
-    },
-  };
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    rest();
+    letGoOfHold();
+    if (root.style.cursor) root.style.cursor = "";
+    for (const act of undo.reverse()) act();
+  }
+  try {
+    open();
+  } catch (reason) { // half a decoration is worse than none
+    stop();
+    throw reason;
+  }
+  return { inside, stop };
 }

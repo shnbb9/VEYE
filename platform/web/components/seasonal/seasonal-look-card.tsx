@@ -59,8 +59,8 @@ function DayField({ id, label, value, onChange }: { id: string; label: string; v
 
 function PeriodForm({ kind, value, onChange }: { kind: PeriodKey; value: Period; onChange: (next: Period) => void }) {
   return (
-    <fieldset className={styles.period} data-testid={`seasonal-period-${kind}`}>
-      <legend className="rowitem__title">{PERIODS[kind].name}</legend>
+    <div className={styles.period} role="radiogroup" aria-labelledby={`seasonal-${kind}-title`} data-testid={`seasonal-period-${kind}`}>
+      <h3 className="rowitem__title" id={`seasonal-${kind}-title`}>{PERIODS[kind].name}</h3>
       <p className="t-support">{PERIODS[kind].line}</p>
       <div className={styles.looks}>
         {LOOKS.map((look) => (
@@ -76,7 +76,7 @@ function PeriodForm({ kind, value, onChange }: { kind: PeriodKey; value: Period;
         <DayField id={`seasonal-${kind}-from`} label="First day" value={value.from} onChange={(from) => onChange({ ...value, from })} />
         <DayField id={`seasonal-${kind}-to`} label="Last day" value={value.to} onChange={(to) => onChange({ ...value, to })} />
       </div>
-    </fieldset>
+    </div>
   );
 }
 

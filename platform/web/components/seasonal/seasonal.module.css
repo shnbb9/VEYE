@@ -1,7 +1,7 @@
 /* Settings -> Seasonal look. Built on the console's own cards, fields and
    switches; only what they do not have is here. */
 
-.page { display: grid; gap: var(--grid-gutter, 24px); min-width: 0; }
+.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--grid-gutter, 24px); min-width: 0; }
 .page > * { min-width: 0; }
 
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -14,9 +14,8 @@
 .mode[data-picked="true"], .look[data-picked="true"] { border-color: var(--green-primary); box-shadow: 0 0 0 1px var(--green-primary); }
 .mode:focus-within, .look:focus-within { outline: 2px solid var(--line-focus); outline-offset: 2px; }
 
-.period { min-width: 0; margin: 0; padding: 18px 0 0; border: 0; border-top: 1px solid var(--line); }
-.period legend { float: left; width: 100%; padding: 0; }
-.period legend + * { clear: both; }
+.period { min-width: 0; padding: 18px 0 0; border-top: 1px solid var(--line); }
+.period h3 { margin: 0; width: auto; }
 .looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
 .look { position: relative; display: grid; gap: 2px; align-content: start; padding: 8px 8px 12px; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 12px; }
 .look input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -24,11 +23,12 @@
 .lookName { color: var(--text-strong); font-weight: 600; }
 .look > span { padding: 0 4px; }
 .dates { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+.dates > * { flex: none; width: 242px; }
 .day { display: grid; grid-template-columns: 84px 150px; gap: 8px; }
 .today { margin: 0; color: var(--text-strong); }
 
 .bar { display: flex; flex-wrap: wrap; gap: 10px; }
-.pick { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-neutral); }
+.pick { display: flex; gap: 2px; padding: 4px; max-width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-neutral); }
 .pick button {
   min-height: 36px; padding: 4px 14px; border: 0; border-radius: 9px; background: none; cursor: pointer;
   color: var(--text-muted); font: 600 var(--fs-support)/1.2 var(--font-body);
@@ -39,7 +39,7 @@
 .stage { min-width: 0; }
 .frame { position: relative; margin: 0 auto; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 12px; background: #FFF7E9; }
 .frame iframe { position: absolute; left: 0; top: 0; border: 0; display: block; transform-origin: 0 0; }
-.tips { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-body); }
+.tips { margin: 0; padding-left: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--text-body); }
 
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter, 24px); }
 .word { min-width: 24px; font-weight: 600; color: var(--text-strong); font-size: var(--fs-support); }
@@ -56,6 +56,6 @@
   .looks { gap: 8px; }
   .look { padding: 6px 6px 10px; }
   .look :global(.t-support) { display: none; }
-  .day { grid-template-columns: 74px 134px; }
-  .pick button { min-height: 44px; padding: 4px 11px; }
+  .pick { width: 100%; }
+  .pick button { flex: 1 1 auto; min-height: 44px; padding: 4px 8px; }
 }

@@ -67,7 +67,7 @@ export function SeasonPreview({ settings }: { settings: SeasonalSettings }) {
   const [days, setDays] = useState<"winter" | "xmas">("xmas");
   const [page, setPage] = useState<{ place: Place; html: string } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [ready, setReady] = useState(0);
+  const [loaded, setLoaded] = useState<Document | null>(null);
   const [choice, setChoice] = useState<Choice>({ paused: false, hidden: false });
   const [room, setRoom] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -102,13 +102,14 @@ export function SeasonPreview({ settings }: { settings: SeasonalSettings }) {
 
   useEffect(() => {
     const win = frame.current?.contentWindow as (Window & typeof globalThis) | null | undefined;
-    if (!ready || !win || page?.place !== place || view.season === "off") return;
+    // Only once this very page has finished opening: a new frame starts out empty.
+    if (!win || !loaded || loaded !== win.document || view.season === "off") return;
     let running: RunningSeason | null = null, left = false;
     void Promise.all([import("@/lib/seasonal/engine"), loadSheet(win.document)]).then(([{ runSeason }]) => {
       if (!left) running = runSeason(win, PAGES[place].path, view, { choice, onChoice: setChoice });
     }).catch(() => setFailed(true));
     return () => { left = true; running?.stop(); };
-  }, [ready, page, place, view, choice, device]);
+  }, [loaded, place, view, choice, device]);
 
   function opened() {
     const doc = frame.current?.contentDocument;
@@ -116,7 +117,7 @@ export function SeasonPreview({ settings }: { settings: SeasonalSettings }) {
     // Links and forms are for show here. The look's own buttons still work.
     doc.addEventListener("click", (event) => { if ((event.target as Element | null)?.closest?.("a, form button")) event.preventDefault(); });
     doc.addEventListener("submit", (event) => event.preventDefault());
-    setReady((n) => n + 1);
+    setLoaded(doc);
   }
 
   const phone = device === "phone", width = phone ? PHONE : Math.max(DESKTOP, room);
