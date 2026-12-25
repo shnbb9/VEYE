@@ -16,6 +16,7 @@ from app.auth.principal import PORTAL_MEMBER, CurrentPrincipal, require_member
 from app.auth.routes import account_out
 from app.auth.schemas import (
     AccountOut,
+    AppearanceUpdate,
     DeliveryOut,
     EmailChangeRequest,
     OkResponse,
@@ -60,6 +61,17 @@ def update_profile(payload: ProfileUpdate, principal: CurrentPrincipal = Depends
                                postal_code=payload.postal_code)
     except ProfileError as exc:
         _raise(exc)
+    db.commit()
+    return account_out(user, PORTAL_MEMBER)
+
+
+@router.put("/appearance", response_model=AccountOut)
+def update_appearance(payload: AppearanceUpdate, principal: CurrentPrincipal = Depends(require_member),
+                      db: Session = Depends(get_db)) -> AccountOut:
+    """Light, Dark or Match device, for the signed-in account only. One choice
+    per account: a dual-access person sees the same in the console."""
+    user = _user(db, principal)
+    user.appearance = payload.appearance
     db.commit()
     return account_out(user, PORTAL_MEMBER)
 
