@@ -51,10 +51,14 @@ function useWidth() {
   return [ref, width] as const;
 }
 
+/* Chart colours are custom properties with the approved light value as the
+   fallback: nothing defines them in light, so light draws exactly as before;
+   /theme/member-dark.css (theme/member-extra.css) defines the dark ones. */
 const TINT: Record<string, string> = {
-  good: "#D9E9CC", relative: "#E9F1DB", moderate: "#F7EBCB", high: "#F5DFD7",
-  verylow: "#D9E9CC", low: "#E9F1DB", significant: "#F1D3C8", poor: "#EAC2B4",
+  good: "var(--chart-band-good, #D9E9CC)", relative: "var(--chart-band-relative, #E9F1DB)", moderate: "var(--chart-band-moderate, #F7EBCB)", high: "var(--chart-band-high, #F5DFD7)",
+  verylow: "var(--chart-band-good, #D9E9CC)", low: "var(--chart-band-relative, #E9F1DB)", significant: "var(--chart-band-significant, #F1D3C8)", poor: "var(--chart-band-poor, #EAC2B4)",
 };
+const BAND = "var(--chart-band, #EEF2E6)";
 
 /* One line on its own scale. Points are the only data; straight segments join
    them so the order is readable. */
@@ -77,10 +81,10 @@ function LineChart({ points, low, high, color, bands, unit, describe }: {
           const from = index ? below + bands.step / 2 : low;
           const to = band.upto >= high ? high : band.upto + bands.step / 2;
           const top = y(to), height = y(from) - top;
-          return <rect key={band.label} x={L} y={top} width={W - L - R} height={Math.max(0, height)} fill={TINT[band.bucket] ?? "#EEF2E6"} />;
+          return <rect key={band.label} x={L} y={top} width={W - L - R} height={Math.max(0, height)} style={{ fill: TINT[band.bucket] ?? BAND }} />;
         })}
         {[low, high].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="tracker-plot__rule" /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="tracker-plot__tick">{v}{unit ?? ""}</text></g>)}
-        {points.length > 1 && <polyline points={points.map((p) => `${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ")} fill="none" stroke={color} strokeWidth={2.4} strokeLinejoin="round" />}
+        {points.length > 1 && <polyline points={points.map((p) => `${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ")} fill="none" style={{ stroke: color }} strokeWidth={2.4} strokeLinejoin="round" />}
         {points.map((p, i) => {
           const end = i === points.length - 1;
           const anchor = points.length > 1 && i === 0 ? "start" : end && points.length > 1 ? "end" : "middle";
@@ -89,7 +93,7 @@ function LineChart({ points, low, high, color, bands, unit, describe }: {
           const show = points.length <= Math.floor((W - L - R) / 46) || i === 0 || end;
           return (
             <g key={p.at + i}>
-              <circle cx={x(p.at)} cy={y(p.value)} r={end ? 7 : 5} fill={end ? color : "#FFFCF4"} stroke={color} strokeWidth={2.4} />
+              <circle cx={x(p.at)} cy={y(p.value)} r={end ? 7 : 5} style={{ fill: end ? color : "var(--chart-dot, #FFFCF4)", stroke: color }} strokeWidth={2.4} />
               {show && <text x={x(p.at)} y={y(p.value) - 12 < 12 ? y(p.value) + 22 : y(p.value) - 12} textAnchor={anchor} className="tracker-plot__value">{p.label}</text>}
             </g>
           );
@@ -100,7 +104,7 @@ function LineChart({ points, low, high, color, bands, unit, describe }: {
         <ul className="tracker-key">
           {bands.bands.map((band, i) => {
             const from = i ? bands.bands[i - 1].upto + bands.step : low;
-            return <li key={band.label}><span style={{ background: TINT[band.bucket] ?? "#EEF2E6" }} aria-hidden="true" />{band.label} {from === band.upto ? band.upto : `${from}–${band.upto}`}</li>;
+            return <li key={band.label}><span style={{ background: TINT[band.bucket] ?? BAND }} aria-hidden="true" />{band.label} {from === band.upto ? band.upto : `${from}–${band.upto}`}</li>;
           })}
         </ul>
       )}
@@ -121,7 +125,7 @@ function BarChart({ points, high, color, describe }: { points: Pt[]; high: numbe
           const cx = L + step * (i + 0.5), end = i === shown.length - 1;
           return (
             <g key={p.at + i}>
-              <rect x={cx - bar / 2} y={y(p.value)} width={bar} height={Math.max(1, y(0) - y(p.value))} rx={5} fill={end ? color : "#F3E2CC"} stroke={color} strokeWidth={1.6} />
+              <rect x={cx - bar / 2} y={y(p.value)} width={bar} height={Math.max(1, y(0) - y(p.value))} rx={5} style={{ fill: end ? color : "var(--chart-bar, #F3E2CC)", stroke: color }} strokeWidth={1.6} />
               <text x={cx} y={y(p.value) - 6} textAnchor="middle" className="tracker-plot__value">{p.label}</text>
               <text x={cx} y={H - 8} textAnchor="middle" className="tracker-plot__tick">{short(p.at)}</text>
             </g>
@@ -211,7 +215,7 @@ function change(points: Pt[], comparable: boolean, digits: number): ReactNode {
 function HealthNumberCard({ data, scale }: { data: HealthNumberHistory | null; scale?: Scale }) {
   const rows = [...(data?.history ?? [])].sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at));
   const points = byDate(rows, (r) => ({ at: Date.parse(r.completed_at), value: Number(r.displayed_score), label: displayHealthNumber(r.displayed_score) }));
-  const base = { testid: "tracker-health-number", name: "Health Number", color: "#2F5F9E", href: "/app/progress/health-number?start=1" };
+  const base = { testid: "tracker-health-number", name: "Health Number", color: "var(--tracker-health-number, #2F5F9E)", href: "/app/progress/health-number?start=1" };
   if (!points.length) return <Card {...base} rest action="Take the quiz" />;
   const now = rows[rows.length - 1], before = rows[rows.length - 2];
   return (
@@ -228,7 +232,7 @@ function HealthNumberCard({ data, scale }: { data: HealthNumberHistory | null; s
 function AssessmentCard({ data, scale }: { data: HealthAssessmentHistory | null; scale?: Scale }) {
   const rows = [...(data?.history ?? [])].sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at));
   const points = byDate(rows, (r) => ({ at: Date.parse(r.completed_at), value: r.total, label: String(r.total) }));
-  const base = { testid: "tracker-health-assessment", name: "Health Assessment", color: "#5B4A9C", href: "/app/progress/health-assessment" };
+  const base = { testid: "tracker-health-assessment", name: "Health Assessment", color: "var(--tracker-health-assessment, #5B4A9C)", href: "/app/progress/health-assessment" };
   if (!points.length) return <Card {...base} rest action="Take the assessment" />;
   const now = rows[rows.length - 1], before = rows[rows.length - 2];
   return (
@@ -244,7 +248,7 @@ function AssessmentCard({ data, scale }: { data: HealthAssessmentHistory | null;
 
 function BloodCard({ data, scales }: { data: BloodMarkersHistory | null; scales: ProgressScales | null }) {
   const rows = [...(data?.history ?? [])].sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at));
-  const base = { testid: "tracker-blood-markers", name: "Blood Markers", color: "#B2483B", href: "/app/progress/blood-markers" };
+  const base = { testid: "tracker-blood-markers", name: "Blood Markers", color: "var(--tracker-blood-markers, #B2483B)", href: "/app/progress/blood-markers" };
   if (!rows.length) return <Card {...base} rest action="Add results" />;
   const now = rows[rows.length - 1], before = rows[rows.length - 2];
   const tally = (r: typeof now) => { const known = Object.values(r.in_range).filter((v) => v !== null); return { known: known.length, good: known.filter(Boolean).length }; };
@@ -291,7 +295,7 @@ function axis(points: Pt[]): [number, number] {
 function BodyCard({ data }: { data: BodyCompositionHistory | null }) {
   const rows = [...(data?.history ?? [])].sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at));
   const [show, setShow] = useState<"fat" | "bmi">("fat");
-  const base = { testid: "tracker-body-composition", name: "Body Composition", color: "#2F7A35", href: "/app/progress/body-composition" };
+  const base = { testid: "tracker-body-composition", name: "Body Composition", color: "var(--tracker-body-composition, #2F7A35)", href: "/app/progress/body-composition" };
   if (!rows.length) return <Card {...base} rest action="Add measurements" />;
   const fat = byDate(rows, (r) => r.body_fat_percent === null || r.body_fat_percent === undefined ? null : { at: Date.parse(r.completed_at), value: Number(r.body_fat_percent), label: `${Number(r.body_fat_percent)}%` });
   const bmi = byDate(rows, (r) => r.bmi === null || r.bmi === undefined ? null : { at: Date.parse(r.completed_at), value: Number(r.bmi), label: Number(r.bmi).toFixed(1) });
@@ -323,7 +327,7 @@ function BodyCard({ data }: { data: BodyCompositionHistory | null }) {
 function QuizCard({ data }: { data: SimpleQuizHistory | null }) {
   const rows = [...(data?.history ?? [])].sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at));
   const points = byDate(rows, (r) => ({ at: Date.parse(r.completed_at), value: r.no_count, label: String(r.no_count) }));
-  const base = { testid: "tracker-simple-quiz", name: "Simple Quiz", color: "#B5650A", href: "/app/progress/simple-quiz" };
+  const base = { testid: "tracker-simple-quiz", name: "Simple Quiz", color: "var(--tracker-simple-quiz, #B5650A)", href: "/app/progress/simple-quiz" };
   if (!points.length) return <Card {...base} rest action="Take the quiz" />;
   const now = rows[rows.length - 1], before = points[points.length - 2];
   const of = now.yes_count + now.no_count;

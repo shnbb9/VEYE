@@ -285,11 +285,11 @@ function Trend({ history }: { history: BodyCompositionHistoryItem[] }) {
       <div className="bmi-trend-head">Body fat % over time</div>
       <svg className="bmi-trend-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
         {hist.length > 0 && <>
-          <line x1={padL} y1={padT} x2={padL} y2={H - padB} stroke="rgba(46,74,26,0.15)"/>
-          <text x="4" y={padT + 5} fontSize="9" fill="#7C8A63">{Math.round(hi)}%</text>
-          <text x="4" y={H - padB} fontSize="9" fill="#7C8A63">{Math.round(lo)}%</text>
-          <polyline points={pts} fill="none" stroke="#4A6B2A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-          {vals.map((v, i) => <circle key={i} cx={x(i).toFixed(1)} cy={y(v).toFixed(1)} r="3.4" fill="#4A6B2A"/>)}
+          <line x1={padL} y1={padT} x2={padL} y2={H - padB} style={{ stroke: "var(--chart-axis-soft, rgba(46,74,26,0.15))" }}/>
+          <text x="4" y={padT + 5} fontSize="9" style={{ fill: "var(--chart-tick, #7C8A63)" }}>{Math.round(hi)}%</text>
+          <text x="4" y={H - padB} fontSize="9" style={{ fill: "var(--chart-tick, #7C8A63)" }}>{Math.round(lo)}%</text>
+          <polyline points={pts} fill="none" style={{ stroke: "var(--chart-line-soft, #4A6B2A)" }} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+          {vals.map((v, i) => <circle key={i} cx={x(i).toFixed(1)} cy={y(v).toFixed(1)} r="3.4" style={{ fill: "var(--chart-line-soft, #4A6B2A)" }}/>)}
           {arrow}
         </>}
       </svg>

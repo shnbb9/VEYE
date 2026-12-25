@@ -154,7 +154,7 @@ function Donut({ item }: { item: SimpleQuizHistoryItem }) {
       </div>
       <div className="sq-donut-wrap">
         <svg className="sq-donut" viewBox="0 0 120 120" role="img" id="sqDonut" aria-label={`Donut chart: ${item.yes_count} yes answers in green, ${item.no_count} no answers in orange.`}>
-          <circle cx="60" cy="60" r="46" fill="none" stroke="#F3EAD9" strokeWidth="16" />
+          <circle cx="60" cy="60" r="46" fill="none" style={{ stroke: "var(--chart-track, #F3EAD9)" }} strokeWidth="16" />
           <circle cx="60" cy="60" r="46" fill="none" stroke="#E89A4A" strokeWidth="16" id="sqDonutNo" strokeDasharray={`${CIRCUMFERENCE.toFixed(2)} ${CIRCUMFERENCE.toFixed(2)}`} strokeDashoffset="0" transform="rotate(-90 60 60)" />
           <circle cx="60" cy="60" r="46" fill="none" stroke="#7DBE5F" strokeWidth="16" id="sqDonutYes" strokeDasharray={`${yesArc.toFixed(2)} ${CIRCUMFERENCE.toFixed(2)}`} strokeDashoffset="0" transform="rotate(-90 60 60)" strokeLinecap="butt" />
         </svg>
