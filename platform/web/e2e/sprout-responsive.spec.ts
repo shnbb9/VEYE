@@ -53,8 +53,9 @@ test("the member's Companion", async ({ page }, info) => {
     await expect(page.getByTestId("suggested-actions").first(), `${width}x${height}`).toBeAttached();
     await expect(page.locator("#guidedChoices")).toBeAttached();
     faults.push(...(await pastTheEdge(page, ".bot-layout")).map((fault) => `${width}x${height}: ${fault}`));
-    const small = await page.getByTestId("suggested-actions").first().locator("button").evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 40).length);
-    expect(small, `${width}x${height}: buttons under 40px high`).toBe(0);
+    // Asked again while the reply is still sliding in: mid-slide a 40px button can measure a hair less.
+    await expect.poll(() => page.getByTestId("suggested-actions").first().locator("button").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h < 40)),
+      `${width}x${height}: buttons under 40px high`).toEqual([]);
     await page.locator("#chatInput").scrollIntoViewIfNeeded();
     await expect(page.locator("#chatInput")).toBeInViewport();
     await picture(page, info, `companion-${width}x${height}`);
