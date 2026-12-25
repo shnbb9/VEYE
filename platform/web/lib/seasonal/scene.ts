@@ -22,7 +22,16 @@ export class Scene {
   w = 0; h = 0;
   private scale = 1;
 
-  constructor(doc: Document, readonly el: HTMLElement, readonly kind: SceneKind, private readonly mood: SceneMood, private readonly onTouch: () => void) {
+  readonly el: HTMLElement;
+  readonly kind: SceneKind;
+  private readonly mood: SceneMood;
+  private readonly onTouch: () => void;
+
+  constructor(doc: Document, el: HTMLElement, kind: SceneKind, mood: SceneMood, onTouch: () => void) {
+    this.el = el;
+    this.kind = kind;
+    this.mood = mood;
+    this.onTouch = onTouch;
     this.canvas = doc.createElement("canvas");
     el.replaceChildren(this.canvas);
     this.ink = this.canvas.getContext("2d")!;
@@ -68,13 +77,15 @@ export class Scene {
     if (layer === 1) return (wide ? 0.62 : 0.66) + 0.055 * Math.sin(a * 0.9 + 2.6) + 0.018 * Math.sin(a * 3.1 + 1);
     return (wide ? 0.74 : this.kind === "rail" ? 0.79 : 0.735) + 0.035 * Math.sin(a * 1.25 + 4.4);
   }
+  /** Where somebody stands: a little into the snow, and clear of the dashboard's cards below. */
+  private feet(u: number) { return this.ground(u, 2) * this.h + (this.kind === "welcome" ? -this.h * 0.02 : this.h * 0.05); }
   private base() { return this.kind === "rail" ? 0.98 : this.w < 500 ? 0.92 : 1.12; }
 
   touch(x: number, y: number) {
     this.onTouch();
     const { w, h, mood } = this;
     for (const man of this.people) {
-      const feet = this.ground(man.u, 2) * h + h * 0.05, tall = (stackTop(man.balls) + 14) * this.base() * man.size;
+      const feet = this.feet(man.u), tall = (stackTop(man.balls) + 14) * this.base() * man.size;
       if (man.falling || Math.abs(x - man.u * w) > 24 || y < feet - tall || y > feet + 16) continue;
       if (man.balls >= 3 && man.resident) { man.hopSpeed = 120; man.wagSpeed = 9; }
       else if (man.balls >= 3) man.falling = 0.01; // one ball too many: a pile of snow
@@ -186,7 +197,7 @@ export class Scene {
     c.stroke();
   }
   private pile(u: number, size: number) {
-    const { ink: c, w, h } = this, y = this.ground(u, 2) * h + h * 0.05 + 2, r = 24 * this.base() * (0.5 + size * 0.5), tall = 15 * size;
+    const { ink: c, w } = this, y = this.feet(u) + 2, r = 24 * this.base() * (0.5 + size * 0.5), tall = 15 * size;
     c.beginPath();
     c.moveTo(u * w - r, y);
     c.bezierCurveTo(u * w - r * 0.6, y - tall * 1.1, u * w - r * 0.1, y - tall * 1.5, u * w + r * 0.15, y - tall);
@@ -199,7 +210,7 @@ export class Scene {
     c.stroke();
   }
   private stand(man: Person, christmas: boolean) {
-    const { ink: c, w, h } = this, feet = this.ground(man.u, 2) * h + h * 0.05, size = this.base() * man.size;
+    const { ink: c, w } = this, feet = this.feet(man.u), size = this.base() * man.size;
     c.globalAlpha = 0.28;
     c.beginPath();
     c.ellipse(man.u * w + 5, feet + 1, 15 * size, 3.2, 0, 0, Math.PI * 2);

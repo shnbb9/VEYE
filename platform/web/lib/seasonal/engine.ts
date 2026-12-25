@@ -34,6 +34,8 @@ export type SeasonInside = {
   step: (dt: number) => void; draw: () => void; look: () => void;
   banks: Snowbank[]; branches: Branch[]; scenes: Scene[]; lights: Light[];
   flakes: () => Flake[]; balls: () => Ball[]; powder: () => Powder[]; origin: () => { x: number; y: number }; solid: () => Box[];
+  /** The size of snowman that would fit at a spot, 0 for none. */
+  fits: (bank: Snowbank, at: number) => number;
   sky: HTMLCanvasElement | null;
 };
 
@@ -112,7 +114,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     undo.push(() => sky?.remove());
   }
   function plant() {
-    const k = view.place === "console" ? 0.5 : small() ? 0.66 : view.place === "portal" ? 1.12 : 1;
+    const k = view.place === "console" ? 0.5 : small() ? 0.66 : view.place === "portal" ? 1.12 : parts!.painted.length ? 0.72 : 1; // a page's title is drawn into its banner
     const sides: (1 | -1)[] = view.place === "site" ? [1, -1] : [1]; // the portal and the console keep their controls on the right
     for (const side of sides) {
       const branch = new Branch(doc, side, side > 0 ? k : k * 0.92 * (small() ? 0.8 : 1), christmas);
@@ -155,7 +157,10 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     findField();
     if (sky && (sky.width !== Math.round(W * scale) || sky.height !== Math.round(H * scale))) { sky.width = Math.round(W * scale); sky.height = Math.round(H * scale); }
     solid = parts.solid.map((el) => onPage(boxOf(el))).filter((b) => b.w > 0 && b.h > 0);
-    words = parts.words.map((el) => onPage(wordsOf(el))).filter((b) => b.w > 0 && b.h > 0);
+    words = [
+      ...parts.words.map((el) => onPage(wordsOf(el))),
+      ...parts.painted.map(({ el, ...at }) => { const b = onPage(boxOf(el)); return { x: b.x + b.w * at.x, y: b.y + b.h * at.y, w: b.w * at.w, h: b.h * at.h }; }),
+    ].filter((b) => b.w > 0 && b.h > 0);
     placeBanks();
     placeBranches();
     placeLights();
@@ -172,7 +177,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     const wanted = view.look === "day" && !oneCard ? [] : parts!.ledges.filter(({ el }) => { const b = boxOf(el); return b.w > 120 && b.h > 34; });
     const depth = (small() ? 11 : view.place === "site" ? 13 : 15) * (view.place === "console" ? 0.72 : 1);
     const kept: Snowbank[] = [];
-    wanted.forEach(({ el, man }, i) => {
+    wanted.forEach(({ el, man, foot }, i) => {
       let bank = banks.find((one) => one.el === el);
       if (!bank) {
         bank = new Snowbank(doc, el, 11 + i * 7);
@@ -180,7 +185,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
         layer!.append(bank.canvas);
       }
       const b = onPage(boxOf(el));
-      bank.place(b.x, b.y, b.w, depth, still());
+      bank.place(b.x, foot ? b.y + b.h : b.y, b.w, depth, still());
       kept.push(bank);
     });
     for (const gone of banks) if (!kept.includes(gone)) { gone.canvas.remove(); goneHome.delete(gone); }
@@ -240,7 +245,8 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     if (!wire || !parts?.header) return;
     const bar = boxOf(parts.header), inBar = view.place === "console";
     const tools = inBar ? parts.header.querySelector(".topbar__tools") : null;
-    const x = Math.max(bar.x, field.x), end = tools ? boxOf(tools).x - 16 : bar.x + bar.w;
+    const menu = inBar ? parts.header.querySelector("#railToggleSm") : null, button = menu ? boxOf(menu) : null;
+    const x = Math.max(bar.x, field.x, button && button.w > 0 ? button.x + button.w + 10 : 0), end = tools ? boxOf(tools).x - 16 : bar.x + bar.w;
     wireBox = { x: x - bar.x, y: inBar ? bar.h - 26 : bar.h, w: Math.max(0, end - x), h: 34 };
     wire.style.left = `${wireBox.x}px`;
     wire.style.top = `${wireBox.y}px`;
@@ -732,7 +738,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
 
   const inside: SeasonInside = {
     step, draw: paint, look, banks, branches, scenes, lights, sky: null,
-    flakes: () => flakes, balls: () => balls, powder: () => powder, origin: () => origin, solid: () => solid,
+    flakes: () => flakes, balls: () => balls, powder: () => powder, origin: () => origin, solid: () => solid, fits: sizeFor,
   };
   if (level !== "off") {
     if (full && options.onChoice) addChoice();

@@ -41,7 +41,12 @@ export class Snowbank {
   private head = 0; private scale = 0; private wide = 0;
   private sprigWag = 0; private sprigSpeed = 0;
 
-  constructor(doc: Document, readonly el: HTMLElement, private readonly seed: number) {
+  readonly el: HTMLElement;
+  private readonly seed: number;
+
+  constructor(doc: Document, el: HTMLElement, seed: number) {
+    this.el = el;
+    this.seed = seed;
     this.canvas = doc.createElement("canvas");
     this.canvas.className = "ws-bank";
     this.ink = this.canvas.getContext("2d")!;

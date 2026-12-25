@@ -38,7 +38,9 @@ export function levelOf(path: string): Level {
 }
 
 export type SceneKind = "wide" | "welcome" | "rail";
-export type Ledge = { el: HTMLElement; man?: number };
+/** `man` is where a snowman would like to stand on it, as a share of its width (-1: near its right end).
+ *  `foot`: the snow lies along its lower edge. */
+export type Ledge = { el: HTMLElement; man?: number; foot?: boolean };
 export type PageParts = {
   /** Holds the snow, so the browser scrolls it together with the cards. */
   host: HTMLElement;
@@ -50,18 +52,24 @@ export type PageParts = {
   solid: HTMLElement[];
   /** Words straight on the page: snow fades before it reaches them. */
   words: HTMLElement[];
+  /** The same for words that are part of a picture: where in it they are, as shares of its size. */
+  painted: { el: HTMLElement; x: number; y: number; w: number; h: number }[];
   scenes: { el: HTMLElement; kind: SceneKind }[];
 };
 
 const LEDGES: Record<Place, string> = {
   // "How it works" is not here: its cards and step lines stay clear.
-  site: ".conditions, .band--assess, .band--cta, .stats, .review-card, .about-band, .help-ask, .help-contact, .pricing__beta, .footer",
+  site: ".conditions, .page-banner, .band--assess, .band--cta, .review-card, .help-ask, .help-contact, .plans-soon, .footer",
   portal: ".card, .activity-card, .tracker-card, .fc-card-tile, .fc-card, .day-card, .days-empty, .fit-rec, .fit-card, .sup-card, .res-card, .res-feature, .mind-card, .settings-card",
   console: ".lead, .kpis, .card, .metrics, .table-wrap",
 };
+/** A picture across the page: snow lies along its foot, as if on a sill, and may fall over it. */
+const SILLS = ".page-banner";
+/** Drawn boxes that are neither cards nor controls, and still have to stay clear. */
+const CLEAR = ".howto, .hero-stat, .stat, .faq__item";
 /** Where the snowman would like to stand; anywhere free will do. */
 const STAND: Record<Place, [string, number?][]> = {
-  site: [[".conditions", 0.405], [".footer"]],
+  site: [[".conditions", 0.405], [SILLS, 0.42], [".footer"]],
   portal: [[".beta-card"]],
   console: [[".lead"]],
 };
@@ -78,22 +86,25 @@ export function readPage(doc: Document, place: Place): PageParts | null {
   const field = place === "site" ? host : place === "portal" ? host : one(".app > .main");
   const area = place === "site" ? host : place === "portal" ? one(".main > .content") : one("#main-content");
   if (!host || !field || !area) return null;
-  const mine = (el: Element) => el.closest(".ws") !== null;
+  const header = place === "site" ? one(".public-site > .nav") : place === "portal" ? one(".top-strip") : one(".main > .topbar");
+  const mine = (el: Element) => el.closest(".ws") !== null || header?.contains(el);
   const all = (selector: string, root: HTMLElement = area) => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !mine(el));
 
-  const header = place === "site" ? one(".public-site > .nav") : place === "portal" ? one(".top-strip") : one(".main > .topbar");
-  const shelves = outermost(all(LEDGES[place])).slice(0, MOST_LEDGES);
+  const found = all(LEDGES[place]), sills = found.filter((el) => el.matches(SILLS));
+  const shelves = [...sills, ...outermost(found.filter((el) => !sills.includes(el)))].slice(0, MOST_LEDGES);
   const wanted = STAND[place].map(([selector, at]) => ({ el: shelves.find((el) => el.matches(selector)), at })).find((one) => one.el);
   const stand = wanted?.el ?? shelves[0];
-  const ledges = shelves.map((el): Ledge => (el === stand ? { el, man: wanted?.at ?? -1 } : { el }));
+  const ledges = shelves.map((el): Ledge => ({ el, foot: sills.includes(el), ...(el === stand ? { man: wanted?.at ?? -1 } : {}) }));
 
   // Groups such as the console's figures are a ledge whose own children are the cards.
-  const cards = shelves.flatMap((el) => (el.matches(".kpis, .metrics") ? [...el.children] as HTMLElement[] : [el]));
-  const loose = outermost(all(CONTROLS).filter((el) => !cards.some((card) => card.contains(el))));
-  const bar = place === "portal" ? all(".topbar-actions", host) : place === "console" ? all(".topbar__tools, .topbar > .icon-btn", field) : [];
+  const cards = shelves.filter((el) => !sills.includes(el)).flatMap((el) => (el.matches(".kpis, .metrics") ? [...el.children] as HTMLElement[] : [el]));
+  const loose = outermost(all(`${CONTROLS}, ${CLEAR}`).filter((el) => !cards.some((card) => card.contains(el))));
+  const bar = place === "portal" ? all(".topbar-actions", host) : [];
   const solid = [...cards, ...loose, ...bar].slice(0, MOST_PARTS);
   const words = outermost(all(WORDS).filter((el) => !solid.some((card) => card.contains(el)))).slice(0, MOST_PARTS);
-  return { host, field, header, ledges, solid, words, scenes: [] };
+  // The title and the opening lines of each public page are drawn into its banner.
+  const painted = sills.map((el) => ({ el, x: 0.07, y: 0.25, w: 0.24, h: 0.55 }));
+  return { host, field, header, ledges, solid, words, painted, scenes: [] };
 }
 
 /* "Snow day" needs somewhere to draw its hills. On the home page that is a
@@ -116,7 +127,8 @@ export function placeScenes(doc: Document, view: SeasonView, path: string): Page
   }
   if (view.place === "portal" && path === "/app") {
     const main = doc.querySelector(".app > .main");
-    return main ? [add("welcome", (el) => main.append(el))] : [];
+    // A phone has no empty space behind the greeting, so it gets the one card instead.
+    return main && main.getBoundingClientRect().width >= 620 ? [add("welcome", (el) => main.append(el))] : [];
   }
   if (view.place === "console") {
     const rail = doc.querySelector(".app > .rail");

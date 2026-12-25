@@ -19,11 +19,17 @@ export class Branch {
   readonly bits: Bit[];
   private points: Point[] = [];
   private spans: Span[] = [];
+  readonly side: 1 | -1;
+  private readonly k: number;
+  private readonly christmas: boolean;
   private readonly length: number;
   private readonly phase: number;
 
   /** side 1 leans in from the left edge, -1 from the right. */
-  constructor(doc: Document, readonly side: 1 | -1, private readonly k: number, private readonly christmas: boolean) {
+  constructor(doc: Document, side: 1 | -1, k: number, christmas: boolean) {
+    this.side = side;
+    this.k = k;
+    this.christmas = christmas;
     const next = repeatable(side > 0 ? 77 : 41), drop = side > 0 ? 0.55 : 0.8, joints = 10;
     this.length = (side > 0 ? 270 : 215) * k;
     this.phase = next() * 9;
