@@ -10,6 +10,8 @@ import { expectNoHorizontalOverflow, open, signUpMember } from "../fixtures/help
 const suggested = (page: Page) => page.getByTestId("suggested-actions").last();
 
 async function say(page: Page, text: string) {
+  // Sprout's welcome, or the conversation so far: until then a message is kept, not sent.
+  await expect(page.locator(".msg-row.bot").first()).toBeVisible();
   const answered = page.waitForResponse((r) => r.url().endsWith("/api/v1/companion/messages") && r.request().method() === "POST");
   await page.locator("#chatInput").fill(text);
   await expect(page.locator(".chat-send")).toBeEnabled();

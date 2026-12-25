@@ -58,7 +58,7 @@ export default function SettingsPage() {
     <CompanionPage active="settings" actions={<button className="btn btn--primary" type="button" onClick={() => void save()} disabled={busy || !changed}>{busy ? "Saving…" : "Save changes"}</button>}>
       {error && <p className="errorbar" role="alert">{error}</p>}
       {changed && !busy && <p className="t-support" role="status" style={{ marginBottom: "var(--s-3)" }}>You have changes that are not saved.</p>}
-      {notice && !changed && <div className="notice notice--quiet" style={{ marginBottom: "var(--s-4)" }}><Icon name="info" size={18} /><div>{notice}</div></div>}
+      {notice && !changed && <div className="notice notice--quiet" role="status" style={{ marginBottom: "var(--s-4)" }}><Icon name="info" size={18} /><div>{notice}</div></div>}
       <div className="hgrid">
         <div className="stack gap-5">
           <div className="card">
