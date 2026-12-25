@@ -28,6 +28,8 @@ export type Account = {
   photo_version: string | null;
   /** The kept original's size and the chosen square; null = nothing to re-crop. */
   photo_crop?: { width: number; height: number; x: number; y: number; size: number } | null;
+  /** Light, Dark or Match device: one choice per account, both portals. */
+  appearance?: import("@/lib/appearance").Appearance;
 };
 
 /** Both portals at once — either may be signed in, both, or neither. */

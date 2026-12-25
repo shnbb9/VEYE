@@ -10,6 +10,7 @@ import { PrivacyProspectsCard } from "@/components/admin/privacy-prospects-card"
 import { HealthSharingCard } from "@/components/admin/health-sharing-card";
 import { DailyTipCard } from "@/components/admin/daily-tip-card";
 import { SeasonalLookCard } from "@/components/seasonal/seasonal-look-card";
+import { ConsoleAppearanceCard } from "@/components/appearance";
 import dynamic from "next/dynamic";
 import { useSession } from "@/components/session";
 import { forgotPassword } from "@/lib/auth-api";
@@ -188,6 +189,7 @@ function AccountSection() {
   // 110px for their text and wrapped to one word a line, while half the row
   // sat empty.
   return (
+    <div className="stackgap">
     <div className="hgrid hgrid--flip" data-testid="settings-account">
       <div className="card">
         <div className="card__head"><div><h2 className="card__title">{account.first_name} {account.last_name}</h2><p className="t-support">Administrator</p></div>
@@ -286,6 +288,8 @@ function AccountSection() {
         {note && <div className="card__foot"><p className="t-support" role="status" data-testid="admin-security-note">{note}</p></div>}
       </div>
       {profileOpen && <MemberProfileDrawer onClose={() => setProfileOpen(false)} onCreated={async () => { await session.refresh(); }} />}
+    </div>
+    <ConsoleAppearanceCard />
     </div>
   );
 }

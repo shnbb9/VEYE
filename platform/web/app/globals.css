@@ -102,3 +102,29 @@ html:has(.public-site) { background:#fffdf9; }
 .quiet-wait { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font-family: "Kumbh Sans", system-ui, sans-serif; color: #384C0C; background: #FFF7E9; }
 .quiet-wait > p { margin: 0; }
 .quiet-wait button { min-height: 44px; padding: 0 22px; border-radius: 999px; border: 1.5px solid #446514; background: #446514; color: #fff; font: inherit; cursor: pointer; }
+
+/* ---- appearance: Light, Dark or Match device (owner, 25 Dec 2026) -----------
+   <html data-theme> is set before the first paint by the inline script in
+   app/layout.tsx (lib/appearance.ts). It is "dark" only on the surfaces that
+   have a dark design — the member app, the console and the screens before
+   sign-in; the marketing pages always say "light". Each surface's own dark
+   sheet (public/theme/*-dark.css) does the rest; these are the pieces that
+   show before a surface's sheets arrive. */
+html[data-theme="dark"] { color-scheme: dark; background: #10170E; color: #EEF3E6; }
+html[data-theme="dark"] .skel { background: linear-gradient(100deg, #1F2A1C 30%, #283424 50%, #1F2A1C 70%) 0 0 / 300% 100%; }
+html[data-theme="dark"] .skel-console { background: #10170E; }
+html[data-theme="dark"] .skel-console__rail { border-right-color: #33412E; }
+html[data-theme="dark"] .skel-member { background: #10170E; }
+html[data-theme="dark"] .skel-member__side { background: #182116; }
+html[data-theme="dark"] .quiet-wait { color: #EEF3E6; background: #10170E; }
+html[data-theme="dark"] .quiet-wait button { border-color: #4F7419; background: #4F7419; }
+html[data-theme="dark"] .noscript-note { background: #3D1F1A; border-bottom-color: #6B3A30; color: #F6D5CD; }
+
+/* Choosing a different appearance lets the colours change over 160 ms
+   (html.theme-changing, set for 220 ms by lib/appearance.ts). Colours only:
+   nothing moves, and nothing at all under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-changing, html.theme-changing *, html.theme-changing *::before, html.theme-changing *::after {
+    transition: background-color .16s ease, color .16s ease, border-color .16s ease, fill .16s ease, stroke .16s ease, box-shadow .16s ease !important;
+  }
+}
