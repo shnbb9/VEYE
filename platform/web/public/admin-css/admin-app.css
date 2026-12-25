@@ -150,3 +150,13 @@ button.kpi--button[aria-pressed="true"] { border-color: var(--green-deep, #44651
 .conv-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
 .meal-thumb { display: inline-block; width: 64px; height: 48px; border-radius: 8px; overflow: hidden; vertical-align: middle; }
 .meal-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* A button whose words are a whole question takes a second line on a phone. */
+.btn--wrap { height: auto; min-height: 34px; padding-block: 6px; max-width: 100%; white-space: normal; text-align: left; }
+
+/* Three long options side by side are wider than a phone, and the last could
+   only be found by dragging. They stack; a short set beside a title is kept whole. */
+@media (max-width: 640px) {
+  .modeswitch--wrap { display: flex; flex-wrap: wrap; border-radius: var(--r-field); }
+}
+.modeswitch--keep { flex: 0 0 auto; }

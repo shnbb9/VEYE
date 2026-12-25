@@ -502,6 +502,18 @@ a.progress-hero__guide { line-height: normal; }
 /* On a phone the longest of a guide's choices ran past the edge of the panel.
    It takes a second line instead; a choice that fits is as it was. */
 .qr-btn { max-width: 100%; white-space: normal; text-align: left; }
+/* The line under a reply (time, Copy, Helpful, Feedback) is wider than a 320px
+   phone leaves it, and pushed the whole conversation past the edge. */
+.msg-content { min-width: 0; }
+.msg-meta, .msg-actions { flex-wrap: wrap; }
+/* There the head of the conversation keeps the bin and drops the word "Clear",
+   which was cut in half; the button's name is still "Clear chat". */
+@media (max-width: 340px) {
+  .chat-panel-head { padding: 10px 14px; }
+  .chat-panel-title { letter-spacing: .6px; }
+  .chat-clear { font-size: 0; gap: 0; padding: 0; width: 40px; height: 40px; justify-content: center; }
+  .chat-clear svg { width: 15px; height: 15px; }
+}
 
 
 /* Simple Quiz (UAT, 24 Dec 2026). On My Progress the latest result is two
