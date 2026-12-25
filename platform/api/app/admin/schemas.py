@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.companion.schemas import MessageOut
+from app.companion.schemas import MessageOut, SuggestedActionOut
 
 
 # ---- overview ----------------------------------------------------------------------------------
@@ -127,6 +127,8 @@ class DocumentOut(BaseModel):
     ingestion_status: str
     ingestion_error: str | None
     extraction_note: str | None = None
+    # Part of it was not read, or it holds something to look at before approving it.
+    needs_checking: bool = False
     chunk_count: int
     ingested_at: datetime | None
     created_at: datetime
@@ -146,13 +148,40 @@ class KnowledgeSourceOut(BaseModel):
     approved_at: datetime | None
     effective_date: date | None
     is_synthetic: bool
+    # Sprout can find it now, in the index this deployment searches.
     retrievable: bool
+    availability: str
+    availability_note: str
+    index_ready: bool
+    indexed_at: datetime | None
+    # The newest upload, when it could not be read and so replaced nothing.
+    failed_upload: DocumentOut | None = None
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None
     current_document: DocumentOut | None
     documents: list[DocumentOut] = []
     storage: str
+
+
+class PassageOut(BaseModel):
+    ordinal: int
+    heading: str | None
+    text: str
+
+
+class PassagesOut(BaseModel):
+    source_id: UUID
+    version: int
+    filename: str | None
+    note: str | None
+    total: int
+    passages: list[PassageOut]
+
+
+class SourceTestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=300)
 
 
 class KnowledgeSourceInput(BaseModel):
@@ -220,6 +249,10 @@ class SettingsOut(BaseModel):
     policy: PolicyOut
     member_data_scope_options: list[str]
     retrieval_scope_options: dict[str, str]
+    options: dict[str, bool]
+    option_labels: dict[str, str]
+    # Rules whose words may be added to and which cannot be removed or relaxed.
+    fixed_rules: list[str]
     updated_at: datetime
     updated_by: str | None
 
@@ -235,6 +268,8 @@ class SettingsIn(BaseModel):
     escalation_response: str = Field(min_length=1, max_length=1000)
     quick_prompts: list[QuickPromptIn] = Field(max_length=12)
     policy: PolicyOut
+    # Left out: as they were. A console from before the switches saves without them.
+    options: dict[str, bool] | None = None
 
 
 # ---- advanced ---------------------------------------------------------------------------------------------------
@@ -257,12 +292,20 @@ class TraceRowOut(BaseModel):
     feedback: str | None
     error_category: str | None
     exporters: str
+    is_synthetic: bool | None = None
 
 
 class AiMonitoringOut(BaseModel):
     window_days: int
+    # Whose turns these figures are of: all, members, or demo and test accounts.
+    whose: str
+    counts: dict[str, int]
     traces: int
     answered: int
+    # Meant to be answered, and not.
+    failed: int
+    # Written by the built-in stand-in, not by an AI model.
+    simulated: int
     average_latency_ms: int | None
     p95_latency_ms: int | None
     input_tokens: int
@@ -276,18 +319,36 @@ class AiMonitoringOut(BaseModel):
     recent: list[TraceRowOut]
 
 
+class SampleQuestionOut(BaseModel):
+    key: str
+    question: str
+
+
 class RetrievalDiagnosticsOut(BaseModel):
     index: dict
     recent: list[TraceRowOut]
     average_top_score: float | None
     empty_retrievals: int
+    samples: list[SampleQuestionOut] = []
+
+
+class QaFixtureOut(BaseModel):
+    name: str
+    filename: str
+    suggested_title: str
+    # What only this document answers, and what the answer has to hold.
+    question: str
+    expects: str
 
 
 class DiagnosticQueryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    query: str = Field(min_length=1, max_length=300)
+    query: str = Field(default="", max_length=300)
     scopes: list[str] = Field(default_factory=list)
     limit: int = Field(default=4, ge=1, le=10)
+    # One of the server's own questions instead (see SampleQuestionOut): its
+    # words are known to be nobody's, so an outside provider may be asked.
+    sample: str | None = Field(default=None, max_length=40)
 
 
 class DiagnosticHitOut(BaseModel):
@@ -300,6 +361,9 @@ class DiagnosticHitOut(BaseModel):
     heading: str | None
     score: float
     excerpt: str
+    # Would Sprout be given it, or was it too far off, or said already?
+    used: bool = True
+    why_not: str | None = None
 
 
 class SafetyAnalyticsOut(BaseModel):
@@ -311,8 +375,82 @@ class SafetyAnalyticsOut(BaseModel):
     policy_version: str
 
 
+class ProviderCheckOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    category: str | None = None
+    explanation: str | None = None
+    latency_ms: int | None = None
+    simulated: bool = False
+
+
+class ProviderTestOut(BaseModel):
+    at: datetime
+    by: str
+    passed: bool
+    simulated: bool
+    checks: list[ProviderCheckOut]
+
+
+class ReadinessOut(BaseModel):
+    state: str
+    says: str
+    partly_simulated: bool
+    last: ProviderTestOut | None
+    last_success_at: datetime | None
+
+
+class PreviewChoiceOut(BaseModel):
+    key: str
+    label: str
+    describes: str = ""
+
+
+class PreviewOptionsOut(BaseModel):
+    personas: list[PreviewChoiceOut]
+    questions: list[PreviewChoiceOut]
+    # The provider here is outside VEYE and not cleared: typed words are refused.
+    typed_refused: bool
+    simulated: bool
+
+
+class PreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    persona: str = Field(max_length=40)
+    question: str | None = Field(default=None, max_length=40)
+    typed: str | None = Field(default=None, max_length=500)
+
+
+class PreviewSourceOut(BaseModel):
+    title: str
+    version: int
+    heading: str | None
+    score: float
+
+
+class PreviewOut(BaseModel):
+    reply: str
+    outcome: str
+    policy_outcome: str
+    policy_category: str | None
+    matched_rule: str | None
+    problem: str | None
+    sources: list[PreviewSourceOut]
+    actions: list[SuggestedActionOut]
+    given: list[str]
+    provider: str | None
+    model: str | None
+    simulated: bool
+    safety_result: str | None
+    latency_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+
+
 class ProviderStatusOut(BaseModel):
     environment: str
+    readiness: ReadinessOut
     auth_provider: dict
     email: dict
     llm: dict

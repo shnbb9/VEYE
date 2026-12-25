@@ -20,6 +20,14 @@ class FeedbackOut(BaseModel):
     submitted_at: datetime
 
 
+class SuggestedActionOut(BaseModel):
+    """A button. `type` and `target` are the application's own names for its
+    screens; the browser maps them to a route and ignores one it does not know."""
+    type: str
+    target: str | None = None
+    label: str
+
+
 class MessageOut(BaseModel):
     id: UUID
     role: str
@@ -27,6 +35,7 @@ class MessageOut(BaseModel):
     outcome: str | None
     sources: list[SourceOut] = []
     feedback: FeedbackOut | None = None
+    actions: list[SuggestedActionOut] = []
     created_at: datetime
 
 
@@ -92,6 +101,7 @@ class AskResponse(BaseModel):
     # What happened to the member's health information: used, off (their
     # Sprout choice), restricted (on, but not in this environment) or none.
     health_context: str = "none"
+    actions: list[SuggestedActionOut] = []
     # How worried the fixed rules were about this message, if at all.
     safety_level: str | None = None
 

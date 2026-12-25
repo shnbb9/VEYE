@@ -36,6 +36,7 @@ const COMPANION_NAV = [
   { label: "Settings", path: "/admin/companion/settings" },
 ];
 const ADVANCED_NAV = [
+  { label: "Sprout Preview", path: "/admin/companion/settings/advanced/preview" },
   { label: "AI Monitoring", path: "/admin/companion/settings/advanced/ai-monitoring" },
   { label: "Retrieval Diagnostics", path: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { label: "Safety Analytics", path: "/admin/companion/settings/advanced/safety-analytics" },

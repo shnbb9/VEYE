@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from app.admin.companion_routes import WITHHELD_REPLY
 from app.companion import safety_copy, second_reading
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, IMMINENT, MEDICAL, NONE, OTHER, RANK, SELF, SELF_HARM, UNCLEAR, UNSURE, Assessment, assess
-from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision
+from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision, CompanionSettings
 from app.companion.providers.llm import MockLLMProvider, UnconfiguredLLMProvider
 from app.companion.safety import OutputSafety
 from app.companion.safety_copy import (
@@ -208,7 +208,12 @@ def test_an_emptied_policy_still_answers_somebody_at_risk(member, admin_client):
     settings = admin_client.get("/api/v1/admin/companion/settings").json()
     payload = {k: settings[k] for k in ("enabled", "name", "welcome", "returning_welcome", "safe_response", "fallback", "escalation_response", "quick_prompts", "policy")}
     payload["policy"] = {**payload["policy"], "prohibited": []}
-    assert admin_client.put("/api/v1/admin/companion/settings", json=payload).status_code == 200
+    # The console does not take it, and shows the rules again if a database lost them.
+    assert admin_client.put("/api/v1/admin/companion/settings", json=payload).status_code == 422
+    with SessionLocal() as db:
+        db.get(CompanionSettings, 1).policy = payload["policy"]
+        db.commit()
+    assert len(admin_client.get("/api/v1/admin/companion/settings").json()["policy"]["prohibited"]) == 3
     assert ask(member, "nobody would miss me")["outcome"] == "escalated"
     assert ask(member, "I took too many pills")["outcome"] == "escalated"
 

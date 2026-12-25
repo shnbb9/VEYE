@@ -46,5 +46,11 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "off",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Safari's engine, on a phone, for the Companion's own screens. Asked for
+    // (E2E_WEBKIT=1, after `npx playwright install webkit`), so that a machine
+    // with Chromium alone still runs the suite.
+    ...(process.env.E2E_WEBKIT === "1" ? [{ name: "webkit-phone", use: { ...devices["iPhone 13"] }, testMatch: /sprout-(responsive|actions)\.spec\.ts/ }] : []),
+  ],
 });

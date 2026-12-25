@@ -4,6 +4,8 @@ started-but-unfinished assessments — and what each must not reveal."""
 
 from __future__ import annotations
 
+import re
+
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
@@ -91,7 +93,8 @@ def test_nothing_about_a_record_can_be_read_or_inferred_without_permission(admin
         assert all(r["trend"]["state"] == "not_shared" for r in mine)
         if "sort" not in params:
             assert mine == []
-    assert "7.5" not in admin_client.get(MEMBERS).text
+    # The clock is left out: a row made at 57.5 seconds is not a result.
+    assert "7.5" not in re.sub(r"\d\d:\d\d:\d\d\.\d+", "", admin_client.get(MEMBERS).text)
 
 
 # ---- trends -----------------------------------------------------------------------------

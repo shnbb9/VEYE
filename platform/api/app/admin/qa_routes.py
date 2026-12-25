@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.admin.audit import record_audit
+from app.admin.schemas import QaFixtureOut
 from app.auth.models import AuthSession, AuthToken, UserAccount
 from app.auth.principal import CurrentPrincipal, require_admin
 from app.core.runtime import Runtime, get_runtime
@@ -33,6 +34,7 @@ from app.members.invitations import MemberInvitation
 from app.members.service import MemberProfileService
 from app.prospects.models import ProspectAssessment, ProspectEvent, ProspectToken
 from app.requests.models import MemberRequest
+from app.seed.qa_fixtures import TITLE_PREFIX, fixtures
 from app.seed.users import DEMO_ACCOUNTS
 
 router = APIRouter(prefix="/api/v1/admin/qa", tags=["admin-qa"], dependencies=[Depends(require_admin)])
@@ -143,3 +145,29 @@ def cleanup_synthetic_members(payload: CleanupIn, principal: CurrentPrincipal = 
     db.commit()
     return CleanupOut(removed=sorted(removed), skipped_protected=sorted(protected), requests_removed=requests_removed,
                       content_removed=content_removed, care_removed=care_removed, saved_results_removed=len(synthetic_ids))
+
+
+def _fixtures_only_here(runtime: Runtime) -> None:
+    if not runtime.settings.accepts_qa_fixtures:
+        raise HTTPException(status_code=404, detail="Test documents are only offered on a local test stack.")
+
+
+@router.get("/knowledge-fixtures", response_model=list[QaFixtureOut])
+def list_knowledge_fixtures(runtime: Runtime = Depends(get_runtime)) -> list[QaFixtureOut]:
+    """Documents VEYE made up for testing uploads. Downloaded and then uploaded
+    like any other, they are the only ones a test stack takes for synthetic.
+    None anywhere else."""
+    if not runtime.settings.accepts_qa_fixtures:
+        return []
+    return [QaFixtureOut(name=f.name, filename=f.filename, suggested_title=f"{TITLE_PREFIX}: {f.name.split('-')[0]}", question=f.question, expects=f.expects)
+            for f in fixtures().values()]
+
+
+@router.get("/knowledge-fixtures/{name}")
+def download_knowledge_fixture(name: str, runtime: Runtime = Depends(get_runtime)) -> Response:
+    _fixtures_only_here(runtime)
+    fixture = fixtures().get(name)
+    if fixture is None:
+        raise HTTPException(status_code=404, detail="There is no such test document.")
+    return Response(content=fixture.data, media_type=fixture.content_type,
+                    headers={"Content-Disposition": f'attachment; filename="{fixture.filename}"', "Cache-Control": "no-store"})

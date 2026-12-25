@@ -2,6 +2,8 @@ import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 
 export type Source = { source_id: string; document_id: string; chunk_id: string; source_version: number; score: number; title: string };
 export type Feedback = { rating: "helpful" | "not_helpful"; reason: string | null; comment: string | null; submitted_at: string };
+/** A button under a reply. The server names an application area; routeForAction (guided-flows-api.ts) owns the route, and an unknown one shows nothing. */
+export type SuggestedAction = { type: string; target: string | null; label: string };
 export type Message = {
   id: string;
   role: "member" | "sprout";
@@ -9,6 +11,7 @@ export type Message = {
   outcome: string | null;
   sources: Source[];
   feedback: Feedback | null;
+  actions?: SuggestedAction[];
   created_at: string;
 };
 /** `messages` is the latest page (50); `has_earlier` says older ones exist.
@@ -39,6 +42,7 @@ export type AskResponse = {
   policy_outcome: string;
   policy_category: string | null;
   sources: Source[];
+  actions: SuggestedAction[];
   context_scopes: string[];
   provider: string | null;
   model: string | null;

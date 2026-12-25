@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
+from app.companion import features
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, MEDICAL, NONE, OTHER, RANK, SELF_HARM, UNSURE, Assessment, assess
 from app.companion.models import (
     CompanionConversation,
@@ -66,7 +67,7 @@ from app.companion.safety_copy import (
     distress_words,
     urgent_words,
 )
-from app.companion.settings import get_or_create_settings
+from app.companion.settings import get_or_create_settings, options_of
 from app.core.runtime import Runtime
 from app.knowledge.models import KnowledgeSource
 from app.knowledge.service import SEARCH_FAILED, KnowledgeService, RetrievedChunk
@@ -112,6 +113,8 @@ HEALTH_NONE = "none"              # the topic does not use it
 # read. The note under the reply (health_context) tells the member.
 TURNED_OFF_MEANWHILE = ("Your settings changed while I was answering, so I set that answer aside. Ask me again and I'll answer "
                         "with them as they are now.")
+SOURCE_WITHDRAWN = ("Some of what I was answering from was changed by the Veye team while I was writing, so I set that answer aside. "
+                    "Ask me again and I'll use what is approved now.")
 NOT_REACHED = "Sprout could not reach its language model just now. Please try again in a moment."
 NOT_CONNECTED = ("Sprout is not connected to a language model in this environment yet, so I would rather not guess. "
                  "Your saved results are in My Progress.")
@@ -215,6 +218,10 @@ class CompanionReply:
     trace_id: str | None = None
     personalized: bool = False
     health_context: str = HEALTH_NONE
+    # Buttons the application offers under this reply (features.py).
+    actions: list[dict] = field(default_factory=list)
+    # Kept with the message either way; is the member shown them?
+    show_sources: bool = True
     # How worried the fixed rules were, when they were worried at all.
     safety_level: str | None = None
     # Emails to send once this is committed; nobody waits for a mail server.
@@ -227,6 +234,7 @@ class CompanionService:
         self.runtime = runtime
         self.notifications = notifications
         self.settings: CompanionSettings = get_or_create_settings(db)
+        self.options = options_of(self.settings)
         self.knowledge = KnowledgeService(db, runtime.object_store, runtime.embeddings)
         self.llm: LLMProvider = runtime.llm
         self.context_service = MemberContextService(db, outside=leaves_veye(self.llm))
@@ -312,7 +320,8 @@ class CompanionService:
 
         known = known_identifiers_for(principal)
         trace = CompanionTrace(member_id=str(principal.member_id), conversation_id=str(conversation.id), message_id=None,
-                               policy_outcome=decision.outcome, policy_category=decision.category, safety_result="not_generated")
+                               policy_outcome=decision.outcome, policy_category=decision.category, safety_result="not_generated",
+                               synthetic=principal.is_synthetic)
 
         passages: list[RetrievedChunk] = []
         extra: dict = {}
@@ -485,15 +494,16 @@ class CompanionService:
     def _generate(self, principal: CurrentPrincipal, conversation: CompanionConversation, member_message: CompanionMessage,
                   decision: PolicyDecision, text: str, known, trace: CompanionTrace) -> tuple[str, str, list[RetrievedChunk], dict]:
         # 3. Retrieval orchestrator -> approved knowledge only, within the policy's scopes.
-        #    The query is the member's own words and the outbound privacy
-        #    filter has not run yet (it runs at step 6, on the built request),
-        #    so whose words these are travels with them. With the local
-        #    embedding provider nothing leaves the machine; with an external
-        #    one this is what decides whether the call is made at all.
+        #    The query is the member's own words, less anything that says who
+        #    they are; the built request is filtered again at step 6. Whose
+        #    words they are still travels with them: with an outside embedding
+        #    provider that is what decides whether the call is made at all.
+        #    What is too far from the question to be about it is left out.
+        outbound = OutboundPrivacyFilter(known)
         try:
-            passages = self.knowledge.search(text, scopes=list(decision.retrieval_scopes),
+            passages = self.knowledge.search(outbound.scrub(text), scopes=list(decision.retrieval_scopes),
                                              limit=self.runtime.settings.retrieval_limit,
-                                             classification=classify_for(principal), before_leaving=self.db.commit)
+                                             classification=classify_for(principal), before_leaving=self.db.commit, only_used=True)
         except SEARCH_FAILED as exc:
             # Not answered without it. An answer from no approved passage reads
             # like an answer from all of them.
@@ -505,18 +515,25 @@ class CompanionService:
         # 5. Prompt.
         builder = PromptBuilder(companion_name=self.settings.name)
         history, recalled, quoted = self._history(principal, conversation, member_message, builder.max_history)
-        personal = bool(context.scopes) or recalled
-        health = self._health_context(principal, decision, context)
+        # Where they are in the application. What they have saved is looked up
+        # only when they ask about a part of Veye, and only if they allow it.
+        state = self.context_service.application_state(principal, returning=self._returning(principal, conversation),
+                                                       with_saved=self.options["onboarding_guidance"] and bool(features.asked_about(text)))
+        step = features.next_step(state.saved) if state.saved is not None else None
+        personal = bool(context.scopes) or recalled or state.saved is not None
+        health = self._health_context(principal, decision, context, used=state.saved is not None)
         request = builder.build(
             decision=decision, passages=passages, context=context, history=history, message=text,
             # Whose conversation this is, from the session rather than from
             # anything the browser sent. A member's own message can carry health
             # information no context block mentions.
             classification=classify_for(principal), quoted=quoted,
+            features=features.prompt_lines() if self.options["feature_recommendations"] else None,
+            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"],
         )
         # 6. Minimum-necessary / PII-PHI filter on everything that would leave the boundary.
         try:
-            request, privacy_report = OutboundPrivacyFilter(known).filter_request(request)
+            request, privacy_report = outbound.filter_request(request)
         except PrivacyViolation as exc:
             trace.error_category = "privacy_violation"
             trace.safety_result = "not_generated"
@@ -550,6 +567,14 @@ class CompanionService:
             trace.error_category = "settings_changed"
             trace.safety_result = "not_shown"
             return TURNED_OFF_MEANWHILE, OUTCOME_UNAVAILABLE, passages, {"health_context": HEALTH_OFF}
+        # And a source may have been withdrawn or replaced meanwhile. The answer
+        # quotes it, so it is not given.
+        if not self.knowledge.still_approved(passages):
+            trace.provider, trace.model = response.provider, response.model
+            self._used(trace, response)
+            trace.error_category = "source_withdrawn"
+            trace.safety_result = "not_shown"
+            return SOURCE_WITHDRAWN, OUTCOME_UNAVAILABLE, [], {"health_context": health, "error": "source_withdrawn"}
         # 8. Output safety.
         safety = OutputSafety(safe_response=self.settings.safe_response, fallback=self.settings.fallback, known=known).check(response.text)
         # 9. Personalization inside the trust boundary: a redaction mark the
@@ -561,13 +586,40 @@ class CompanionService:
         trace.safety_result = safety.result
         trace.prompt = request.as_payload()
         trace.response_text = response.text
+        actions = []
+        if self.options["suggested_actions"] and not safety.result.startswith("blocked"):
+            actions = features.choose_actions(text, personalized.text, recently=self._just_offered(conversation), done=state.saved, guide=state.intro_guide,
+                                              recommend=self.options["feature_recommendations"], onboarding=self.options["onboarding_guidance"])
         extra = {
+            "actions": actions,
             "context_scopes": list(context.scopes), "personal": personal, "health_context": health,
             "provider": response.provider, "model": response.model,
             "latency_ms": response.latency_ms, "input_tokens": response.input_tokens, "output_tokens": response.output_tokens,
             "safety_result": safety.result, "personalized": bool(personalized.substituted), "privacy_redactions": privacy_report.redactions,
         }
         return personalized.text, OUTCOME_ANSWERED, passages, extra
+
+    def _returning(self, principal: CurrentPrincipal, conversation: CompanionConversation) -> bool:
+        return conversation.message_count > 0 or self.has_previous_conversations(principal)
+
+    def _just_offered(self, conversation: CompanionConversation) -> list[str]:
+        """What the last two replies had buttons for."""
+        rows = (self.db.query(CompanionMessage.suggested_actions)
+                .filter(CompanionMessage.conversation_id == conversation.id, CompanionMessage.role == "sprout")
+                .order_by(CompanionMessage.created_at.desc()).limit(2).all())
+        return [key for (actions,) in rows for action in actions or [] if (key := features.key_of(action))]
+
+    def _withdrawn(self, earlier: list[CompanionMessage]) -> set[UUID]:
+        """Replies written from a source that may not be used any more, and
+        the reply after each, which may repeat it: said again from an earlier
+        turn, withdrawn knowledge would still be an answer."""
+        answered = [m.id for m in earlier if m.role == "sprout" and m.outcome == OUTCOME_ANSWERED]
+        if not answered:
+            return set()
+        written_from = self.db.query(CompanionMessageSource.message_id, CompanionMessageSource.document_id).filter(CompanionMessageSource.message_id.in_(answered)).all()
+        approved = self.knowledge.approved_documents({document for _, document in written_from})
+        stale = {message for message, document in written_from if document not in approved}
+        return {message for at, message in enumerate(answered) if message in stale or (at and answered[at - 1] in stale)}
 
     def _history(self, principal: CurrentPrincipal, conversation: CompanionConversation, member_message: CompanionMessage,
                  limit: int) -> tuple[list[tuple[str, str]], bool, bool]:
@@ -590,7 +642,13 @@ class CompanionService:
         offset = 0
         while len(kept) < limit:
             page = base.offset(offset).limit(HISTORY_PAGE).all()
+            # A reply from knowledge that may not be used any more is not said
+            # again from an earlier turn (nor the reply after it). Pages run
+            # newest first; _withdrawn reads them oldest first.
+            withdrawn = self._withdrawn(list(reversed(page)))
             for m in page:
+                if m.id in withdrawn:
+                    continue
                 if m.from_records:
                     if may_use is None:
                         may_use = self.context_service.may_use(principal)
@@ -638,8 +696,8 @@ class CompanionService:
         trace.backend, trace.thinking_tokens, trace.attempts = response.backend, response.thinking_tokens, response.attempts
         trace.estimated_cost_usd = response.estimated_cost_usd
 
-    def _health_context(self, principal: CurrentPrincipal, decision: PolicyDecision, context: MemberContext) -> str:
-        if context.scopes:
+    def _health_context(self, principal: CurrentPrincipal, decision: PolicyDecision, context: MemberContext, *, used: bool = False) -> str:
+        if context.scopes or used:
             return HEALTH_USED
         if not decision.member_data_scopes:
             return HEALTH_NONE
@@ -653,7 +711,7 @@ class CompanionService:
             conversation_id=conversation.id, role="sprout", content=reply_text, outcome=outcome, policy_decision_id=decision_row.id,
             provider=extra.get("provider"), model=extra.get("model"), latency_ms=extra.get("latency_ms"),
             input_tokens=extra.get("input_tokens"), output_tokens=extra.get("output_tokens"), safety_result=extra.get("safety_result"),
-            context_scopes=extra.get("context_scopes", []), personal=bool(extra.get("personal")), trace_id=trace.trace_id, created_at=now,
+            context_scopes=extra.get("context_scopes", []), personal=bool(extra.get("personal")), suggested_actions=extra.get("actions", []), trace_id=trace.trace_id, created_at=now,
         )
         self.db.add(reply)
         self.db.flush()
@@ -673,7 +731,8 @@ class CompanionService:
             sources=[c.provenance() for c in passages], context_scopes=extra.get("context_scopes", []),
             provider=extra.get("provider"), model=extra.get("model"), safety_result=extra.get("safety_result"),
             trace_id=trace.trace_id, personalized=bool(extra.get("personalized")),
-            health_context=extra.get("health_context", HEALTH_NONE),
+            health_context=extra.get("health_context", HEALTH_NONE), actions=extra.get("actions", []),
+            show_sources=self.options["show_sources"],
         )
 
     def _notify_admins(self, conversation: CompanionConversation, decision: PolicyDecision, decision_id: UUID) -> list[UUID]:

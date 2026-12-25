@@ -322,9 +322,12 @@ def test_a_provider_that_does_not_answer_takes_nothing_off_the_shelf(tmp_path):
         assert sorted(p.name for p in (tmp_path / "objects").rglob("*") if p.is_file()) == kept
         fake.fail_after = None
         assert knowledge.search(QUESTION, classification=DataClassification.GENERAL)[0].source_title == "Guide"
-        # A file that cannot be read is still recorded, as it was.
+        # A file that cannot be read is recorded, and replaces nothing either
+        # (25 Dec 2026: it used to take the approved version's place).
         failed = knowledge.attach_document(source, filename="c.pdf", content_type="application/pdf", data=b"%PDF-1.4", synthetic=True)
-        assert failed.ingestion_status == "failed" and source.status == STATUS_INACTIVE and failed.chunk_count == 0
+        assert failed.ingestion_status == "failed" and failed.chunk_count == 0 and not failed.is_current
+        assert (source.status, source.version, source.current_document.ingestion_status) == (STATUS_ACTIVE, 1, "ingested")
+        assert knowledge.search(QUESTION, classification=DataClassification.GENERAL)[0].source_title == "Guide"
 
 
 @pytest.mark.parametrize("decided", ["activate", "archive"])
@@ -363,11 +366,12 @@ def test_what_is_decided_while_a_version_is_indexed_stands(tmp_path, decided):
         assert (now.version, bool(now.archived_at)) == ((1, True) if decided == "archive" else (2, False))
 
 
-@pytest.mark.parametrize("file, data, status", [("b.md", b"# B\n\nNew words.\n", STATUS_ACTIVE), ("b.pdf", b"%PDF-1.4", STATUS_INACTIVE)])
-def test_approving_is_of_what_is_there_when_it_is_approved(pg_sessionmaker, tmp_path, file, data, status):  # noqa: F811
+@pytest.mark.parametrize("file, data, version", [("b.md", b"# B\n\nNew words.\n", 2), ("b.pdf", b"%PDF-1.4", 1)])
+def test_approving_is_of_what_is_there_when_it_is_approved(pg_sessionmaker, tmp_path, file, data, version):  # noqa: F811
     """On PostgreSQL the row is held from the moment the new version is written
-    until it is saved, and read again by whoever was waiting: a version that
-    turned out not to be readable is not approved on the strength of the last."""
+    until it is saved, and read again by whoever was waiting. A file that
+    turned out not to be readable replaced nothing, so what is approved is the
+    version on their screen."""
     import threading
 
     with pg_sessionmaker() as db:
@@ -398,7 +402,7 @@ def test_approving_is_of_what_is_there_when_it_is_approved(pg_sessionmaker, tmp_
         thread.join(5)
     with pg_sessionmaker() as db:
         now = service(db, tmp_path).get_source(source_id)
-        assert (now.status, now.version, refused) == (status, 2, [] if status == STATUS_ACTIVE else [409])
+        assert (now.status, now.version, now.current_document.ingestion_status, refused) == (STATUS_ACTIVE, version, "ingested", [])
 
 
 def test_through_the_console_it_is_said_and_nothing_is_changed(client, admin_client):
@@ -510,7 +514,7 @@ def test_and_when_nothing_is_missing_the_console_is_as_it_was(client, admin_clie
     seed_knowledge()
     assert "index_warning" not in admin_client.get(f"{ADVANCED}/provider-status").json()["embeddings"]
     index = admin_client.get(f"{ADVANCED}/retrieval-diagnostics").json()["index"]
-    assert set(index) == {"sources_total", "sources_retrievable", "sources_by_status", "documents_ingested", "chunks_total", "embedding_model"}
+    assert set(index) == {"sources_total", "sources_retrievable", "sources_by_status", "documents_ingested", "chunks_total", "embedding_model", "relevance_floor"}
     assert index["embedding_model"] == HASHING and index["chunks_total"] > 0
 
 

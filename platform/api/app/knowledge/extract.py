@@ -56,6 +56,10 @@ SUPPORTED_EXTENSIONS = sorted(TEXT_EXTENSIONS | DOCX_EXTENSIONS | PDF_EXTENSIONS
 MAX_UNCOMPRESSED_BYTES = 60 * 1024 * 1024
 MAX_PDF_PAGES = 400
 
+# How a note starts when part of the document was not read. The console shows
+# such a note as a warning, not as a remark.
+PARTLY_READ = "Not fully read"
+
 
 class ExtractionError(Exception):
     """The bytes could not be turned into text. `status_code` is how the API
@@ -82,21 +86,17 @@ def extension_of(filename: str) -> str:
 
 
 def kind_of(filename: str, content_type: str) -> str | None:
-    """Which reader handles this, by declared type or by extension.
+    """Which reader handles this, by extension, or by declared type without one
+    that is known.
 
-    The extension is consulted as well as the content type because browsers
-    and operating systems disagree about Office types often enough that
-    trusting the header alone rejects real documents.
+    The name comes first because browsers and operating systems disagree about
+    types often enough that trusting the header rejects real documents, and
+    would read a broken .pdf that calls itself text as if it were words.
     """
     declared = (content_type or "").split(";")[0].strip().lower()
     extension = extension_of(filename)
-    if declared in TEXT_CONTENT_TYPES or extension in TEXT_EXTENSIONS:
-        return "text"
-    if declared in DOCX_CONTENT_TYPES or extension in DOCX_EXTENSIONS:
-        return "docx"
-    if declared in PDF_CONTENT_TYPES or extension in PDF_EXTENSIONS:
-        return "pdf"
-    return None
+    kinds = (("text", TEXT_EXTENSIONS, TEXT_CONTENT_TYPES), ("docx", DOCX_EXTENSIONS, DOCX_CONTENT_TYPES), ("pdf", PDF_EXTENSIONS, PDF_CONTENT_TYPES))
+    return next((kind for kind, extensions, _ in kinds if extension in extensions), None) or next((kind for kind, _, types in kinds if declared in types), None)
 
 
 def extract(filename: str, content_type: str, data: bytes) -> Extracted:
@@ -119,6 +119,8 @@ def extract(filename: str, content_type: str, data: bytes) -> Extracted:
 # ---- text -------------------------------------------------------------------
 
 def _extract_text(data: bytes) -> Extracted:
+    if data.startswith((b"%PDF-", b"PK\x03\x04")) or b"\x00" in data:
+        raise ExtractionError(422, "This is not a plain text file, whatever its name says. Upload the original document.")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -148,13 +150,17 @@ def _extract_docx(data: bytes) -> Extracted:
         except (ET.ParseError, DefusedXmlException) as exc:
             raise ExtractionError(422, "The .docx body could not be parsed.") from exc
         has_images = any(name.startswith("word/media/") for name in archive.namelist())
+        levels = _heading_levels(archive)
 
     # Paragraphs in document order. `iter` is recursive, so paragraphs inside
     # tables and text boxes come through in place rather than being lost.
     paragraphs = []
     for node in root.iter(W + "p"):
-        text = "".join(t.text or "" for t in node.iter(W + "t")).strip()
-        paragraphs.append(text)
+        text = _paragraph_text(node)
+        # Said the way the chunker reads one, so a passage keeps the heading
+        # it stood under. Without it a Word file came out as one long section.
+        level = _heading_level(node, levels) if text else None
+        paragraphs.append(f"{'#' * level} {text}" if level else text)
 
     tables = sum(1 for _ in root.iter(W + "tbl"))
     body = _collapse_blank_runs(paragraphs)
@@ -171,6 +177,54 @@ def _extract_docx(data: bytes) -> Extracted:
         note += ". Images were not read"
     note += "."
     return Extracted(text=body, kind="docx", note=note)
+
+
+def _paragraph_text(node) -> str:
+    """Its words. A tab or a line break is a gap between two of them."""
+    parts = []
+    for run in node.iter(W + "r"):
+        for item in run:
+            if item.tag == W + "t":
+                parts.append(item.text or "")
+            elif item.tag in (W + "tab", W + "br", W + "cr"):
+                parts.append(" ")
+    return re.sub(r"[ \t]{2,}", " ", "".join(parts)).strip()
+
+
+_HEADING_NAME = re.compile(r"^heading ?([1-9])$")
+
+
+def _named_level(name: str) -> int | None:
+    name = (name or "").strip().lower()
+    match = _HEADING_NAME.match(name)
+    return min(int(match.group(1)), 6) if match else 1 if name == "title" else None
+
+
+def _heading_levels(archive: zipfile.ZipFile) -> dict[str, int]:
+    """Which of the document's styles are headings. Word keeps the built-in
+    names in English whatever language it runs in; the ids it translates. A
+    style sheet that cannot be read costs the headings and nothing else."""
+    if "word/styles.xml" not in archive.namelist():
+        return {}
+    try:
+        root = SafeET.fromstring(archive.read("word/styles.xml"))
+    except (ET.ParseError, DefusedXmlException):
+        return {}
+    levels: dict[str, int] = {}
+    for style in root.iter(W + "style"):
+        name = style.find(W + "name")
+        level = _named_level(name.get(W + "val", "")) if name is not None else None
+        if level and style.get(W + "styleId"):
+            levels[style.get(W + "styleId")] = level
+    return levels
+
+
+def _heading_level(node, levels: dict[str, int]) -> int | None:
+    style = node.find(f"{W}pPr/{W}pStyle")
+    if style is None:
+        return None
+    key = style.get(W + "val", "")
+    return levels.get(key) or _named_level(key)
 
 
 def _collapse_blank_runs(paragraphs: list[str]) -> str:
@@ -219,7 +273,8 @@ def _extract_pdf(data: bytes) -> Extracted:
         raise ExtractionError(413, f"That PDF has {count} pages; the limit is {MAX_PDF_PAGES}.")
 
     blocks: list[str] = []
-    for page in pages:
+    silent: list[int] = []
+    for number, page in enumerate(pages, start=1):
         try:
             text = page.extract_text() or ""
         except Exception:  # pragma: no cover - a single bad page
@@ -227,6 +282,8 @@ def _extract_pdf(data: bytes) -> Extracted:
         text = _tidy_pdf_text(text)
         if text:
             blocks.append(text)
+        else:
+            silent.append(number)
 
     body = "\n\n".join(blocks).strip()
     if not body:
@@ -236,6 +293,9 @@ def _extract_pdf(data: bytes) -> Extracted:
             f"needs OCR before it can be indexed.")
 
     note = f"PDF: {len(blocks)} of {count} page(s) carried text. Images and figures were not read."
+    if silent:
+        shown = ", ".join(str(n) for n in silent[:12]) + (" and more" if len(silent) > 12 else "")
+        note = f"{PARTLY_READ}: no text was found on page(s) {shown}, which may be scans or pictures. {note}"
     return Extracted(text=body, kind="pdf", note=note)
 
 

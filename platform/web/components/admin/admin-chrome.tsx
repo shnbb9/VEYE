@@ -40,6 +40,7 @@ export const COMPANION_NAV = [
 ] as const;
 
 export const ADVANCED_NAV = [
+  { key: "preview", label: "Sprout Preview", href: "/admin/companion/settings/advanced/preview" },
   { key: "ai-monitoring", label: "AI Monitoring", href: "/admin/companion/settings/advanced/ai-monitoring" },
   { key: "retrieval-diagnostics", label: "Retrieval Diagnostics", href: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { key: "safety-analytics", label: "Safety Analytics", href: "/admin/companion/settings/advanced/safety-analytics" },
@@ -253,7 +254,7 @@ const CHIP_TONE: Record<string, string> = {
   Active: "live", Inactive: "draft", Draft: "draft", Archived: "archived", ingested: "live", failed: "error", pending: "draft",
   answered: "live", prohibited: "attention", escalated: "attention", off_topic: "draft", unavailable: "error", support: "info", safety: "attention",
   allow: "live", prohibit: "attention", escalate: "error", helpful: "live", not_helpful: "attention", pass: "live",
-  enabled: "live", disabled: "archived", sent: "live", skipped: "draft",
+  enabled: "live", disabled: "archived", sent: "live", skipped: "draft", passed: "live",
 };
 
 export function Chip({ label, tone }: { label: string; tone?: string }) {

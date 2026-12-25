@@ -18,6 +18,7 @@ from app.companion.schemas import (
     MessagePageOut,
     QuickPromptOut,
     SourceOut,
+    SuggestedActionOut,
 )
 from datetime import datetime
 
@@ -42,11 +43,12 @@ def get_companion_service(
     return CompanionService(db, runtime, notifications)
 
 
-def message_out(message: CompanionMessage) -> MessageOut:
+def message_out(message: CompanionMessage, *, show_sources: bool = True) -> MessageOut:
     return MessageOut(
         id=message.id, role=message.role, content=message.content, outcome=message.outcome,
         sources=[SourceOut(source_id=str(s.source_id), document_id=str(s.document_id), chunk_id=str(s.chunk_id),
-                           source_version=s.source_version, score=round(s.score, 4), title=s.source_title) for s in message.sources],
+                           source_version=s.source_version, score=round(s.score, 4), title=s.source_title) for s in message.sources] if show_sources else [],
+        actions=[SuggestedActionOut(**action) for action in message.suggested_actions or []],
         feedback=FeedbackOut(rating=message.feedback.rating, reason=message.feedback.reason, comment=message.feedback.comment,
                              submitted_at=message.feedback.submitted_at) if message.feedback else None,
         created_at=message.created_at,
@@ -80,10 +82,10 @@ def loaded_for_display(db: Session, conversation_id: UUID) -> tuple[CompanionCon
     return conversation, messages, earlier
 
 
-def conversation_out(loaded: tuple[CompanionConversation, list[CompanionMessage], bool]) -> ConversationOut:
+def conversation_out(loaded: tuple[CompanionConversation, list[CompanionMessage], bool], *, show_sources: bool = True) -> ConversationOut:
     conversation, messages, earlier = loaded
     return ConversationOut(id=conversation.id, started_at=conversation.started_at, message_count=conversation.message_count,
-                           flagged=conversation.flagged, messages=[message_out(m) for m in messages], has_earlier=earlier)
+                           flagged=conversation.flagged, messages=[message_out(m, show_sources=show_sources) for m in messages], has_earlier=earlier)
 
 
 def _raise(exc: CompanionError):
@@ -104,7 +106,7 @@ def session(principal: CurrentPrincipal = Depends(require_member), db: Session =
         enabled=settings.enabled, name=settings.name,
         welcome=settings.returning_welcome if returning else settings.welcome,
         quick_prompts=[QuickPromptOut(id=p["id"], label=p["label"], prompt=p["prompt"]) for p in settings.quick_prompts if p.get("active", True)],
-        conversation=conversation_out(loaded),
+        conversation=conversation_out(loaded, show_sources=service.options["show_sources"]),
         provider=service.llm.name, model=getattr(service.llm, "model", None),
         email_verified=principal.email_verified,
     )
@@ -146,7 +148,7 @@ def ask_response(reply: CompanionReply) -> AskResponse:
     return AskResponse(
         conversation_id=reply.conversation_id, member_message_id=reply.member_message_id, reply_message_id=reply.reply_message_id,
         reply=reply.reply, outcome=reply.outcome, policy_outcome=reply.policy_outcome, policy_category=reply.policy_category,
-        sources=[SourceOut(**s) for s in reply.sources], context_scopes=reply.context_scopes, provider=reply.provider,
+        sources=[SourceOut(**s) for s in reply.sources] if reply.show_sources else [], actions=[SuggestedActionOut(**a) for a in reply.actions], context_scopes=reply.context_scopes, provider=reply.provider,
         model=reply.model, safety_result=reply.safety_result, trace_id=reply.trace_id, personalized=reply.personalized,
         health_context=reply.health_context, safety_level=reply.safety_level,
     )
@@ -217,7 +219,7 @@ def earlier_messages(conversation_id: UUID, before: UUID = Query(..., descriptio
     if cursor is None or cursor.conversation_id != conversation.id:
         raise HTTPException(status_code=404, detail="Message not found.")
     messages, earlier = message_page(db, conversation.id, before=cursor, limit=limit)
-    return MessagePageOut(messages=[message_out(m) for m in messages], has_earlier=earlier)
+    return MessagePageOut(messages=[message_out(m, show_sources=service.options["show_sources"]) for m in messages], has_earlier=earlier)
 
 
 @router.post("/conversations/clear", response_model=ConversationOut)
@@ -225,7 +227,7 @@ def clear(principal: CurrentPrincipal = Depends(require_member), db: Session = D
           service: CompanionService = Depends(get_companion_service)) -> ConversationOut:
     conversation = service.clear_conversation(principal)
     db.commit()
-    return conversation_out(loaded_for_display(db, conversation.id))
+    return conversation_out(loaded_for_display(db, conversation.id), show_sources=service.options["show_sources"])
 
 
 class PersonalTipOut(BaseModel):
@@ -276,7 +278,7 @@ def _answered_earlier(db: Session, principal: CurrentPrincipal, reply_message_id
         # The policy decision belongs to the attempt, not to the message row;
         # a replay reports the answer it is handing back, not a fresh ruling.
         policy_outcome="allow", policy_category=None,
-        sources=[], context_scopes=list(message.context_scopes or []),
+        sources=[], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], context_scopes=list(message.context_scopes or []),
         provider=message.provider or "", model=message.model or "",
         safety_result=message.safety_result or "ok", trace_id=message.trace_id, personalized=False,
         health_context="used" if message.personal else "none",

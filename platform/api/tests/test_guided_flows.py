@@ -74,8 +74,8 @@ class TestDefinitions:
             for _, _, to_node in definition.edges():
                 assert to_node in definition.nodes
             assert any(n["type"] == COMPLETE for n in definition.nodes.values())
-        assert set(flows) == {"first_time_user v1", "progress_tracker_guide v1"}
-        assert all(v.startswith("created (Active)") for v in flows.values())
+        # Version 2 of the introduction waits for an administrator.
+        assert flows == {"first_time_user v1": "created (Active)", "first_time_user v2": "created (Draft)", "progress_tracker_guide v1": "created (Active)"}
 
     def test_first_time_tree_shape_matches_cara_document(self):
         nodes = FIRST["nodes"]
@@ -111,7 +111,11 @@ class TestDefinitions:
         source = data_file.read_text(encoding="utf-8")
         body = source[source.index("window.VeyeGuidedFlowData = ") + len("window.VeyeGuidedFlowData = "):].rstrip().rstrip(";")
         prototype = json.loads(body)
-        for definition in BUILTIN_DEFINITIONS:
+        # One that nobody has published yet is not in it: it goes in when Cara
+        # has confirmed the words.
+        published = [d for d in BUILTIN_DEFINITIONS if d["version"] <= prototype[d["key"]]["version"]]
+        assert {d["key"] for d in published} == set(BUILTIN_KEYS)
+        for definition in published:
             assert prototype[definition["key"]] == json.loads(json.dumps(definition)), definition["key"]
 
     def test_progress_tree_shape_matches_cara_document(self):
@@ -520,16 +524,16 @@ class TestProgressGuide:
 class TestVersioning:
     def test_sessions_pin_their_version_and_inactive_or_archived_flows_cannot_start(self, member, admin_client):
         start(member); answer(member, choice="why_to")
-        # publish v2 with different wording for b1
+        # publish another version with different wording for b1
         with SessionLocal() as db:
             v1 = db.query(GuidedFlow).filter(GuidedFlow.key == "first_time_user", GuidedFlow.version == 1).one()
-            v2_def = copy.deepcopy(v1.definition); v2_def["version"] = 2
+            v2_def = copy.deepcopy(v1.definition); v2_def["version"] = 3
             v2_def["nodes"]["b1"]["text"] = "REVISED " + v2_def["nodes"]["b1"]["text"]
-            v2 = GuidedFlow(key="first_time_user", title=v1.title, version=2, definition=v2_def, status=STATUS_DRAFT, source="test")
+            v2 = GuidedFlow(key="first_time_user", title=v1.title, version=3, definition=v2_def, status=STATUS_DRAFT, source="test")
             db.add(v2); db.commit(); v2_id, v1_id = str(v2.id), str(v1.id)
         groups = admin_client.get("/api/v1/admin/companion/guided-flows").json()
         first = next(g for g in groups if g["key"] == "first_time_user")
-        assert first["active_version"] == 1 and [v["version"] for v in first["versions"]] == [2, 1]
+        assert first["active_version"] == 1 and [v["version"] for v in first["versions"]] == [3, 2, 1]
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{v2_id}/activate").json()["status"] == STATUS_ACTIVE
         with SessionLocal() as db:
             assert db.get(GuidedFlow, v1.id).status == STATUS_ARCHIVED
@@ -538,19 +542,19 @@ class TestVersioning:
         assert current["flow_version"] == 1 and node_id(current) == "b1" and not current["node"]["text"].startswith("REVISED")
         step = answer(member, choice="yes")
         assert step["flow_version"] == 1 and node_id(step) == "b2"
-        # a new member starts v2
+        # a new member starts the new one
         from tests.conftest import sign_in, sign_up as _sign_up
         from fastapi.testclient import TestClient
         from app.main import app
         with TestClient(app) as other:
             assert _sign_up(other, email="priya.demo@demo.veye.test", first_name="Priya").status_code == 201
             fresh = start(other)
-            assert fresh["flow_version"] == 2
+            assert fresh["flow_version"] == 3
             other.post(f"{FT}/answer", json={"choice": "why_to"})
             assert other.get(f"{FT}/session").json()["node"]["text"].startswith("REVISED")
         # an archived version cannot be activated
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{v1_id}/activate").status_code == 409
-        # deactivate v2: no Active version -> nobody can start, running sessions continue
+        # deactivate it: no Active version -> nobody can start, running sessions continue
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{v2_id}/deactivate").json()["status"] == STATUS_DRAFT
         with TestClient(app) as third:
             assert _sign_up(third, email="rohan.demo@demo.veye.test", first_name="Rohan").status_code == 201
@@ -564,7 +568,7 @@ class TestVersioning:
             before = db.query(MemberGuidedFlowSession).one()
             flow_id, version, node = before.flow_id, before.flow_version, before.current_node
             v1 = db.get(GuidedFlow, flow_id)
-            v2 = GuidedFlow(key=v1.key, title=v1.title, version=2, definition={**copy.deepcopy(v1.definition), "version": 2}, status=STATUS_ACTIVE)
+            v2 = GuidedFlow(key=v1.key, title=v1.title, version=3, definition={**copy.deepcopy(v1.definition), "version": 3}, status=STATUS_ACTIVE)
             v1.status = STATUS_ARCHIVED
             db.add(v2); db.commit()
         with SessionLocal() as db:
@@ -579,7 +583,7 @@ class TestAdmin:
         groups = admin_client.get("/api/v1/admin/companion/guided-flows").json()
         assert {g["key"] for g in groups} == {"first_time_user", "progress_tracker_guide"}
         first = next(g for g in groups if g["key"] == "first_time_user")
-        version = first["versions"][0]
+        version = next(v for v in first["versions"] if v["version"] == 1)
         assert version["status"] == "Active" and version["sessions_total"] == 1 and version["sessions_in_progress"] == 1
         assert version["content_meta"]["source"] == "Cara Decision Tree" and version["content_meta"]["clinical_review_status"] == "pending"
         detail = admin_client.get(f"/api/v1/admin/companion/guided-flows/{version['id']}").json()

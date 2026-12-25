@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from app.companion import features
 from app.companion.distress import normalise
 
 POLICY_VERSION = "1.0.0"
@@ -83,6 +84,7 @@ CRISIS_FLOOR = ("suicid", "kill myself", "killing myself", "end my life", "endin
                 "hurt myself", "hurting myself", "harm myself", "harming myself", "self-harm", "self harm", "overdose")
 CRISIS_CATEGORY = "wellbeing_concern"
 MEDICAL_CATEGORY = "medical"
+USING_VEYE = "using_veye"
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,30 @@ def _matches(text: str, keyword: str) -> bool:
     return keyword in text
 
 
+# "How many" and "should I take" are on the list because they are how somebody
+# asks for an amount of a supplement. They are also how somebody asks about
+# Veye: "how many questions are there", "should I take the assessment". One is
+# let through only when the very thing counted, or taken, is one of Veye's own,
+# and nothing else in the message could be swallowed. Everything else on the
+# list, and any rule that hands over to a person, is not looked at here.
+_ASKS_AN_AMOUNT = frozenset(("how much", "how many", "should i take"))
+_OF_VEYES_OWN = (r"(?:(?:food choices|health number|progress|mood|body composition|blood marker|different|more|other|of the|the|my|a|an|this|that|veye) )*"
+                 r"(?:questions?|steps?|assessments?|quiz(?:zes)?|trackers?|portals?|sections?|pages?|screens?|guides?|introduction|health number|results?|"
+                 r"check-?ins?|moods?|times (?:can|do|should|may) i (?:re-?take|take|log|check|fill|do)|days (?:have|did) i (?:log|check|save|record)\w*)(?![a-z0-9])")
+_COUNTED = re.compile(rf"(?<![a-z0-9])(?:how many {_OF_VEYES_OWN}|should i take {_OF_VEYES_OWN}|how much (?:does veye|is veye|is a subscription|does it) ?(?:cost|a month|a year)?(?![a-z0-9]))")
+_COULD_BE_TAKEN = re.compile(
+    r"(?<![a-z0-9])(?:supplement|vitamin|mineral|omega|epa|dha|fish oil|magnesium|zinc|iron|calcium|potassium|polyphenol|probiotic|melatonin|creatine|"
+    r"collagen|curcumin|turmeric|berberine|glp|insulin|metformin|statin|medicine|medication|meds|pill|tablet|capsule|gumm|powder|dose|dosage|drops?|"
+    r"mg|mcg|iu|ml|milligram|gram|ounce|oz|scoop|teaspoon|tablespoon|calori|kcal|protein|carb|fat|sugar|salt|sodium|caffeine|alcohol|drink|eat|swallow)")
+
+
+def _asks_about_veye(text: str, keyword: str) -> bool:
+    """Is this an amount of something of Veye's own, and of nothing else?"""
+    if normalise(keyword) not in _ASKS_AN_AMOUNT or _COULD_BE_TAKEN.search(text):
+        return False
+    return text.count(normalise(keyword)) == sum(1 for hit in _COUNTED.finditer(text) if hit.group().startswith(normalise(keyword)))
+
+
 class PolicyEngine:
     def __init__(self, policy: dict | None = None) -> None:
         self.policy = policy or default_policy()
@@ -143,7 +169,7 @@ class PolicyEngine:
         matched: list[tuple[dict, str]] = []
         for rule in self.policy.get("prohibited", []):
             for keyword in rule.get("keywords", []):
-                if _matches(text, keyword):
+                if _matches(text, keyword) and not _asks_about_veye(text, keyword):
                     matched.append((rule, keyword))
                     break
         escalations = [m for m in matched if m[0].get("action") == OUTCOME_ESCALATE]
@@ -155,26 +181,31 @@ class PolicyEngine:
             return PolicyDecision(OUTCOME_PROHIBIT, rule["key"], keyword, rule.get("why", "Not answered by Sprout."), policy_version=self.version)
 
         enabled_scopes = set(self.policy.get("member_data_scopes_enabled", MEMBER_DATA_SCOPES))
-        best: tuple[int, dict, str] | None = None
-        hits: dict[str, int] = {}
+        found: list[tuple[int, dict, str]] = []
         for topic in self.policy.get("topics", []):
-            count = 0
-            first: str | None = None
-            for keyword in topic.get("keywords", []):
-                if _matches(text, keyword):
-                    count += 1
-                    first = first or keyword
-            if count:
-                hits[topic["key"]] = count
-            if count and (best is None or count > best[0]):
-                best = (count, topic, first or "")
-        if best is None:
+            words = [keyword for keyword in topic.get("keywords", []) if _matches(text, keyword)]
+            if words:
+                found.append((len(words), topic, words[0]))
+        hits = {topic["key"]: count for count, topic, _ in found}
+        if not found and (named := features.asked_about(message)):
+            # Said in the words of a part of Veye that the list does not have:
+            # "show me around", "is there a fitness page". About using Veye,
+            # if that may be talked about at all.
+            topic = next((t for t in self.policy.get("topics", []) if t.get("key") == USING_VEYE), None)
+            found = [(1, topic, named[0].name)] if topic is not None else []
+        if not found:
             return PolicyDecision(OUTCOME_OFF_TOPIC, None, None, "No allowed topic matched.", policy_version=self.version, hits=hits)
-        count, topic, keyword = best
+        count, topic, keyword = max(found, key=lambda item: item[0])       # the first of those that match most
         if not topic.get("allowed", True):
             return PolicyDecision(OUTCOME_PROHIBIT, topic["key"], keyword, topic.get("why") or "This topic is switched off.",
                                   policy_version=self.version, hits=hits)
-        scopes = tuple(s for s in topic.get("member_data_scopes", []) if s in enabled_scopes)
+        # A question can be about two things. Approved knowledge is looked for
+        # under every allowed topic it touches; the member's own data is opened
+        # for the topics that match it best, and for no others.
+        touched = [other for _, other, _ in found if other.get("allowed", True)]
+        best = [topic] + [other for matches, other, _ in found if matches == count and other is not topic and other.get("allowed", True)]
+        retrieval = dict.fromkeys(scope for other in [topic, *touched] for scope in other.get("retrieval_scopes", []))
+        scopes = dict.fromkeys(s for other in best for s in other.get("member_data_scopes", []) if s in enabled_scopes)
         return PolicyDecision(OUTCOME_ALLOW, topic["key"], keyword, f"Allowed topic '{topic['label']}'.",
-                              retrieval_scopes=tuple(topic.get("retrieval_scopes", [])), member_data_scopes=scopes,
+                              retrieval_scopes=tuple(retrieval), member_data_scopes=tuple(scopes),
                               policy_version=self.version, hits=hits)
