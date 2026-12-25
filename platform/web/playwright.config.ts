@@ -47,6 +47,9 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // E2E_COLOR_SCHEME=dark: the visitor's device set to dark. Veye has no dark
+    // mode of its own; this proves a dark device changes nothing (25 Dec 2026).
+    colorScheme: process.env.E2E_COLOR_SCHEME === "dark" ? "dark" : "light",
     video: "off",
   },
   projects: [
