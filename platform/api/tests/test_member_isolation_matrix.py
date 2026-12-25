@@ -25,7 +25,7 @@ from tests.route_table import MEMBER_GUARD, OPTIONAL_GUARD, routes as _routes
 
 # `ref` (V2 §4.4): the emailed health-sharing request reference — matched only
 # against the signed-in member's own open request.
-ROW_REFERENCE_PARAMS = {"meal_id", "day_id", "message_id", "member_ref", "ref"}
+ROW_REFERENCE_PARAMS = {"meal_id", "day_id", "message_id", "member_ref", "ref", "conversation_id"}
 # Path parameters that are not references to a stored row: a content group, a
 # guided-flow key, a care kind, a calendar date. None of them can address
 # another member's data, because the member is still taken from the session.
@@ -64,6 +64,9 @@ COVERED_ELSEWHERE = {
     ("PUT", "/api/v1/members/me/food-diary/{meal_id}/photo"),
     ("DELETE", "/api/v1/members/me/food-diary/{meal_id}/photo"),
     ("POST", "/api/v1/members/me/food-diary/{meal_id}/photo/link"),
+    # test_premortem_infra.py::test_sprout_opens_with_the_latest_fifty_and_pages_back_through_its_own_conversation —
+    # another member's conversation, or a message from another conversation, is 404.
+    ("GET", "/api/v1/companion/conversations/{conversation_id}/messages"),
 }
 
 MEMBER_PASSWORD = "IsolationProbe!2026-local"
