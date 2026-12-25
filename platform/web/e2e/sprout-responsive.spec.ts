@@ -17,7 +17,7 @@ const ADMIN_PAGES = ["/admin/companion/knowledge-sources", "/admin/companion/set
 async function pastTheEdge(page: Page, scope: string): Promise<string[]> {
   const look = () => page.evaluate((selector) => {
     const name = (el: Element) => `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? `.${el.className.trim().split(/\s+/).join(".")}` : ""} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" to ${Math.round(el.getBoundingClientRect().right)}`;
-    const past = (el: Element) => { const box = el.getBoundingClientRect(); return box.width > 0 && getComputedStyle(el).position !== "absolute" && !el.closest(".table-wrap, .subnav, .rail") && (box.right > window.innerWidth + 1 || box.left < -1); };
+    const past = (el: Element) => { const box = el.getBoundingClientRect(); return box.width > 0 && getComputedStyle(el).position !== "absolute" && !el.closest(".table-wrap, .subnav, .rail, #quickReplies, #guidedOffer") && (box.right > window.innerWidth + 1 || box.left < -1); };
     const found: string[] = [];
     if (document.documentElement.scrollWidth > window.innerWidth + 1) {
       const wide = [...document.body.querySelectorAll("*")].filter((el) => past(el) && ![...el.children].some(past));

@@ -145,6 +145,17 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
   };
   const onPage = (box: Box): Box => ({ ...box, x: box.x - origin.x, y: box.y - origin.y });
   const findOrigin = () => { if (layer) { const r = layer.getBoundingClientRect(); origin = { x: r.left, y: r.top }; } };
+  /* Where the cards the snow lies on are, to the nearest two pixels, measured
+     from the layer as it is now. Compared once a second with where they were
+     when the snow was laid: a layout that moved without any event the page
+     listens for (25 Dec 2026: a zoomed window left the snow across the home
+     page's figures) is caught within a second. */
+  let laidOn = "";
+  const ledgeShape = () => {
+    if (!parts || !layer) return "";
+    const at = layer.getBoundingClientRect();
+    return parts.ledges.map(({ el }) => { const r = el.getBoundingClientRect(); return [r.left - at.left, r.top - at.top, r.width, r.height].map((n) => Math.round(n / 2)).join(","); }).join("|");
+  };
 
   /** Read the page again: cards come and go as people use Veye. */
   function look() {
@@ -165,6 +176,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     placeBranches();
     placeLights();
     for (const scene of scenes) scene.fit(scale);
+    laidOn = ledgeShape();
   }
   function findField() {
     const area = boxOf(parts!.field), top = parts!.header ? boxOf(parts!.header) : null;
@@ -716,6 +728,8 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     lessMotion?.addEventListener?.("change", again);
     undo.push(() => lessMotion?.removeEventListener?.("change", again));
     void doc.fonts?.ready.then(() => { if (!stopped) lookSoon(0); });
+    const drift = win.setInterval(() => { if (!stopped && !doc.hidden && laidOn && ledgeShape() !== laidOn) lookSoon(0); }, 1000);
+    undo.push(() => win.clearInterval(drift));
   }
   const leave = () => { hand.on = false; };
   const noSelecting = (event: Event) => { if (held) event.preventDefault(); };

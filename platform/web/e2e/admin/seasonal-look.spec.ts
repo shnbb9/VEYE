@@ -1,6 +1,8 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { ADMIN, ADITYA, API_URL } from "../fixtures/accounts";
-import { adminSignIn, csrfHeaders, expectAdminHome, expectMemberDashboard, memberSignIn, open } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, adminSignIn, csrfHeaders, expectAdminHome, expectMemberDashboard, memberSignIn, open } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* Settings -> Seasonal look, in a real browser: the preview runs, nothing is
    live before it is saved, the snow travels with its card, the pages underneath

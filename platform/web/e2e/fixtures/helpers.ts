@@ -1,9 +1,22 @@
-import { expect, request, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request, type APIRequestContext, type BrowserContext, type Page, type TestType } from "@playwright/test";
 import { API_URL, MAILPIT_URL } from "./accounts";
 
 /* Shared helpers: portal sign-in through the real screens, Mailpit lookups
    for verification / reset links, and an API context for read-back
    assertions (the API is the source of truth for what was stored). */
+
+/** A spec that opens browsers of its own (`browser.newContext()`) calls this
+ *  once at the top: after each test every browser it left open is closed.
+ *  Left open, they stayed for the rest of the run (25 Dec 2026: eight pages at
+ *  once, on a machine already short of memory, and every failure screenshot
+ *  showed some other test's page). The test's own `context` is left to
+ *  Playwright, which closes it after its trace and screenshots. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function closeLeftoverBrowsers(t: TestType<any, any>) {
+  t.afterEach(async ({ browser, context }: { browser: { contexts(): BrowserContext[] }; context: BrowserContext }) => {
+    await Promise.all(browser.contexts().filter((other) => other !== context).map((other) => other.close().catch(() => undefined)));
+  });
+}
 
 /** Navigate and wait until the React tree has hydrated. The session provider
  *  asks the API who is signed in as its first act after hydration, so that
