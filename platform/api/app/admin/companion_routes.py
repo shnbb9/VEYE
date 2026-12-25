@@ -358,7 +358,10 @@ def _words(keywords: list[str]) -> list[str]:
     would match everything."""
     kept: dict[str, str] = {}
     for word in (" ".join(k.split()) for k in keywords):
-        if word:
+        # A "word" with no letter or digit in it ("*", "-", "...") is found in
+        # every message: under a topic it lets anything through, under a
+        # hand-over rule it emails the team about everything (security review).
+        if word and any(ch.isalnum() for ch in word):
             kept.setdefault(word.lower(), word)
     return list(kept.values())
 

@@ -244,3 +244,11 @@ def test_test_accounts_and_failures_are_told_apart_in_the_figures(admin_client, 
     members = admin_client.get(f"{ADVANCED}/ai-monitoring?whose=members").json()
     assert (test["traces"], test["failed"], members["traces"], members["failed"]) == (2, 1, 1, 0)
     assert all(row["is_synthetic"] for row in test["recent"])
+
+
+def test_a_keyword_with_no_letter_or_digit_is_dropped_because_it_would_match_every_message():
+    """Security review (25 Dec 2026): "*" under a topic let anything through,
+    under a hand-over rule it emailed the team about every message."""
+    from app.admin.companion_routes import _words
+
+    assert _words(["*", " - ", "...", "", "omega 3", "Omega  3", "B12"]) == ["omega 3", "B12"]

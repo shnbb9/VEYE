@@ -112,6 +112,23 @@ def test_each_route_gets_the_ceiling_its_largest_honest_request_needs():
     assert JSON_LIMIT >= 3 * (160 + 2000 + 4000 + 40 * (120 + 1000 + 80))
 
 
+def test_a_caller_with_no_session_is_held_to_the_ordinary_limit_on_an_upload_route(admin_client):
+    """Security review (25 Dec 2026): the large allowance is chosen by path, so a
+    stranger could make the API hold megabytes before the route refused them."""
+    from fastapi.testclient import TestClient
+
+    from app.core.body_limit import JSON_LIMIT
+    from app.main import app
+
+    path = "/api/v1/admin/companion/knowledge-sources/3f1c6c8e-1a2b-4c3d-8e9f-001122334455/document"
+    body = b"x" * (JSON_LIMIT + 1024)
+    stranger = TestClient(app).post(path, content=body, headers={"Content-Type": "application/octet-stream"})
+    assert stranger.status_code == 413
+    # Somebody signed in gets as far as the route, which answers for itself.
+    signed_in = admin_client.post(path, content=body, headers={"Content-Type": "application/octet-stream"})
+    assert signed_in.status_code != 413
+
+
 # ---- 2. the nightly jobs ----------------------------------------------------------------
 
 def test_email_is_delivered_last_and_one_failure_does_not_stop_the_rest(monkeypatch, capsys):
