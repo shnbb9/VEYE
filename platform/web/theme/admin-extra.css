@@ -1,0 +1,7 @@
+/* The approved logo is dark green, drawn for white and cream. On the dark
+   rail and sign-in card it is drawn in light ink, as Veye's own white logo is
+   over photographs. */
+html[data-theme="dark"] img[src="/admin/veye-logo.png"] { filter: brightness(0) invert(1); opacity: .92; }
+
+/* Words drawn with an inline colour in a screen fall back to the light one. */
+html[data-theme="dark"] { --error-text: #F08470; }

@@ -1,0 +1,6 @@
+/* The logo is dark green, drawn for cream: light ink on the dark page. */
+html[data-theme="dark"] .quiz__logo img { filter: brightness(0) invert(1); opacity: .92; }
+
+/* The hexagon watermark is white at .545 over cream, which barely shows. Over
+   the dark page the same white would be the loudest thing on it. */
+html[data-theme="dark"] .quiz__watermark { opacity: .05; }
