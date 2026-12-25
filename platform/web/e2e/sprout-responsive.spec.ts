@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { ADMIN, freshMember } from "./fixtures/accounts";
 import { adminSignIn, expectAdminHome, expectNoHorizontalOverflow, open, sendAs, signUpMember } from "./fixtures/helpers";
 
@@ -18,7 +18,12 @@ async function insideTheWindow(page: Page, scope: string) {
     .map((el) => (el.textContent || el.getAttribute("aria-label") || el.tagName).trim().slice(0, 40)), scope)).toEqual([]);
 }
 
-test("the member's Companion", async ({ page }) => {
+/** A picture of each size, for somebody to look through. Kept only when asked for. */
+async function picture(page: Page, info: TestInfo, name: string) {
+  if (process.env.E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("sizes", `${name}.png`) });
+}
+
+test("the member's Companion", async ({ page }, info) => {
   test.setTimeout(180_000);
   await signUpMember(page, freshMember("e2e"));
   await open(page, "/app/companion");
@@ -35,10 +40,11 @@ test("the member's Companion", async ({ page }) => {
     expect(small, `${width}x${height}: buttons under 40px high`).toBe(0);
     await page.locator("#chatInput").scrollIntoViewIfNeeded();
     await expect(page.locator("#chatInput")).toBeInViewport();
+    await picture(page, info, `companion-${width}x${height}`);
   }
 });
 
-test("the administrator's Companion screens", async ({ page }) => {
+test("the administrator's Companion screens", async ({ page }, info) => {
   test.setTimeout(300_000);
   await adminSignIn(page, ADMIN.email, ADMIN.password);
   await expectAdminHome(page);
@@ -50,6 +56,7 @@ test("the administrator's Companion screens", async ({ page }) => {
       await page.setViewportSize({ width, height });
       await expectNoHorizontalOverflow(page);
       await insideTheWindow(page, "#main-content");
+      await picture(page, info, `${path.split("/").pop()}-${width}x${height}`);
     }
   }
 });
