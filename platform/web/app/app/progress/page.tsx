@@ -106,7 +106,7 @@ function ProgressModule({ title, desc, updated, error, href, viz }: {
       <span className={`module-upd${updated ? "" : " module-upd--none"}`}>{updated ? `Updated ${formatUpd(updated)}` : "Not started"}</span>
       <div className="module-title">{title}</div>
       <div className="module-desc">{desc}</div>
-      {error && <p className="module-desc" role="alert" style={{ color: "#C0492F" }}>{error}</p>}
+      {error && <p className="module-desc" role="alert" style={{ color: "var(--error-text, #C0492F)" }}>{error}</p>}
       {viz}
       <Link className="module-cta" href={href}>
         ENTER/EDIT <ArrowCircle />
@@ -129,7 +129,7 @@ function BodyCompositionViz({ history }: { history: BodyCompositionHistory | nul
     return (
       <div className="bmi-card-viz">
         <div className="bmi-card-pie-wrap"><div className="bmi-card-pie is-empty"><span className="bmi-card-pie-value">—</span></div><div className="bmi-card-legend">Body composition</div></div>
-        <div className="bmi-card-trend"><strong>Body fat % over time</strong><svg viewBox="0 0 130 62" role="img" aria-label="No body-fat trend recorded"><line x1="8" y1="51" x2="124" y2="51" stroke="#DDE5D1"/><line x1="8" y1="10" x2="8" y2="51" stroke="#DDE5D1"/></svg><small>Add a measurement to begin your trend.</small></div>
+        <div className="bmi-card-trend"><strong>Body fat % over time</strong><svg viewBox="0 0 130 62" role="img" aria-label="No body-fat trend recorded"><line x1="8" y1="51" x2="124" y2="51" style={{ stroke: "var(--chart-axis, #DDE5D1)" }}/><line x1="8" y1="10" x2="8" y2="51" style={{ stroke: "var(--chart-axis, #DDE5D1)" }}/></svg><small>Add a measurement to begin your trend.</small></div>
       </div>
     );
   }
@@ -154,8 +154,8 @@ function BodyCompositionViz({ history }: { history: BodyCompositionHistory | nul
       <div className="bmi-card-trend">
         <strong>Body fat % over time</strong>
         <svg viewBox="0 0 130 62" role="img" aria-label="Body-fat percentage over time">
-          <line x1="8" y1="51" x2="124" y2="51" stroke="#DDE5D1"/><line x1="8" y1="7" x2="8" y2="51" stroke="#DDE5D1"/>
-          <polyline points={points} fill="none" stroke="#446514" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+          <line x1="8" y1="51" x2="124" y2="51" style={{ stroke: "var(--chart-axis, #DDE5D1)" }}/><line x1="8" y1="7" x2="8" y2="51" style={{ stroke: "var(--chart-axis, #DDE5D1)" }}/>
+          <polyline points={points} fill="none" style={{ stroke: "var(--chart-line, #446514)" }} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
           {vals.map((v, i) => <circle key={i} cx={x(i).toFixed(1)} cy={y(v).toFixed(1)} r="3" fill="#E89A4A"/>)}
         </svg>
         <small>{dateRange} · {direction}</small>

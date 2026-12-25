@@ -1,6 +1,7 @@
 import { expect, request, test, type Browser, type Page } from "@playwright/test";
 import { ADITYA, ADMIN, API_URL, freshMember } from "./fixtures/accounts";
 import { adminSignIn, cancelledPrefetch, csrfHeaders, expectAdminHome, expectMemberDashboard, memberSignIn, open, signUpMember } from "./fixtures/helpers";
+import { ADMIN_DEEP, ADMIN_NAV, ADVANCED_NAV, COMPANION_NAV, MEMBER_DEEP, MEMBER_NAV, TRACKERS } from "./fixtures/routes";
 
 /* Runtime and navigation acceptance (22 Sep 2026). The journey specs prove
    SPA navigation; this file proves what a person does by hand on the durable
@@ -17,66 +18,6 @@ import { adminSignIn, cancelledPrefetch, csrfHeaders, expectAdminHome, expectMem
        member id with a controlled state, never a blank screen.
    A failed document navigation (network failure or a 4xx/5xx document) or a
    console error fails the test. */
-
-const ADMIN_NAV = [
-  { label: "Home", path: "/admin" },
-  { label: "Members", path: "/admin/members" },
-  { label: "Care Studio", path: "/admin/care" },
-  { label: "Assessments", path: "/admin/assessments" },
-  { label: "Companion", path: "/admin/companion/conversations" },
-  { label: "Requests & Inbox", path: "/admin/requests" },
-  { label: "Content", path: "/admin/content" },
-  { label: "Insights", path: "/admin/insights" },
-  { label: "Settings", path: "/admin/settings" },
-];
-const COMPANION_NAV = [
-  { label: "Conversations", path: "/admin/companion/conversations" },
-  { label: "Knowledge Sources", path: "/admin/companion/knowledge-sources" },
-  { label: "Feedback", path: "/admin/companion/feedback" },
-  { label: "Settings", path: "/admin/companion/settings" },
-];
-const ADVANCED_NAV = [
-  { label: "Sprout Preview", path: "/admin/companion/settings/advanced/preview" },
-  { label: "AI Monitoring", path: "/admin/companion/settings/advanced/ai-monitoring" },
-  { label: "Retrieval Diagnostics", path: "/admin/companion/settings/advanced/retrieval-diagnostics" },
-  { label: "Safety Analytics", path: "/admin/companion/settings/advanced/safety-analytics" },
-  { label: "Provider Status", path: "/admin/companion/settings/advanced/provider-status" },
-  { label: "Audit", path: "/admin/companion/settings/advanced/audit" },
-];
-const MEMBER_NAV = [
-  { label: "Dashboard", path: "/app" },
-  { label: "Veye Companion", path: "/app/companion" },
-  { label: "My Progress", path: "/app/progress" },
-  { label: "Mood Tracker", path: "/app/mood" },
-  { label: "Food Choices", path: "/app/food-choices" },
-  { label: "Meal Planning", path: "/app/meal-planning" },
-  { label: "Food Diary", path: "/app/food-diary" },
-  { label: "Supplements", path: "/app/supplements" },
-  { label: "Fitness", path: "/app/fitness" },
-  { label: "Mindfulness", path: "/app/mindfulness" },
-  { label: "Resources", path: "/app/resources" },
-  { label: "Settings", path: "/app/settings" },
-];
-const TRACKERS = ["/app/progress/health-number", "/app/progress/body-composition", "/app/progress/blood-markers", "/app/progress/health-assessment", "/app/progress/simple-quiz"];
-
-/* Nested URLs a person pastes by hand. `{aditya}` is replaced by the seeded member's id. */
-const ADMIN_DEEP = [
-  "/admin/members/{aditya}", "/admin/members/{aditya}?tab=assessments", "/admin/members/{aditya}?tab=journal",
-  "/admin/members/{aditya}?tab=companion", "/admin/members/{aditya}?tab=requests", "/admin/members/{aditya}?tab=account",
-  "/admin/assessments/health_number", "/admin/assessments/body_composition", "/admin/assessments/blood_markers",
-  "/admin/assessments/health_assessment", "/admin/assessments/simple_quiz",
-  "/admin/requests?view=all", "/admin/requests?view=resolved", "/admin/care?kind=supplement", "/admin/content?group=member_copy",
-  "/admin/settings?section=product", "/admin/settings?section=features",
-  // Architecture V2: the Members area's two new views.
-  "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/requests?view=awaiting_reply",
-  "/admin/members/prospects", "/admin/members/deletions",
-  // 15 Nov 2026: Care Studio's Fitness library.
-  "/admin/care/fitness-library",
-  ...COMPANION_NAV.map((n) => n.path), "/admin/companion/settings/guided-experiences", ...ADVANCED_NAV.map((n) => n.path),
-];
-const MEMBER_DEEP = [...TRACKERS, "/app/mood", "/app/food-diary", "/app/settings", "/app/companion", "/app/progress",
-  // Architecture V2: the consent screen and the saved-result claim page.
-  "/app/sharing-request", "/app/saved-result"];
 
 // Crawls visit thirty-odd screens each; against the Docker dev server every
 // first visit also compiles the route, so give them room.

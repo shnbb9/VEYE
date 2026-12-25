@@ -156,16 +156,21 @@ export class Scene {
     c.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     c.clearRect(0, 0, w, h);
     const roomForWords = this.kind === "wide" && w > 700;
+    // On Veye's dark design the scene is the same scene at dusk: the hills
+    // keep their shapes and step down to moonlit snow, so a bright white band
+    // does not sit across a dark page. Read each frame, so a change of
+    // appearance shows at once.
+    const night = this.canvas.ownerDocument.documentElement.dataset.theme === "dark";
     for (const f of this.specks) if (f.y < h * 0.8 && !(roomForWords && f.x > w * 0.66)) flake(c, f.x, f.y, f.r, 0.9, 0);
-    this.hill(0, "#E6EFEF", "#F1F6F4", 0.5);
-    for (const t of this.trees) if (t.far) fir(c, t.u * w, this.ground(t.u, 0) * h + 3, t.height, { far: true, sway: t.sway });
-    this.hill(1, "#F4F9F9", "#E4EEF0", 0.6);
+    this.hill(0, night ? "#2C383C" : "#E6EFEF", night ? "#344246" : "#F1F6F4", 0.5);
+    for (const t of this.trees) if (t.far) fir(c, t.u * w, this.ground(t.u, 0) * h + 3, t.height, { far: true, sway: t.sway, night });
+    this.hill(1, night ? "#45565C" : "#F4F9F9", night ? "#3C4C52" : "#E4EEF0", 0.6);
     if (this.kind !== "rail" && w > 700) {
       const at = this.kind === "wide" ? 0.235 : 0.335;
       cabin(c, w * at, this.ground(at, 1) * h + 3, h * 0.23, christmas);
     }
     for (const t of this.trees) if (!t.far) fir(c, t.u * w, this.ground(t.u, 1) * h + 5, t.height, { snow: t.snow, sway: t.sway, lights: christmas ? t.lit : undefined, time: mood.still ? undefined : time });
-    this.hill(2, "#FFFFFF", "#F3F8F8", 0.62);
+    this.hill(2, night ? "#7D9198" : "#FFFFFF", night ? "#6B7F86" : "#F3F8F8", 0.62);
     for (const heap of this.heaps) this.pile(heap.u, heap.size);
     for (const man of this.people) this.stand(man, christmas);
     if (this.kind !== "rail") { // the snow melts into the page it sits on

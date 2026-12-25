@@ -181,3 +181,14 @@
   .frame { width: min(300px, 72vw, 40dvh); }
   .actions { position: sticky; bottom: 0; margin-top: 14px; padding: 12px 0 16px; background: #fff; }
 }
+
+/* Veye's dark design (Settings → Appearance). Light is the rules above. */
+:global(html[data-theme="dark"]) .card { background: #182116; color: #D5DECA; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); outline: 1px solid #33412E; }
+:global(html[data-theme="dark"]) .title, :global(html[data-theme="dark"]) .zoom { color: #EEF3E6; }
+:global(html[data-theme="dark"]) .sub, :global(html[data-theme="dark"]) .previewLabel { color: #A9B49B; }
+:global(html[data-theme="dark"]) .hint { color: #A9B49B; }
+:global(html[data-theme="dark"]) .frame, :global(html[data-theme="dark"]) .preview { background-color: #283424; }
+:global(html[data-theme="dark"]) .preview { box-shadow: 0 0 0 1px rgba(214, 232, 190, 0.2); }
+:global(html[data-theme="dark"]) .zoomButton { border-color: #66795C; background: #1F2A1C; color: #EEF3E6; }
+:global(html[data-theme="dark"]) .error { color: #F08470; }
+@media (max-width: 480px) { :global(html[data-theme="dark"]) .actions { background: #182116; } }

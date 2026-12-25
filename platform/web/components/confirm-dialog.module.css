@@ -62,3 +62,16 @@
 @supports (height: 100dvh) {
   .card { max-height: calc(100dvh - 32px); }
 }
+
+/* Veye's dark design (Settings → Appearance). Light is the rules above. */
+:global(html[data-theme="dark"]) .overlay { background: rgba(0, 0, 0, 0.6); }
+:global(html[data-theme="dark"]) .card { background: #182116; color: #D5DECA; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); outline: 1px solid #33412E; }
+:global(html[data-theme="dark"]) .title { color: #EEF3E6; }
+:global(html[data-theme="dark"]) .text { color: #BFC9B2; }
+:global(html[data-theme="dark"]) .yes { border-color: #4F7419; background: #4F7419; }
+:global(html[data-theme="dark"]) .yes:hover { border-color: #3E5C12; background: #3E5C12; }
+:global(html[data-theme="dark"]) .danger { border-color: #B0452D; background: #B0452D; }
+:global(html[data-theme="dark"]) .danger:hover { border-color: #C2513A; background: #C2513A; }
+:global(html[data-theme="dark"]) .no { border-color: #66795C; background: #182116; color: #EEF3E6; }
+:global(html[data-theme="dark"]) .no:hover { background: #1F2A1C; }
+:global(html[data-theme="dark"]) .yes:focus-visible, :global(html[data-theme="dark"]) .no:focus-visible { outline-color: #B7E355; }

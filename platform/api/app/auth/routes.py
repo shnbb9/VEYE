@@ -55,6 +55,7 @@ def account_out(user: UserAccount, portal: str | None = None) -> AccountOut:
         email_verified=user.email_verified_at is not None, pending_email=user.pending_email,
         is_synthetic=user.is_synthetic, created_at=user.created_at,
         phone=user.phone, postal_code=user.postal_code, photo_version=photo_version(user), photo_crop=photo_crop(user),
+        appearance=user.appearance or "device",
     )
 
 

@@ -245,7 +245,8 @@ class MemberProfileService:
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "account": {"email": user.email, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone,
                         "postal_code": user.postal_code, "created_at": user.created_at.isoformat(),
-                        "email_verified": user.email_verified_at is not None, "has_photo": bool(user.photo_object_key)},
+                        "email_verified": user.email_verified_at is not None, "has_photo": bool(user.photo_object_key),
+                        "appearance": user.appearance},
             "health_number": [plain(a, attempt_fields + ("answers", "displayed_score", "status", "bucket", "category", "interpretation"))
                               for a in rows(HealthNumberAttempt, HealthNumberAttempt.completed_at)],
             "body_composition": [plain(a, attempt_fields + ("sex", "measurements", "bmi", "body_fat_percent", "fat_mass_lb", "lean_mass_lb", "unavailable_reason"))

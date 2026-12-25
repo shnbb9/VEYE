@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
+import { AppearanceSync } from "@/components/appearance";
+import { APPEARANCE_BOOT } from "@/lib/appearance";
 import { ConfirmHost } from "@/components/confirm-dialog";
 import { SeasonalLayer } from "@/components/seasonal/seasonal-layer";
 import { SessionProvider } from "@/components/session";
@@ -14,7 +16,14 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    // The theme is on <html> before the first paint: the inline script reads
+    // this browser's cached choice (or the device) as the page is parsed, so
+    // nothing is drawn light and then turned dark. The DOM's attributes win
+    // over the server's, hence suppressHydrationWarning.
+    <html lang="en" data-theme="light" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT }} />
+      </head>
       <body>
         {/* Without JavaScript most of this application renders nothing at all.
             Both sign-in screens, the invitation and password-reset screens, the
@@ -38,6 +47,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </div>
         </noscript>
         <SessionProvider>
+          <AppearanceSync />
           <AppShell>{children}</AppShell>
           <ConfirmHost />
           <SeasonalLayer />

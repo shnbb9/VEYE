@@ -110,7 +110,10 @@ export function AdminChrome({ children }: { children: ReactNode }) {
 }
 
 const ADMIN_FONTS = "https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@300;400;500;600;700&family=Teachers:wght@400;500;600;700&display=swap";
-const ADMIN_SHEETS = [...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`);
+// The dark sheet is generated from the console's own (theme/build.mjs), which
+// stay byte-identical to the console prototype's; it applies only under
+// html[data-theme="dark"].
+const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=1"];
 
 function Opening() {
   return <ConsoleSkeleton />;

@@ -66,4 +66,13 @@ html[data-ws-season] .view-bot .bot-hero {
 .ws-choice button:hover { background: #F4F8EA; }
 .ws-choice button:focus-visible { outline: 2px solid #446514; outline-offset: 2px; }
 
+/* The same switch on Veye's dark design (Settings → Appearance). The snow,
+   lights and garden are drawn as they are: they read on a dark page; the
+   snow-day hills step down to dusk in lib/seasonal/scene.ts. */
+html[data-theme="dark"] .ws-choice__open { border-color: #66795C; background: #182116; color: #B9DC7A; box-shadow: 0 3px 12px rgba(0,0,0,.45); }
+html[data-theme="dark"] .ws-choice__menu { border-color: #33412E; background: #182116; box-shadow: 0 10px 28px rgba(0,0,0,.5); }
+html[data-theme="dark"] .ws-choice__menu button { color: #EEF3E6; }
+html[data-theme="dark"] .ws-choice button:hover { background: #1F2A1C; }
+html[data-theme="dark"] .ws-choice button:focus-visible { outline-color: #B7E355; }
+
 @media print { .ws { display: none !important; } }

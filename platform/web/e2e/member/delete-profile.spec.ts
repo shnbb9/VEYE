@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN, API_URL, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, memberApi, memberSignIn, open, signUpMember } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, adminSignIn, expectAdminHome, memberApi, memberSignIn, open, signUpMember } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* Deleting a member profile (architecture V2 §6): what goes and what stays is
    shown first; the password and the typed word are both required; access

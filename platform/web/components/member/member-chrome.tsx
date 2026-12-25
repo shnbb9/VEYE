@@ -26,7 +26,9 @@ const MEMBER_FONTS =
    replies from Veye and a request to share can be (UAT row 14, 24 Dec 2026).
    It says where each one is instead. */
 const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
-const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css"];
+// The last is generated from the first two (theme/build.mjs) and applies only
+// under html[data-theme="dark"]: the approved sheets are untouched.
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=2", "/theme/member-dark.css?v=1"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);

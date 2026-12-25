@@ -188,7 +188,8 @@ function leaves(c: Ink, wag: number, size: number) {
 
 /* ---- trees, the cabin ------------------------------------------------------- */
 
-export type Fir = { far?: boolean; snow?: number; sway?: number; /** 0 to 1; left out, the tree has no lights. */ lights?: number; time?: number };
+export type Fir = { far?: boolean; snow?: number; sway?: number; /** 0 to 1; left out, the tree has no lights. */ lights?: number; time?: number;
+  /** Drawn on Veye's dark design: the far trees are a dusk green, not a pale one. */ night?: boolean };
 const TREE_LIGHTS = [[-0.3, -0.1], [-0.05, -0.06], [0.26, -0.12], [-0.18, -0.26], [0.12, -0.24], [-0.2, -0.38], [0.03, -0.42], [0.17, -0.36], [-0.09, -0.56], [0.09, -0.55], [0, -0.72]];
 
 export function fir(c: Ink, x: number, y: number, h: number, tree: Fir = {}) {
@@ -196,9 +197,10 @@ export function fir(c: Ink, x: number, y: number, h: number, tree: Fir = {}) {
   c.save();
   c.translate(x, y);
   c.transform(1, 0, -(tree.sway ?? 0), 1, 0, 0);
-  c.fillStyle = tree.far ? "#A9B79A" : COLOUR.bark;
+  const dusk = tree.far && tree.night;
+  c.fillStyle = dusk ? "#3E4A36" : tree.far ? "#A9B79A" : COLOUR.bark;
   c.fillRect(-h * 0.035, -h * 0.1, h * 0.07, h * 0.12);
-  const greens = tree.far ? ["#BFD0B4", "#CFDDC6", "#D9E5D1"] : [COLOUR.pine, "#3C6A2A", COLOUR.pineMid];
+  const greens = dusk ? ["#33472C", "#3B5133", "#435A3A"] : tree.far ? ["#BFD0B4", "#CFDDC6", "#D9E5D1"] : [COLOUR.pine, "#3C6A2A", COLOUR.pineMid];
   for (let i = 0; i < 3; i++) {
     const by = -h * (0.07 + i * 0.25), tw = w * (1 - i * 0.25), th = h * (0.44 - i * 0.02);
     const tier = () => {
@@ -225,7 +227,7 @@ export function fir(c: Ink, x: number, y: number, h: number, tree: Fir = {}) {
       c.quadraticCurveTo(-tw * 0.3, by - h * 0.085, -tw * 0.17, by - h * 0.04);
       c.quadraticCurveTo(-tw * 0.05, by - h * 0.12, tw * 0.09 * snow, by - th * 0.5);
       c.quadraticCurveTo(tw * 0.05, by - th * 0.7, 0, by - th - 1);
-      c.fillStyle = tree.far ? "rgba(255,255,255,.75)" : "#F7FBFB";
+      c.fillStyle = dusk ? "rgba(214,226,230,.45)" : tree.far ? "rgba(255,255,255,.75)" : "#F7FBFB";
       c.fill();
     }
   }

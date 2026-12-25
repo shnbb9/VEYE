@@ -63,6 +63,11 @@ class UserAccount(Base):
     identity_linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # How the screens are drawn for this person: "light", "dark" or "device"
+    # (follow the device's own setting). One choice for the account, so a
+    # dual-access person sees the same in the member app and the console
+    # (owner, 25 Dec 2026). Everybody starts on "device".
+    appearance: Mapped[str] = mapped_column(String(8), nullable=False, default="device", server_default="device")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 

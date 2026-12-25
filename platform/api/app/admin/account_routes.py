@@ -25,7 +25,7 @@ from app.auth.dependencies import get_auth_service
 from app.auth.models import UserAccount
 from app.auth.password import verify_password
 from app.auth.principal import PORTAL_ADMIN, CurrentPrincipal, require_admin
-from app.auth.schemas import AccountOut, OkResponse, PasswordChangeRequest, SessionRow, SessionsOut
+from app.auth.schemas import AccountOut, AppearanceUpdate, OkResponse, PasswordChangeRequest, SessionRow, SessionsOut
 from app.auth.service import AuthError, AuthService
 from app.core.rate_limit import RateLimiter, client_address
 from app.core.runtime import Runtime, get_runtime
@@ -161,6 +161,20 @@ def recrop_my_photo(payload: CropIn, request: Request, principal: CurrentPrincip
             record_audit(db, principal, "account.photo_cropped", "user_account", str(user.id), {})
     except ProfileError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return account_out(user, PORTAL_ADMIN)
+
+
+@router.put("/appearance", response_model=AccountOut)
+def update_my_appearance(payload: AppearanceUpdate, principal: CurrentPrincipal = Depends(require_admin),
+                         db: Session = Depends(get_db)) -> AccountOut:
+    """Light, Dark or Match device for the administrator's OWN account. There
+    is no route that sets anybody else's: it is a personal choice, not access,
+    so it is not audited."""
+    from app.auth.routes import account_out
+
+    user = _user(db, principal)
+    user.appearance = payload.appearance
+    db.commit()
     return account_out(user, PORTAL_ADMIN)
 
 

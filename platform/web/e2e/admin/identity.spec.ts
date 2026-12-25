@@ -1,6 +1,8 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, API_URL, freshAdmin } from "../fixtures/accounts";
-import { adminSignIn, csrfHeaders, expectAdminHome, linkFrom, memberSignIn, open, portalSessions, toPath, waitForMail } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, adminSignIn, csrfHeaders, expectAdminHome, linkFrom, memberSignIn, open, portalSessions, toPath, waitForMail } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* One person, two portals, one picture (architecture V2 §5): an administrator
    adds and removes their own picture, then gives the same account its own

@@ -1,0 +1,36 @@
+/* The approved logo is dark green, drawn for white and cream. On the dark
+   sidebar it is drawn in light ink, as Veye's own white logo is over photographs. */
+html[data-theme="dark"] .sidebar-logo-img { filter: brightness(0) invert(1); opacity: .92; }
+
+/* Illustrations drawn for a light page sit on a soft light card the size of
+   their own box, so nothing around them moves. Photographs are left alone. */
+html[data-theme="dark"] .beta-card__art,
+html[data-theme="dark"] .res-feature > img { background: #E6EDDB; border-radius: 16px; }
+
+/* Charts (My Progress, the tracker pages): the components draw with these
+   custom properties and fall back to the approved light colours, so only
+   dark defines them. Lines and points clear 3:1 on a card; the bands behind
+   them are deep tints of the same hues. */
+html[data-theme="dark"] {
+  --tracker-health-number: #7FB0EE;
+  --tracker-health-assessment: #B3A3F0;
+  --tracker-blood-markers: #F08470;
+  --tracker-body-composition: #7BCB72;
+  --tracker-simple-quiz: #F0A95E;
+  --chart-band: #222B1E;
+  --chart-band-good: #23361C;
+  --chart-band-relative: #1E2D19;
+  --chart-band-moderate: #3A3318;
+  --chart-band-high: #3D261E;
+  --chart-band-significant: #3F241D;
+  --chart-band-poor: #47251E;
+  --chart-dot: #182116;
+  --chart-bar: #3B2D1B;
+  --chart-axis: #3D4C37;
+  --chart-axis-soft: rgba(214, 232, 190, 0.18);
+  --chart-tick: #A9B49B;
+  --chart-line: #B9DC7A;
+  --chart-line-soft: #A6CB6B;
+  --chart-track: #2E3427;
+  --error-text: #F08470;
+}

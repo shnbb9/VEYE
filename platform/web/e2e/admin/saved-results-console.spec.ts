@@ -1,6 +1,8 @@
 import { expect, request, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, MAILPIT_URL, freshMember } from "../fixtures/accounts";
-import { confirmDialog, adminSignIn, answerOnboarding, expectAdminHome, linkFrom, open, toPath, waitForMail } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, confirmDialog, adminSignIn, answerOnboarding, expectAdminHome, linkFrom, open, toPath, waitForMail } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* The console's half of saved results (architecture V2 §§2.4, 3), control by
    control. The owner's retention choices: Forever cannot be published without

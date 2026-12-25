@@ -109,6 +109,8 @@ jobs:
         run: node platform/web/tests/aria-roles.test.js
       - name: the seasonal look keeps to its days and pages
         run: node platform/web/tests/seasonal-look.test.js
+      - name: appearance (Light, Dark, Match device) and the dark sheets
+        run: node platform/web/tests/appearance.test.js
 
   e2e:
     name: Playwright

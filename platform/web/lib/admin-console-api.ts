@@ -545,6 +545,11 @@ export async function uploadMyConsolePhoto(file: File, crop?: { x: number; y: nu
 /** Cut the avatar again from the kept original — no new upload. */
 export const recropMyConsolePhoto = (crop: { x: number; y: number; size: number }) =>
   postJson<import("@/lib/auth-api").Account>("/api/v1/admin/account/photo/crop", crop, "PUT");
+/** Light, Dark or Match device for the administrator's OWN account. */
+/* keepalive: chosen and then the page reloaded at once, the save still reaches
+   the account (otherwise the account's old choice wins when the page comes back). */
+export const updateMyConsoleAppearance = (appearance: import("@/lib/appearance").Appearance) =>
+  apiJson<import("@/lib/auth-api").Account>("/api/v1/admin/account/appearance", { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appearance }) });
 export const removeMyConsolePhoto = () => apiJson<import("@/lib/auth-api").Account>("/api/v1/admin/account/photo", { method: "DELETE" });
 export const createMyMemberProfile = (password: string) =>
   postJson<{ member_id: string; created: boolean; message: string }>("/api/v1/admin/account/member-profile", { password, understood: true });

@@ -25,7 +25,7 @@ export function PrivacyChoices() {
     <section className="settings-card settings-card--choices fade-in d4" id="privacy" data-testid="health-sharing">
       <div className="settings-card__head">
         <div><span className="settings-kicker">Your health records</span><h2>Your privacy choices</h2></div>
-        <span className="settings-card__mark">04</span>
+        <span className="settings-card__mark">05</span>
       </div>
       <p className="settings-help" data-testid="two-choices">Two separate choices. Saying yes to one never says yes to the other.</p>
       <div className="choice-pair">

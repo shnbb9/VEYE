@@ -43,7 +43,7 @@ type ResultView = {
 };
 
 const QUIZ_FONTS = "https://fonts.googleapis.com/css2?family=Teachers:wght@400;500;600;700&display=swap";
-const QUIZ_SHEETS = ["tokens", "base", "quiz", "onboarding-app"].map((name) => `/onboarding-css/${name}.css`);
+const QUIZ_SHEETS = [...["tokens", "base", "quiz", "onboarding-app"].map((name) => `/onboarding-css/${name}.css`), "/theme/entry-dark.css?v=1"];
 
 export default function Onboarding() {
   const router = useRouter();

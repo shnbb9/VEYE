@@ -120,7 +120,7 @@ function SharingBanner({ member, memberId, onAsked }: { member: Member360; membe
             {delivery.last_error && delivery.status !== "sent" ? ` · ${delivery.last_error}` : ""}
           </p>
         )}
-        {error && <p className="t-support" style={{ color: "#A8402D", marginTop: 6 }} role="alert">{error}</p>}
+        {error && <p className="t-support" style={{ color: "var(--error-text, #A8402D)", marginTop: 6 }} role="alert">{error}</p>}
         {permission && !permission.can_request && permission.cannot_request_reason && (
           <p className="t-support" style={{ marginTop: 6 }} data-testid="sharing-cannot-ask">{permission.cannot_request_reason}</p>
         )}

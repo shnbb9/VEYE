@@ -2,6 +2,7 @@
    support details — the Phase-1 slices added on 21 Sep 2026. Every member
    call is for the signed-in member only (`/members/me/…`). */
 
+import type { Appearance } from "@/lib/appearance";
 import type { Account } from "@/lib/auth-api";
 import { apiJson, ME, postJson, SLOW_TIMEOUT_MS } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
@@ -11,6 +12,12 @@ import { apiPath } from "@/lib/api-base";
 export type ProfileInput = { first_name: string; last_name: string; phone?: string | null; postal_code?: string | null };
 
 export const updateProfile = (input: ProfileInput) => postJson<Account>(`/api/v1/members/${ME}/profile`, input, "PUT");
+
+/** Light, Dark or Match device, for the signed-in account (both portals). */
+/* keepalive: chosen and then the page reloaded at once, the save still reaches
+   the account (otherwise the account's old choice wins when the page comes back). */
+export const updateAppearance = (appearance: Appearance) =>
+  apiJson<Account>(`/api/v1/members/${ME}/appearance`, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appearance }) });
 
 /** A square of the upright original, in its pixels (see AvatarCropDialog). */
 export type PhotoCrop = { x: number; y: number; size: number };

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { MemberAppearanceCard } from "@/components/appearance";
 import { useToast } from "@/components/member/member-chrome";
 import { MemberAvatar } from "@/components/member/member-avatar";
 import { DeleteProfile } from "@/components/member/delete-profile";
@@ -266,8 +267,10 @@ function SettingsView() {
           <p className="settings-help">Security messages (email verification, password changes) are always sent.</p>
         </section>
 
+        <MemberAppearanceCard mark="03" />
+
         <section className="settings-card fade-in d3">
-          <div className="settings-card__head"><div><span className="settings-kicker">Veye Companion</span><h2>Personalisation</h2></div><span className="settings-card__mark">03</span></div>
+          <div className="settings-card__head"><div><span className="settings-kicker">Veye Companion</span><h2>Personalisation</h2></div><span className="settings-card__mark">04</span></div>
           <p className="settings-help">Sprout addresses you by your first name, which Veye adds to each reply itself — your name, email and contact details are never sent to the language model. Proactive suggestions are not connected yet. Whether Sprout may use your health information is your choice, under <a className="settings-inline" href="#privacy">Your privacy choices</a>.</p>
           <Link className="settings-outline" href="/app/companion">Open Sprout <span aria-hidden="true">&rarr;</span></Link>
         </section>
@@ -279,7 +282,7 @@ function SettingsView() {
         {/* Privacy & your data (architecture V2 §6): a copy of everything, and
             permanent deletion — which is not the same as being deactivated. */}
         <section className="settings-card fade-in d4" id="your-data" data-testid="settings-your-data">
-          <div className="settings-card__head"><div><span className="settings-kicker">Privacy</span><h2>Your data</h2></div><span className="settings-card__mark">06</span></div>
+          <div className="settings-card__head"><div><span className="settings-kicker">Privacy</span><h2>Your data</h2></div><span className="settings-card__mark">07</span></div>
           <p className="settings-help">Download a copy of everything you have entered and been given. Deleting your member profile removes it and all of its data for good.</p>
           <a className="settings-outline" href={exportUrl()} download data-testid="settings-export">Download my data (JSON) <span aria-hidden="true">&rarr;</span></a>
           <DeleteProfile />
@@ -375,7 +378,7 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
 
   return (
     <section className="settings-card fade-in d4" data-testid="settings-security">
-      <div className="settings-card__head"><div><span className="settings-kicker">Security</span><h2>Sign-in details</h2></div><span className="settings-card__mark">05</span></div>
+      <div className="settings-card__head"><div><span className="settings-kicker">Security</span><h2>Sign-in details</h2></div><span className="settings-card__mark">06</span></div>
 
       {/* Password */}
       {open === "password" ? (

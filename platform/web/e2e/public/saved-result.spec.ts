@@ -1,6 +1,8 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, API_URL, freshMember } from "../fixtures/accounts";
-import { adminSignIn, answerOnboarding, expectAdminHome, linkFrom, memberApi, memberSignIn, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, adminSignIn, answerOnboarding, expectAdminHome, linkFrom, memberApi, memberSignIn, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* A visitor saves their result before signing up (architecture V2 §§2–3):
    the owner switches saving on, the gate shows the notice and an unticked

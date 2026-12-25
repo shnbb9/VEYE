@@ -39,7 +39,8 @@ test("somebody who asks where to begin can start the introduction from the reply
   await say(page, "How do I get started?");
   await suggested(page).getByRole("button", { name: "Start the introduction" }).click();
   await expect(page.locator("#guidedChoices")).toBeVisible();
-  await expect(page.locator(".guided-bar")).toContainText("First-Time User");
+  // Members read the guide's name in words (FLOW_LABEL), not its internal title.
+  await expect(page.locator(".guided-bar")).toContainText("Introduction to the Veye program");
 });
 
 test("nothing is offered under a refusal, or when somebody may not be safe", async ({ page }) => {

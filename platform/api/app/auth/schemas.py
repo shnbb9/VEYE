@@ -49,6 +49,18 @@ class AccountOut(BaseModel):
     # The crop editor's starting point: the original's size and the chosen
     # square (x, y, size). None = nothing to re-crop.
     photo_crop: dict[str, int] | None = None
+    # Light, Dark or Match device: one choice per account, both portals.
+    appearance: str = "device"
+
+
+Appearance = Literal["light", "dark", "device"]
+
+
+class AppearanceUpdate(BaseModel):
+    """The signed-in person's own choice; nothing else is accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+    appearance: Appearance
 
 
 # Optional, but a number and a code when given (UAT 22 Dec 2026: "xyz!!" and
