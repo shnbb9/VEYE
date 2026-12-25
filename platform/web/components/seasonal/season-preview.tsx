@@ -27,7 +27,7 @@ const TRY: Record<Look, { always: string[]; christmas: string }> = {
   snow: {
     always: [
       "Move over the snow on a card to brush it off.",
-      "Press on the snow to pick up a snowball. Let go over a card and it stays there.",
+      "Press on the snow to pick up a snowball. Let go over a card with room above it and it stays there.",
       "Put a second one on it, then a third, and you have a snowman. A fourth knocks him into a pile of snow.",
       "Let go while moving to throw one.",
     ],

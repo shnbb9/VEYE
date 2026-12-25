@@ -119,10 +119,13 @@ test("three snowballs make a snowman and a fourth a pile, with a real mouse", as
   await expectMemberDashboard(page);
   await expect(snow(page)).toBeAttached();
   await page.waitForTimeout(1200); // the cards slide in first
-  // The first card's snow: nobody lives there, and there is room above it.
-  const bank = page.locator(".ws-layer .ws-bank").first();
-  const card = (await page.locator(".content .card").first().boundingBox())!;
-  const x = card.x + card.width * 0.45, y = card.y - 3;
+  // The daily tip's card: nobody lives there and there is room above it. The first
+  // card has the greeting over it, so a ball there melts into the snow instead.
+  const card = (await page.locator(".content .tip-card").first().boundingBox())!;
+  const x = card.x + card.width * 0.2, y = card.y - 3;
+  const which = await page.locator(".ws-layer .ws-bank").evaluateAll((all, at) => all.findIndex((el) => { const box = el.getBoundingClientRect(); return at.x > box.left && at.x < box.right && at.y > box.top && at.y < box.bottom; }), { x, y });
+  expect(which).toBeGreaterThanOrEqual(0);
+  const bank = page.locator(".ws-layer .ws-bank").nth(which);
   /** How far above the card its snow reaches at that spot. */
   const reach = () => bank.evaluate((el, at) => {
     const canvas = el as HTMLCanvasElement, box = canvas.getBoundingClientRect(), scale = canvas.width / box.width;
