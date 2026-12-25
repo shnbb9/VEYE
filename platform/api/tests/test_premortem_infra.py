@@ -558,7 +558,9 @@ def unverified(client):
     with SessionLocal() as db:
         ensure_builtin_flows(db)
         db.commit()
-    assert sign_up_member(client).status_code == 201
+    from tests.conftest import unverified_member
+
+    unverified_member(client, email="unverified.demo@demo.veye.test", first_name="Una")
     return client
 
 

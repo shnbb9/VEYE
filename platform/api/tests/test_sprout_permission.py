@@ -35,7 +35,7 @@ from app.seed.knowledge import seed_knowledge
 from app.sprout_permission.models import MemberSproutPermission, MemberSproutPermissionEvent
 from app.sprout_permission.service import SproutPermissionService
 from app.sprout_permission.terms import POLICY_VERSION, TERMS_VERSION, current_terms
-from tests.conftest import decide_sharing, sign_in, sign_up, turn_on_sprout, verify_member_email
+from tests.conftest import decide_sharing, sign_in, sign_up, turn_on_sprout, unverified_member, verify_member_email
 from tests.pg import PG_ADMIN_URL, pg_sessionmaker  # noqa: F401 - fixture
 from tests.route_table import ADMIN_GUARD, SAFE_METHODS, concrete, routes
 
@@ -127,7 +127,10 @@ def test_the_listed_information_is_exactly_what_the_context_can_carry():
 # ---- turning it on and off ------------------------------------------------------------
 
 def test_turning_it_on_needs_a_verified_address_and_the_words_as_they_are_now(admin_client):
-    http = member()
+    # Only a session from before sign-in needed a verified address can be
+    # unverified now; the guard still refuses it.
+    http = TestClient(app)
+    unverified_member(http, email="sprout.one@demo.veye.test", first_name="Robin")
     terms = http.get(MINE).json()["terms"]
     decision = {"terms_version": terms["version"], "terms_hash": terms["hash"]}
     unverified = http.post(GRANT, json=decision)

@@ -19,7 +19,7 @@ from app.main import app
 from app.members.activity import MemberActivityDay, record_activity
 from app.members.models import Member
 from app.progress.starts import AssessmentStart
-from tests.conftest import admin_sign_in, decide_sharing, me, sign_in, sign_up, verify_member_email
+from tests.conftest import admin_sign_in, decide_sharing, me, sign_in, sign_up, unverified_member, verify_member_email
 
 MEMBERS = "/api/v1/admin/members"
 ANSWERS = {"goals": ["Live a Healthier Lifestyle"], "plans": ["No other plans"], "activity": "Moderate (I exercise 1-3 times a week)",
@@ -152,7 +152,10 @@ def test_members_with_nothing_to_sort_by_are_last_both_ways_and_paging_loses_nob
 # ---- unfinished --------------------------------------------------------------------------
 
 def test_people_who_started_and_did_not_finish_are_three_different_groups(admin_client):
-    unverified, verified, done = member("u@demo.veye.test"), member("v@demo.veye.test"), member("d@demo.veye.test")
+    # Never verified (a sign-up whose link was not opened), verified but not
+    # finished, and finished.
+    unverified_member(TestClient(app), email="u@demo.veye.test", first_name="U", last_name="Person")
+    verified, done = member("v@demo.veye.test"), member("d@demo.veye.test")
     verify_member_email(verified)
     verify_member_email(done)
     quiz(done)
