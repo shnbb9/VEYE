@@ -1,5 +1,6 @@
 import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
+import type { SeasonalSettings } from "@/lib/seasonal/settings";
 
 /* Production console client: Home, Members, Member 360, Assessments,
    Insights, Care Studio and Content. Every call needs the ADMIN portal
@@ -319,6 +320,11 @@ export type FeatureState = { key: string; label: string; state: "available" | "h
 export const getSupportSettings = () => apiJson<SupportDetails>(`${CONSOLE}/settings/product`);
 export const saveSupportSettings = (input: { support_email: string; support_phone: string }) => postJson<SupportDetails>(`${CONSOLE}/settings/product`, input, "PUT");
 export const getFeatureStates = () => apiJson<FeatureState[]>(`${CONSOLE}/settings/features`);
+
+/* The seasonal look: which winter decoration the pages wear, and when. */
+export type SeasonalLookSaved = { settings: SeasonalSettings; updated_at: string | null; updated_by: string | null };
+export const getSeasonalLook = () => apiJson<SeasonalLookSaved>(`${CONSOLE}/settings/seasonal`);
+export const saveSeasonalLook = (input: SeasonalSettings) => postJson<SeasonalLookSaved>(`${CONSOLE}/settings/seasonal`, input, "PUT");
 
 /* The Daily Health tip switch: the team writes it, AI drafts it, or AI publishes it. */
 export type DailyTipMode = "team" | "ai_review" | "ai_auto";

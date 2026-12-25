@@ -9,6 +9,7 @@ import { Drawer, Field } from "@/components/admin/drawer";
 import { PrivacyProspectsCard } from "@/components/admin/privacy-prospects-card";
 import { HealthSharingCard } from "@/components/admin/health-sharing-card";
 import { DailyTipCard } from "@/components/admin/daily-tip-card";
+import { SeasonalLookCard } from "@/components/seasonal/seasonal-look-card";
 import dynamic from "next/dynamic";
 import { useSession } from "@/components/session";
 import { forgotPassword } from "@/lib/auth-api";
@@ -52,6 +53,7 @@ const MODES = [
   { key: "account", label: "Your account", href: "/admin/settings?section=account" },
   { key: "administrators", label: "Administrators", href: "/admin/settings?section=administrators" },
   { key: "product", label: "Product settings", href: "/admin/settings?section=product" },
+  { key: "seasonal", label: "Seasonal look", href: "/admin/settings?section=seasonal" },
   { key: "features", label: "Feature states", href: "/admin/settings?section=features" },
 ] as const;
 
@@ -73,6 +75,7 @@ function Settings() {
       {mode === "account" && <AccountSection />}
       {mode === "administrators" && <AdministratorsSection />}
       {mode === "product" && <ProductSection />}
+      {mode === "seasonal" && <SeasonalLookCard />}
       {mode === "features" && <FeaturesSection />}
     </div>
   );

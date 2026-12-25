@@ -64,6 +64,8 @@ PUBLIC_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/content/{group}"),
     # The support address the public pages and the dashboard print.
     ("GET", "/api/v1/settings/support"),
+    # Which winter decoration the pages wear, if any. Nothing about anybody.
+    ("GET", "/api/v1/settings/seasonal"),
     # The public assessment scores before an account exists, and stores nothing.
     ("POST", "/api/v1/health-number/preview"),
     # Contact Us / Help / Join Beta from the public site.
