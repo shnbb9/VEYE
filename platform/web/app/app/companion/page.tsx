@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
 import { useSession } from "@/components/session";
-import { askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source } from "@/lib/companion-api";
+import { askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source, type SuggestedAction } from "@/lib/companion-api";
 import {
   FIRST_TIME_FLOW, PROGRESS_GUIDE_FLOW, answerFlow, askInFlow, getFlowSession, getGuidedOverview, pauseFlow, restartFlow, routeForAction,
   skipFlow, startFlow, type FlowSummary, type GuidedOverview, type Step,
@@ -38,7 +38,7 @@ const localId = (prefix: string) => `${prefix}-${Date.now()}-${++rowSeq}`;
 const sproutRow = (content: string, extra: Partial<Row> = {}): Row =>
   ({ id: localId("sprout"), role: "sprout", content, outcome: null, sources: [], feedback: null, created_at: new Date().toISOString(), typed: false, guided: true, ...extra });
 const replyRow = (reply: AskResponse): Row => ({
-  id: reply.reply_message_id, role: "sprout", content: reply.reply, outcome: reply.outcome, sources: reply.sources, feedback: null,
+  id: reply.reply_message_id, role: "sprout", content: reply.reply, outcome: reply.outcome, sources: reply.sources, feedback: null, actions: reply.actions,
   created_at: new Date().toISOString(),
   // Words somebody may need now are not typed out a letter at a time.
   typed: reply.safety_level !== null && reply.safety_level !== "feelings",
@@ -157,6 +157,13 @@ function CompanionView() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The guided experience could not start.");
     } finally { setFlowBusy(false); }
+  }
+
+  /** A button under a reply. The guide opens here; everything else is a page of the app. */
+  function act(action: SuggestedAction) {
+    if (action.type === "START_FLOW") { if (action.target) void openFlow(action.target, "start"); return; }
+    const route = routeForAction(action);
+    if (route) router.push(route);
   }
 
   async function choose(key: string, label: string) {
@@ -339,6 +346,7 @@ function CompanionView() {
               : <BotRow key={row.id} row={row} content={row.content} typed={row.typed !== false} onTypingChange={setSpeaking}
                         // Said once, not under every answer in a run of them.
                         withoutHealth={healthNoteAt[index]}
+                        actions={offered(row, guided)} busy={flowBusy} onAct={act}
                         onRate={row.guided ? undefined : (rating, reason) => void rate(row, rating, reason)} onCopy={copy} />)}
             {thinking && (
               <div className="msg-row bot msg-typing" id="typingIndicator">
@@ -440,8 +448,16 @@ function UserRow({ row, initial, onCopy }: { row: Row; initial: string; onCopy: 
   );
 }
 
-function BotRow({ row, content, typed, withoutHealth = false, onTypingChange, onRate, onCopy }: {
-  row?: Row; content: string; typed: boolean; withoutHealth?: boolean; onTypingChange: (typing: boolean) => void;
+/** What a reply's buttons can still do: a page this build knows, or a guide that is offered. */
+function offered(row: Row, guided: GuidedOverview | null): SuggestedAction[] {
+  return (row.actions ?? []).filter((action) => action.type === "START_FLOW"
+    ? guided?.flows.some((flow) => flow.key === action.target) ?? false
+    : routeForAction(action) !== null);
+}
+
+function BotRow({ row, content, typed, withoutHealth = false, actions = [], busy = false, onAct, onTypingChange, onRate, onCopy }: {
+  row?: Row; content: string; typed: boolean; withoutHealth?: boolean;
+  actions?: SuggestedAction[]; busy?: boolean; onAct?: (action: SuggestedAction) => void; onTypingChange: (typing: boolean) => void;
   onRate?: (rating: "helpful" | "not_helpful", reason?: string) => void; onCopy?: (text: string) => void;
 }) {
   const [shown, setShown] = useState(typed ? content : "");
@@ -479,6 +495,13 @@ function BotRow({ row, content, typed, withoutHealth = false, onTypingChange, on
           <p className="msg-note" data-testid="without-health">
             Answered without your health information. <Link href="/app/settings?section=privacy">Turn on personalization</Link> if you want Sprout to use it.
           </p>
+        )}
+        {actions.length > 0 && (
+          <div className="msg-suggested" role="group" aria-label="Open in Veye" data-testid="suggested-actions">
+            {actions.map((action) => (
+              <button key={`${action.type}-${action.target ?? ""}`} type="button" className="qr-btn" disabled={busy} onClick={() => onAct?.(action)}>{action.label}</button>
+            ))}
+          </div>
         )}
         {sources.length > 0 && (
           <div className="msg-sources">

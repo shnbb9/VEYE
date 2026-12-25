@@ -135,7 +135,8 @@ def test_only_a_test_stack_takes_only_the_made_up_documents_for_synthetic(admin_
 
 def test_an_ordinary_stack_takes_nothing_for_synthetic(admin_client):
     assert not attach(admin_client, make(admin_client), "lantern-v1").json()["is_synthetic"]
-    assert admin_client.get("/api/v1/admin/qa/knowledge-fixtures").status_code == 404
+    assert admin_client.get("/api/v1/admin/qa/knowledge-fixtures").json() == []
+    assert admin_client.get("/api/v1/admin/qa/knowledge-fixtures/harbour").status_code == 404
 
 
 def test_the_made_up_documents_are_downloaded_as_they_are_recognised(admin_client, qa_stack):

@@ -17,6 +17,15 @@ export default function SettingsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const changed = draft !== null && settings !== null && JSON.stringify(draft) !== JSON.stringify(toInput(settings));
+
+  // Leaving with something unsaved is asked about, as in the other editors.
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
 
   useEffect(() => {
     getSettings().then((data) => { setSettings(data); setDraft(toInput(data)); }).catch((reason) => setError(reason instanceof Error ? reason.message : "Settings could not be loaded."));
@@ -46,9 +55,10 @@ export default function SettingsPage() {
   );
 
   return (
-    <CompanionPage active="settings" actions={<button className="btn btn--primary" type="button" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save changes"}</button>}>
-      {error && <p className="errorbar">{error}</p>}
-      {notice && <div className="notice notice--quiet" style={{ marginBottom: "var(--s-4)" }}><Icon name="info" size={18} /><div>{notice}</div></div>}
+    <CompanionPage active="settings" actions={<button className="btn btn--primary" type="button" onClick={() => void save()} disabled={busy || !changed}>{busy ? "Saving…" : "Save changes"}</button>}>
+      {error && <p className="errorbar" role="alert">{error}</p>}
+      {changed && !busy && <p className="t-support" role="status" style={{ marginBottom: "var(--s-3)" }}>You have changes that are not saved.</p>}
+      {notice && !changed && <div className="notice notice--quiet" style={{ marginBottom: "var(--s-4)" }}><Icon name="info" size={18} /><div>{notice}</div></div>}
       <div className="hgrid">
         <div className="stack gap-5">
           <div className="card">
@@ -59,6 +69,19 @@ export default function SettingsPage() {
                 <span className="switch__track" />
                 <span className="check__text">{draft.enabled ? "On for everyone" : "Off"}</span>
               </label>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card__head"><div><h2 className="card__title">What Companion offers</h2>
+              <p className="t-support">These change what comes with an answer. They do not change the safety rules, what a member has allowed, or what Sprout may answer.</p></div></div>
+            <div className="card__body stack gap-3">
+              {Object.entries(settings.option_labels).map(([key, label]) => (
+                <label key={key} className="switch">
+                  <input type="checkbox" checked={draft.options[key] ?? true} onChange={(e) => setDraft({ ...draft, options: { ...draft.options, [key]: e.target.checked } })} />
+                  <span className="switch__track" /><span className="check__text">{label}</span>
+                </label>
+              ))}
             </div>
           </div>
 
@@ -107,8 +130,8 @@ export default function SettingsPage() {
                     <span className={`rowitem__icon${topic.allowed ? "" : " rowitem__icon--warn"}`}><Icon name={topic.allowed ? "check-circle" : "lock"} size={18} /></span>
                     <div>
                       <div className="rowitem__title">{topic.label}</div>
-                      <textarea className="textarea textarea--rows" rows={4} aria-label={`Keywords for ${topic.label}`} value={topic.keywords.join(", ")}
-                                onChange={(e) => setDraft({ ...draft, policy: { ...draft.policy, topics: draft.policy.topics.map((t, i) => i === index ? { ...t, keywords: splitKeywords(e.target.value) } : t) } })} />
+                      <Keywords key={`${topic.key}-${settings.updated_at}`} label={topic.label} value={topic.keywords}
+                                onChange={(keywords) => setDraft((now) => now && ({ ...now, policy: { ...now.policy, topics: now.policy.topics.map((t, i) => i === index ? { ...t, keywords } : t) } }))} />
                       <div className="rowitem__meta">Retrieval: {topic.retrieval_scopes.map((s) => settings.retrieval_scope_options[s] ?? s).join(", ") || "none"} · Member data: {topic.member_data_scopes.join(", ") || "none"}</div>
                     </div>
                     <div className="rowitem__side">
@@ -121,9 +144,9 @@ export default function SettingsPage() {
                     <span className="rowitem__icon rowitem__icon--warn"><Icon name="lock" size={18} /></span>
                     <div>
                       <div className="rowitem__title">{rule.label}</div>
-                      <textarea className="textarea textarea--rows" rows={4} aria-label={`Keywords for ${rule.label}`} value={rule.keywords.join(", ")}
-                                onChange={(e) => setDraft({ ...draft, policy: { ...draft.policy, prohibited: draft.policy.prohibited.map((r, i) => i === index ? { ...r, keywords: splitKeywords(e.target.value) } : r) } })} />
-                      {rule.why && <div className="rowitem__meta">{rule.why}</div>}
+                      <Keywords key={`${rule.key}-${settings.updated_at}`} label={rule.label} value={rule.keywords}
+                                onChange={(keywords) => setDraft((now) => now && ({ ...now, policy: { ...now.policy, prohibited: now.policy.prohibited.map((r, i) => i === index ? { ...r, keywords } : r) } }))} />
+                      {rule.why && <div className="rowitem__meta">{rule.why}{settings.fixed_rules.includes(rule.key) ? " Always on: you can add words, and the rule itself cannot be removed." : ""}</div>}
                     </div>
                     <div className="rowitem__side"><span className={`chip ${rule.action === "escalate" ? "chip--error" : "chip--attention"}`}>{rule.action === "escalate" ? "Handed to a person" : "Safe response"}</span></div>
                   </div>
@@ -162,7 +185,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="card">
-            <div className="card__head"><div><h2 className="card__title">Advanced</h2><p className="t-support">Operational monitoring for the development environment.</p></div></div>
+            <div className="card__head"><div><h2 className="card__title">Advanced</h2><p className="t-support">Try Sprout out, check that its AI is working, and see how it has been answering.</p></div></div>
             <div className="card__body card__body--flush">
               <div className="rows">
                 {ADVANCED_NAV.map((item) => (
@@ -185,8 +208,18 @@ function toInput(settings: Settings): SettingsInput {
   return {
     enabled: settings.enabled, name: settings.name, welcome: settings.welcome, returning_welcome: settings.returning_welcome,
     safe_response: settings.safe_response, fallback: settings.fallback, escalation_response: settings.escalation_response,
-    quick_prompts: settings.quick_prompts, policy: settings.policy,
+    quick_prompts: settings.quick_prompts, policy: settings.policy, options: settings.options,
   };
+}
+
+/** What was typed stays as it was typed while somebody is typing it. The list
+    was once split and joined again on every key, so a comma, and a space after
+    a word, vanished as they were pressed: only a pasted list could be added. */
+function Keywords({ label, value, onChange }: { label: string; value: string[]; onChange: (keywords: string[]) => void }) {
+  const [text, setText] = useState(value.join(", "));
+  return <textarea className="textarea textarea--rows" rows={4} aria-label={`Keywords for ${label}`} value={text}
+                   onChange={(event) => { setText(event.target.value); onChange(splitKeywords(event.target.value)); }}
+                   onBlur={() => setText(splitKeywords(text).join(", "))} />;
 }
 
 function splitKeywords(value: string): string[] {

@@ -33,6 +33,7 @@ const SCREENS = [
   "/admin/companion/settings/guided-experiences",
   "/admin/companion/settings/advanced/ai-monitoring",
   "/admin/companion/settings/advanced/audit",
+  "/admin/companion/settings/advanced/preview",
   "/admin/companion/settings/advanced/provider-status",
   "/admin/companion/settings/advanced/retrieval-diagnostics",
   "/admin/companion/settings/advanced/safety-analytics",

@@ -155,8 +155,10 @@ def _fixtures_only_here(runtime: Runtime) -> None:
 @router.get("/knowledge-fixtures", response_model=list[QaFixtureOut])
 def list_knowledge_fixtures(runtime: Runtime = Depends(get_runtime)) -> list[QaFixtureOut]:
     """Documents VEYE made up for testing uploads. Downloaded and then uploaded
-    like any other, they are the only ones a test stack takes for synthetic."""
-    _fixtures_only_here(runtime)
+    like any other, they are the only ones a test stack takes for synthetic.
+    None anywhere else."""
+    if not runtime.settings.accepts_qa_fixtures:
+        return []
     return [QaFixtureOut(name=f.name, filename=f.filename, suggested_title=f"{TITLE_PREFIX}: {f.name.split('-')[0]}", question=f.question, expects=f.expects)
             for f in fixtures().values()]
 

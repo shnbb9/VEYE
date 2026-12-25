@@ -3,16 +3,17 @@
 import { useEffect, useState } from "react";
 import { AdvancedPage, Counts, TraceTable } from "@/components/admin/advanced-page";
 import { Chip } from "@/components/admin/admin-chrome";
-import { getAiMonitoring, type AiMonitoring } from "@/lib/admin-api";
+import { getAiMonitoring, type AiMonitoring, type Whose } from "@/lib/admin-api";
 
 export default function AiMonitoringPage() {
   const [days, setDays] = useState(30);
+  const [whose, setWhose] = useState<Whose>("all");
   const [data, setData] = useState<AiMonitoring | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    getAiMonitoring(days).then(setData).catch((reason) => setError(reason instanceof Error ? reason.message : "Monitoring could not be loaded."));
-  }, [days]);
+    getAiMonitoring(days, whose).then(setData).catch((reason) => setError(reason instanceof Error ? reason.message : "Monitoring could not be loaded."));
+  }, [days, whose]);
 
   return (
     <AdvancedPage active="ai-monitoring" title="AI Monitoring" desc="Every Sprout turn, as the masked telemetry record: pseudonymous member reference, provider and model, latency, tokens, policy decision, safety result, sources and feedback. Names, contact details and raw member text are never part of it.">
@@ -30,9 +31,16 @@ export default function AiMonitoringPage() {
               </div>
             </div>
             <div className="card__body">
+              <div className="modeswitch" role="tablist" aria-label="Whose turns" style={{ marginBottom: "var(--s-5)" }}>
+                {([["all", "Everyone", data.counts.members + data.counts.test + data.counts.not_recorded], ["members", "Members", data.counts.members], ["test", "Demo and test accounts", data.counts.test]] as const)
+                  .map(([key, label, n]) => <button key={key} className="modeswitch__btn" type="button" role="tab" aria-selected={whose === key} onClick={() => setWhose(key)}>{label} · {n}</button>)}
+              </div>
+              {data.simulated > 0 && <p className="t-support" style={{ marginBottom: "var(--s-4)" }}>{data.simulated} of these answers came from the built-in stand-in, not from an AI model. Their speed and token figures are not a provider&rsquo;s.</p>}
+              {whose === "all" && data.counts.not_recorded > 0 && <p className="t-support" style={{ marginBottom: "var(--s-4)" }}>{data.counts.not_recorded} older turns were recorded before Veye noted whose they were, so they are only counted under Everyone.</p>}
               <div className="metric-row metric-row--wrap">
                 <div className="metric"><div className="metric__body"><span className="metric__label">Sprout turns</span><span className="metric__value">{data.traces}</span></div></div>
                 <div className="metric"><div className="metric__body"><span className="metric__label">Model answers</span><span className="metric__value">{data.answered}</span></div></div>
+                <div className="metric"><div className="metric__body"><span className="metric__label">Failed</span><span className="metric__value">{data.failed}</span></div></div>
                 <div className="metric"><div className="metric__body"><span className="metric__label">Average latency</span><span className="metric__value">{data.average_latency_ms != null ? `${data.average_latency_ms} ms` : "—"}</span></div></div>
                 <div className="metric"><div className="metric__body"><span className="metric__label">p95 latency</span><span className="metric__value">{data.p95_latency_ms != null ? `${data.p95_latency_ms} ms` : "—"}</span></div></div>
                 <div className="metric"><div className="metric__body"><span className="metric__label">Tokens in / out</span><span className="metric__value">{data.input_tokens} / {data.output_tokens}</span></div></div>

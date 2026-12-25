@@ -71,7 +71,7 @@ def _definition() -> dict:
     data["content_meta"]["note"] += " The HOW TO steps are connective wording for Cara to confirm; they give no nutritional advice."
     for section in data["sections"]:
         if section["key"] == "how_to":
-            section["title"] = "HOW TO — Food Choices and Meal Planning"
+            section["title"], section["kind"] = "HOW TO — Food Choices and Meal Planning", "deterministic"
     for key in ("how_to", "how_to_nav"):
         del data["nodes"][key]
     data["nodes"].update(deepcopy(HOW_TO))
