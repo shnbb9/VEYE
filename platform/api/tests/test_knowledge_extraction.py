@@ -89,6 +89,8 @@ def make_pdf(pages: list[str]) -> bytes:
     # Browsers and operating systems disagree about Office types often enough
     # that the extension has to count as well as the header.
     ("Cara.docx", "application/octet-stream", "docx"),
+    ("Cara.docx", "text/plain", "docx"),        # the name is believed before the header
+    ("broken.pdf", "text/markdown", "pdf"),
     ("Cara.pdf", "", "pdf"),
     ("photo.png", "image/png", None),
 ])
@@ -274,3 +276,10 @@ def test_a_type_with_no_reader_is_refused_and_lists_what_works():
     detail = refused.value.detail
     for works in (".docx", ".pdf", ".md", ".txt"):
         assert works in detail
+
+
+@pytest.mark.parametrize("data", [b"%PDF-1.4\n1 0 obj", b"PK\x03\x04 word/document.xml", b"MZ\x90\x00\x03"])
+def test_a_file_that_only_calls_itself_text_is_not_read_as_words(data):
+    with pytest.raises(extract.ExtractionError) as refused:
+        extract.extract("notes.txt", "text/plain", data)
+    assert refused.value.status_code == 422
