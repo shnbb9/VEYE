@@ -18,7 +18,7 @@ import type { Choice, RunningSeason } from "@/lib/seasonal/engine";
 
 export const SEASONAL_EVENT = "veye:seasonal-look";
 const REMEMBER = "veye.seasonal-look";
-const SHEET = "/seasonal/season.css";
+const SHEET = "/seasonal/season.css?v=2";
 
 let asked: Promise<SeasonalSettings | null> | null = null;
 const askOnce = () => (asked ??= fetch(apiPath("/api/v1/settings/seasonal"), { credentials: "omit", signal: AbortSignal.timeout(8000) })
