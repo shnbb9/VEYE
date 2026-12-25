@@ -113,3 +113,40 @@ test("a member's private pages stay plain, and off means off", async ({ page }) 
   await expectMemberDashboard(page);
   await expect(page.locator(".ws, html[data-ws-season]")).toHaveCount(0);
 });
+
+test("three snowballs make a snowman and a fourth a pile, with a real mouse", async ({ page }) => {
+  await put({ ...christmas, winter: { look: "snow", ...everyDay } });
+  await memberSignIn(page, ADITYA.email, ADITYA.password);
+  await expectMemberDashboard(page);
+  await expect(snow(page)).toBeAttached();
+  await page.waitForTimeout(1200); // the cards slide in first
+  // The first card's snow: nobody lives there, and there is room above it.
+  const bank = page.locator(".ws-layer .ws-bank").first();
+  const card = (await page.locator(".content .card").first().boundingBox())!;
+  const x = card.x + card.width * 0.45, y = card.y - 3;
+  /** How far above the card its snow reaches at that spot. */
+  const reach = () => bank.evaluate((el, at) => {
+    const canvas = el as HTMLCanvasElement, box = canvas.getBoundingClientRect(), scale = canvas.width / box.width;
+    const from = Math.max(0, Math.round((at.x - 12 - box.left) * scale)), wide = Math.round(24 * scale);
+    const { data } = canvas.getContext("2d")!.getImageData(from, 0, wide, canvas.height);
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 120) return Math.round(at.y - (box.top + Math.floor((i - 3) / 4 / wide) / scale));
+    return 0;
+  }, { x, y: card.y });
+  const flat = await reach(), heights: number[] = [];
+  for (let ball = 0; ball < 4; ball++) {
+    await page.mouse.move(x + 50, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 14, y - 80, { steps: 4 });
+    await page.mouse.move(x, y - 80, { steps: 4 });
+    await page.waitForTimeout(300); // a still hand sets it down, a quick one throws it
+    await page.mouse.up();
+    await page.waitForTimeout(1800);
+    heights.push(await reach());
+  }
+  console.log(`[seasonal look] snow ${flat}px, then ${heights.join(", ")}px`);
+  expect(heights[0]).toBeGreaterThan(flat + 6);
+  expect(heights[1]).toBeGreaterThan(heights[0] + 6);
+  expect(heights[2]).toBeGreaterThan(heights[1] + 4);
+  expect(heights[3]).toBeLessThan(heights[1]);
+  await expect(page).toHaveURL(/\/app$/);
+});
