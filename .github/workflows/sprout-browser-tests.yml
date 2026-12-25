@@ -55,7 +55,7 @@ jobs:
       VEYE_ENVIRONMENT: local-docker
       VEYE_QA_SYNTHETIC_FIXTURES: "true"
       VEYE_RATE_LIMIT_SCALE: "50"
-      VEYE_REMOTE_IMAGE_TRUSTED_HOSTS: web:3000,localhost:3013,127.0.0.1:3013
+      VEYE_REMOTE_IMAGE_TRUSTED_HOSTS: web:3000
       NO_GCE_CHECK: "true"
       VEYE_DATABASE_URL: postgresql+psycopg://veye_ci:veye_ci_only@127.0.0.1:5432/veye
       VEYE_CORS_ORIGINS: http://localhost:3013,http://127.0.0.1:3013
@@ -101,11 +101,24 @@ jobs:
             sleep 1
           done
           echo "the API never became healthy:"; cat "$RUNNER_TEMP/api.log"; exit 1
-      - name: Install the web application and the browser
+      - name: Install the web application
         working-directory: platform/web
+        run: npm ci
+      - name: Install the browser
+        working-directory: platform/web
+        # A download that stalls is started again rather than waited for.
         run: |
-          npm ci
-          npx playwright install --with-deps ${{ matrix.browser }}
+          for try in 1 2 3; do
+            timeout 300 npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+            echo "try $try did not finish"
+          done
+          exit 1
+      - name: Stand in for the Docker web service
+        # One test has the API fetch a picture from http://web:3000, the name
+        # the web container has in compose.local.yaml.
+        run: |
+          echo "127.0.0.1 web" | sudo tee -a /etc/hosts > /dev/null
+          nohup python -m http.server 3000 --directory platform/web/public > /dev/null 2>&1 &
       - name: Playwright
         working-directory: platform/web
         run: npm run e2e -- ${{ matrix.args }}
