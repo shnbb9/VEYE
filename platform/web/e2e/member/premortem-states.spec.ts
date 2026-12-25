@@ -76,6 +76,8 @@ test.describe("states the pre-mortem asked for", () => {
   test("a half-written meal comes back after the page is reloaded", async ({ page }) => {
     await signedIn(page);
     await open(page, "/app/food-diary");
+    // The draft is kept once the day is there (an edit is restored against its meals).
+    await expect(page.getByTestId("diary-day")).toHaveAttribute("aria-busy", "false");
     const what = `E2E draft porridge ${Date.now().toString(36)}`;
     await page.locator("#fdxWhat").fill(what);
     await page.reload({ waitUntil: "domcontentloaded" });

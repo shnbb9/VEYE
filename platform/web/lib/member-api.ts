@@ -14,7 +14,10 @@ export type ProfileInput = { first_name: string; last_name: string; phone?: stri
 export const updateProfile = (input: ProfileInput) => postJson<Account>(`/api/v1/members/${ME}/profile`, input, "PUT");
 
 /** Light, Dark or Match device, for the signed-in account (both portals). */
-export const updateAppearance = (appearance: Appearance) => postJson<Account>(`/api/v1/members/${ME}/appearance`, { appearance }, "PUT");
+/* keepalive: chosen and then the page reloaded at once, the save still reaches
+   the account (otherwise the account's old choice wins when the page comes back). */
+export const updateAppearance = (appearance: Appearance) =>
+  apiJson<Account>(`/api/v1/members/${ME}/appearance`, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appearance }) });
 
 /** A square of the upright original, in its pixels (see AvatarCropDialog). */
 export type PhotoCrop = { x: number; y: number; size: number };

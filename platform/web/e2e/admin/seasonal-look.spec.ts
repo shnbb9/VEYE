@@ -46,7 +46,10 @@ test("the preview shows each look on each screen, and nothing is live until it i
   await page.getByTestId("seasonal-mode-xmas").check();
   await expect(frame.locator(".ws-layer .ws-bank").first()).toBeAttached();
   await expect(frame.locator(".ws-lights")).toHaveCount(1);
-  await page.getByTestId("seasonal-switch-lights").uncheck({ force: true });
+  // The checkbox is hidden inside its switch: press the switch, as a person does.
+  const lights = page.getByTestId("seasonal-switch-lights");
+  await page.locator("label.switch", { has: lights }).click();
+  await expect(lights).not.toBeChecked();
   await expect(frame.locator(".ws-lights")).toHaveCount(0);
 
   const preview = page.getByTestId("seasonal-preview");
