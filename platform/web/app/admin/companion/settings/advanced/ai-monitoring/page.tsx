@@ -26,12 +26,12 @@ export default function AiMonitoringPage() {
               {/* aria-selected is ignored on a plain button: it needs a tab
                   role, as Requests has, or the chosen window reaches the eye
                   only. */}
-              <div className="modeswitch" role="tablist" aria-label="Reporting window">
+              <div className="modeswitch modeswitch--keep" role="tablist" aria-label="Reporting window">
                 {[7, 30, 90].map((n) => <button key={n} className="modeswitch__btn" type="button" role="tab" aria-selected={days === n} onClick={() => setDays(n)}>{n} days</button>)}
               </div>
             </div>
             <div className="card__body">
-              <div className="modeswitch" role="tablist" aria-label="Whose turns" style={{ marginBottom: "var(--s-5)" }}>
+              <div className="modeswitch modeswitch--wrap" role="tablist" aria-label="Whose turns" style={{ marginBottom: "var(--s-5)" }}>
                 {([["all", "Everyone", data.counts.members + data.counts.test + data.counts.not_recorded], ["members", "Members", data.counts.members], ["test", "Demo and test accounts", data.counts.test]] as const)
                   .map(([key, label, n]) => <button key={key} className="modeswitch__btn" type="button" role="tab" aria-selected={whose === key} onClick={() => setWhose(key)}>{label} · {n}</button>)}
               </div>
