@@ -101,6 +101,10 @@ function CompanionView() {
   // 2026). Known from the session's `email_verified`, or from a 403 with the
   // code `email_unverified`; anything else is treated as verified.
   const [refusedUnverified, setRefusedUnverified] = useState(false);
+  // The opening load, so a message sent before it lands waits for it instead
+  // of being told Sprout is not ready (found by the browser suite, 25 Dec 2026).
+  const sessionLoad = useRef<Promise<CompanionSession | null> | null>(null);
+  const loadRefusedUnverified = useRef(false);
   const [resend, setResend] = useState<{ state: "idle" | "sending" | "sent" | "failed"; message?: string }>({ state: "idle" });
   useDraft(draftKey("sprout", member?.id), input || sending, (text) => !text.trim(),
            (saved) => { if (saved) setInput((typed) => typed || saved); });
@@ -109,7 +113,12 @@ function CompanionView() {
 
   useEffect(() => {
     let cancelled = false;
-    getCompanionSession().then((data) => {
+    const load = getCompanionSession();
+    sessionLoad.current = load.catch((reason) => {
+      if (unverifiedRefusal(reason)) loadRefusedUnverified.current = true;
+      return null;
+    });
+    load.then((data) => {
       if (cancelled) return;
       setSession(data);
       setRows(data.conversation.messages.map((m) => ({ ...m, typed: true })));
@@ -247,14 +256,20 @@ function CompanionView() {
     const trimmed = text.trim();
     if (!trimmed || thinking) return;
     if (unverified) { setInput((typed) => typed || trimmed); return; }
-    if (!session) {  // not here yet, or it could not be reached: nothing typed is lost, and nobody is left with silence
+    let current = session;
+    if (!current && sessionLoad.current) {  // still on its way: wait for it, holding the words
+      setSending(trimmed);
+      try { current = await sessionLoad.current; } finally { setSending(""); }
+      if (current?.email_verified === false || loadRefusedUnverified.current) { setInput((typed) => typed || trimmed); return; }
+    }
+    if (!current) {  // it could not be reached: nothing typed is lost, and nobody is left with silence
       setError(sendProblem(null, trimmed, "Sprout is not ready yet. Please try again in a moment."));
       setInput((typed) => typed || trimmed);
       return;
     }
     setError("");
     setSending(trimmed);
-    try { await deliver(trimmed, session); } finally { setSending(""); }
+    try { await deliver(trimmed, current); } finally { setSending(""); }
   }
 
   async function deliver(trimmed: string, session: CompanionSession) {

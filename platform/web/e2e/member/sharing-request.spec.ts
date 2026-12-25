@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+import { adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, submitSignUp, toPath, waitForMail } from "../fixtures/helpers";
 
 /* The console asks; the member is told by email; the button opens the app
    and decides nothing; the member decides on the consent screen, with every
@@ -106,10 +106,13 @@ test.describe("a request to share health records", () => {
   test("an unverified member cannot be asked, and the console says why", async ({ browser }) => {
     const member = freshMember("probe");
     const page = await (await browser.newContext()).newPage();
-    await signUpMember(page, member);
-    const me = await memberApi<{ member: { member_id: string } }>(page, "/api/v1/auth/me");
+    // Signed up and never verified: no session, so the console finds them.
+    await submitSignUp(page, member);
     const admin = await console(browser);
-    await open(admin, `/admin/members/${me.member.member_id}`);
+    const found = await memberApi<{ rows: { member_id: string; email: string }[] }>(admin, `/api/v1/admin/members?q=${encodeURIComponent(member.email)}`);
+    const row = found.rows.find((r) => r.email === member.email);
+    expect(row, "the unverified member is in the directory").toBeTruthy();
+    await open(admin, `/admin/members/${row!.member_id}`);
     await expect(admin.getByTestId("sharing-cannot-ask")).toContainText("not verified");
     await expect(admin.getByTestId("sharing-ask")).toBeDisabled();
   });

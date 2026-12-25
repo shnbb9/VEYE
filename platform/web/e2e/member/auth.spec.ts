@@ -56,7 +56,8 @@ test.describe("Member portal — sign-up, verification, sign-in, reset", () => {
     });
     await submitSignUp(page, { email: ADITYA.email, password: "Another-Password!2026", firstName: "Someone", lastName: "Else" });
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    // Next's route announcer is an empty alert outside <main>; nothing in the page warns.
+    await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
     expect((await portalSessions(page)).member).toBeNull();
 
     const fresh = freshMember("signup");
