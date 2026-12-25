@@ -2,8 +2,10 @@
    (tokens.css / base.css / quiz.css). Kept minimal. */
 
 /* Option cards are real <button>s here (keyboard-operable); keep the
-   prototype's box and text treatment. */
-button.opt { width: 100%; text-align: center; }
+   prototype's box and text treatment. The prototype's cards are <div>s and
+   inherit base.css's body letter-spacing (0.36px); a button does not inherit
+   it, which drew every option label ~10px narrower than the prototype. */
+button.opt { width: 100%; text-align: center; letter-spacing: inherit; }
 .quiz__options--yn button.opt, .quiz__options--stack button.opt { width: 120px; }
 .opt--other > span:first-child { cursor: pointer; }
 .opt--other > span:first-child:focus-visible { outline: 2px solid var(--green-900); outline-offset: 2px; }
@@ -11,8 +13,67 @@ button.opt { width: 100%; text-align: center; }
 /* The API answers: a calculation failure shows here, in the quiz voice. */
 .quiz__error { margin: -30px 0 24px; font-size: 14px; line-height: 19px; color: #C0563F; text-align: center; max-width: 620px; }
 
-/* The stored calculation version of the result just shown. */
-.result__version { margin: 18px 0 0; font-size: 13px; color: var(--green-900); opacity: .8; }
-
 /* Result actions are links and buttons alike; both take the pill treatment. */
 a.quiz__btn { text-decoration: none; }
+
+/* On a phone the 12 step numbers are 11px type scaled to 78% (8.6px), and the
+   "n/12" count sat under the track because the group was capped at 100% width.
+   The group keeps its 455px (scaled it fits a 390px screen), the numbers inside
+   the bar give way to the count, and the count is readable. */
+@media (max-width: 700px) { .quiz__progress { width: 455px; max-width: none; } }
+@media (max-width: 620px) { .pnum { display: none; } .quiz__count { font-size: 16px; line-height: 16px; } }
+@media (max-width: 380px) { .quiz__progress { transform: scale(.7); } }
+
+/* Saving a result (architecture V2 §2.1): the storage notice and its unticked
+   box inside the approved gate, compact so the gate keeps its geometry. Shown
+   only when an administrator has switched saving on; with retention at Never
+   the gate is exactly the prototype's. */
+.hn-modal__card { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.hn-modal__notice { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: #FFFCF4; text-align: left;
+  font-size: 13px; line-height: 19px; color: var(--green-900); }
+.hn-modal__notice a { color: #446514; text-decoration: underline; }
+.hn-modal__consent { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 0; text-align: left;
+  font-size: 13px; line-height: 19px; color: var(--green-900); cursor: pointer; }
+.hn-modal__consent input { width: 18px; height: 18px; margin: 1px 0 0; flex: 0 0 auto; accent-color: #446514; }
+.result__saved { margin: 18px auto 0; max-width: 460px; padding: 12px 16px; border-radius: 12px; background: #FFFCF4;
+  font-size: 14px; line-height: 20px; color: var(--green-900); text-align: left; }
+.result__saved--warn { color: #8A3B2A; }
+.result__link { background: none; border: none; padding: 0; font: inherit; color: #446514; text-decoration: underline; cursor: pointer; }
+.result__link:focus-visible { outline: 2px solid var(--green-900); outline-offset: 2px; }
+
+/* Below desktop PREVIOUS / NEXT were still pinned 96px above the bottom of the
+   step, so a long step (How did you find out about Veye?) ran under them and
+   the buttons touched the screen edges. They follow the step instead, as the
+   BMI step already does. The back arrow was an 18x15 target. */
+@media (max-width: 1024px) {
+  .quiz__main > .quiz__nav { position: static; margin-top: 36px; }
+}
+.quiz__back { width: 32px; height: 32px; left: -9px; top: -9px; display: flex; align-items: center; justify-content: center; }
+
+/* Phone sweep (24 Dec 2026), see artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - On the last step the bar fills to the end of the track and "12/12" started
+     where the track ended (390px: bar to x=336, count from x=337). The count
+     is narrower and sits a little further right, so it clears the bar.
+   - The hours-of-sleep field was 15px: iOS Safari zooms into it on focus. */
+@media (max-width: 620px) { .quiz__count { font-size: 15px; letter-spacing: .3px; right: -6px; } }
+@media (max-width: 760px) { .num-input { font-size: 16px; } }
+/* - Phones: a centred label with its box pinned to the far right read as two
+     unrelated things on a 360px card; the label starts at the left instead
+     (owner, 24 Dec 2026). Yes/No pills, the Man/Woman column and "Other" keep
+     their centred layout. */
+@media (max-width: 620px) {
+  .quiz__options:not(.quiz__options--yn):not(.quiz__options--stack) button.opt:not(.opt--other) {
+    justify-content: flex-start; text-align: left; padding: 12px 52px 12px 20px; }
+}
+/* - "Other" took the phone option padding (40px each side) meant for the label
+     cards, so its pill started 40px in and the text field ran 10px past the
+     column (x=354 against 344 at 360px). It spans the column like the cards. */
+@media (max-width: 620px) {
+  .quiz__options .opt--other { padding: 0; }
+  .opt--other input { min-width: 0; }
+}
+
+/* The Back arrow's tap area is at least 40px, even where the header is scaled
+   down (owner, 24 Dec 2026). The arrow itself does not move or grow. */
+.quiz__back { width: 44px; height: 44px; left: -15px; top: -15px; }
+@media (max-width: 380px) { .quiz__back { width: 58px; height: 58px; left: -22px; top: -22px; } }

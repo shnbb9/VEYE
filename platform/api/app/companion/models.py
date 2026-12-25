@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Index, Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, and_, cast, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -35,6 +35,9 @@ class CompanionSettings(Base):
     escalation_response: Mapped[str] = mapped_column(Text, nullable=False)
     quick_prompts: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
     policy: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    # The switches beside the policy (companion/settings.py, OPTIONS). One that
+    # is not in here is on.
+    options: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict, server_default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
     updated_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
@@ -51,7 +54,16 @@ class CompanionConversation(Base):
     flag_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Reviewed means somebody read it; resolved means nothing is left to do.
+    # They are different facts, and reading it has answered nobody.
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    priority: Mapped[str | None] = mapped_column(String(16), nullable=True)  # set by a person (requests.PRIORITIES)
     message_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # While this has been waiting: how grave the worst of it is, and what the
+    # team was emailed, {"worst": 7, "sent": {"self": [7, "2026-11-25T..."]}}
+    # (see CompanionService._mark). Never what anybody said.
+    alerted: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict, server_default="{}")
 
     messages = relationship("CompanionMessage", back_populates="conversation", cascade="all, delete-orphan",
                             order_by="CompanionMessage.created_at")
@@ -59,22 +71,44 @@ class CompanionConversation(Base):
 
 class CompanionMessage(Base):
     __tablename__ = "companion_messages"
+    __table_args__ = (Index("ix_companion_messages_conversation_created", "conversation_id", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companion_conversations.id", ondelete="CASCADE"), index=True, nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)  # member | sprout
     content: Mapped[str] = mapped_column(Text, nullable=False)
     outcome: Mapped[str | None] = mapped_column(String(24), nullable=True)  # answered | prohibited | escalated | off_topic | unavailable
-    policy_decision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companion_policy_decisions.id", ondelete="SET NULL"), nullable=True)
+    policy_decision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companion_policy_decisions.id", ondelete="SET NULL"), nullable=True,
+                                                                index=True)
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     safety_result: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # The health topics opened for this reply, and whether the member's health
+    # information was in front of Sprout at all (an earlier answer in the
+    # conversation counts). A personal reply is the member's: the console sees
+    # it only while they share with the team.
     context_scopes: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    personal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # The buttons shown under a reply: [{"type", "target", "label"}], each
+    # checked against features.py before it was stored.
+    suggested_actions: Mapped[list] = mapped_column(JsonType, nullable=False, default=list, server_default="[]")
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    @property
+    def from_records(self) -> bool:
+        """Was it written with their health information in front of Sprout? A
+        revision that does not know the column leaves it false, so a topic that
+        was opened says so as well."""
+        return bool(self.personal or self.context_scopes)
+
+    @classmethod
+    def not_from_records(cls):
+        """The same, where the rows are chosen."""
+        return and_(cls.personal.is_(False), func.coalesce(cast(cls.context_scopes, String), "[]").in_(("[]", "null", "")))
 
     conversation = relationship("CompanionConversation", back_populates="messages")
     sources = relationship("CompanionMessageSource", back_populates="message", cascade="all, delete-orphan",
@@ -105,6 +139,7 @@ class CompanionPolicyDecision(Base):
     """Audit record of every policy gate evaluation."""
 
     __tablename__ = "companion_policy_decisions"
+    __table_args__ = (Index("ix_companion_policy_decisions_created_at", "created_at"), Index("ix_companion_policy_decisions_member_created", "member_id", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(index=True, nullable=False)

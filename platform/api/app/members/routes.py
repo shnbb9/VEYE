@@ -4,7 +4,9 @@ the signed-in member only."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -23,9 +25,13 @@ from app.auth.schemas import (
     SessionsOut,
 )
 from app.auth.service import AuthError, AuthService
+from app.core.rate_limit import RateLimiter, client_address
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
-from app.members.service import MemberProfileService, ProfileError
+from app.members.photo_crop import CropIn, form_crop
+from app.members.service import MemberProfileService, ProfileError, photo_version
+from app.storage.photo_http import photo_response
+from app.storage.media_changes import committed_with
 
 router = APIRouter(prefix="/api/v1/members/me", tags=["member-account"])
 
@@ -59,17 +65,42 @@ def update_profile(payload: ProfileUpdate, principal: CurrentPrincipal = Depends
 
 
 @router.post("/photo", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
-async def upload_photo(file: UploadFile = File(...), principal: CurrentPrincipal = Depends(require_member),
-                       db: Session = Depends(get_db), service: MemberProfileService = Depends(_service)) -> AccountOut:
+def upload_photo(request: Request, file: UploadFile = File(...), crop_x: int | None = Form(None), crop_y: int | None = Form(None),
+                 crop_size: int | None = Form(None), principal: CurrentPrincipal = Depends(require_member),
+                 db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime),
+                 service: MemberProfileService = Depends(_service)) -> AccountOut:
+    """A new picture, and optionally the square chosen in the crop frame
+    (pixels of the upright original). The original is kept for re-cropping."""
+    # A plain `def`: decoding and storing a picture is blocking work, and in an
+    # `async def` every other request on this instance would wait for it.
+    crop = form_crop(crop_x, crop_y, crop_size)
+    RateLimiter(db, runtime.settings).enforce("photo_upload", subject=str(principal.user_id), address=client_address(request))
+    db.commit()  # the hit stands whatever happens to the picture
     user = _user(db, principal)
     # Read at most one byte over the limit so an oversized upload is refused
     # without buffering an arbitrarily large body.
-    data = await file.read(service.photo_max_bytes + 1)
+    data = file.file.read(service.photo_max_bytes + 1)
     try:
-        service.set_photo(user, data, file.content_type)
+        with committed_with(db, service.changes):
+            service.set_photo(user, data, file.content_type, crop)
     except ProfileError as exc:
         _raise(exc)
+    return account_out(user, PORTAL_MEMBER)
+
+
+@router.put("/photo/crop", response_model=AccountOut)
+def recrop_photo(payload: CropIn, request: Request, principal: CurrentPrincipal = Depends(require_member),
+                 db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime),
+                 service: MemberProfileService = Depends(_service)) -> AccountOut:
+    """Cut the avatar again from the picture already kept — no new upload."""
+    RateLimiter(db, runtime.settings).enforce("photo_upload", subject=str(principal.user_id), address=client_address(request))
     db.commit()
+    user = _user(db, principal)
+    try:
+        with committed_with(db, service.changes):
+            service.recrop_photo(user, payload.crop())
+    except ProfileError as exc:
+        _raise(exc)
     return account_out(user, PORTAL_MEMBER)
 
 
@@ -77,20 +108,23 @@ async def upload_photo(file: UploadFile = File(...), principal: CurrentPrincipal
 def remove_photo(principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
                  service: MemberProfileService = Depends(_service)) -> AccountOut:
     user = _user(db, principal)
-    service.remove_photo(user)
-    db.commit()
+    with committed_with(db, service.changes):
+        service.remove_photo(user)
     return account_out(user, PORTAL_MEMBER)
 
 
 @router.get("/photo")
-def my_photo(principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+def my_photo(request: Request, size: str = "full", principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
              service: MemberProfileService = Depends(_service)) -> Response:
+    """`original` is the picture the crop editor works on — the owner's own,
+    and only through this route."""
     user = _user(db, principal)
+    db.commit()  # the transaction ends before the picture is fetched: no connection waits on storage
+    variant: Literal["full", "thumb", "original"] = "thumb" if size == "thumb" else "original" if size == "original" else "full"
     try:
-        data, content_type = service.read_photo(user)
+        return photo_response(request, photo_version(user), variant, lambda: service.read_photo(user, variant))
     except ProfileError as exc:
         _raise(exc)
-    return Response(content=data, media_type=content_type, headers={"Cache-Control": "private, max-age=0, must-revalidate"})
 
 
 @router.get("/export")
@@ -107,8 +141,14 @@ def export_my_data(principal: CurrentPrincipal = Depends(require_member), db: Se
 # with their current password, and nothing here can be done to another account.
 
 @router.post("/password", response_model=OkResponse)
-def change_my_password(payload: PasswordChangeRequest, principal: CurrentPrincipal = Depends(require_member),
+def change_my_password(payload: PasswordChangeRequest, request: Request, background: BackgroundTasks,
+                       principal: CurrentPrincipal = Depends(require_member),
                        db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> OkResponse:
+    # The current password is checked here, so a stolen session must not be
+    # able to guess it without limit. Committed before the check: a wrong
+    # guess counts too.
+    RateLimiter(db).enforce("reauthenticate", subject=str(principal.user_id), address=client_address(request))
+    db.commit()
     user = _user(db, principal)
     try:
         ended = auth.change_password(user, current_password=payload.current_password,
@@ -116,6 +156,7 @@ def change_my_password(payload: PasswordChangeRequest, principal: CurrentPrincip
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     db.commit()
+    auth.deliver_later(background)  # the "your password was changed" notice
     message = "Your password has been changed."
     if ended:
         message += f" {ended} other signed-in {'session was' if ended == 1 else 'sessions were'} ended."
@@ -148,16 +189,21 @@ def sign_out_everywhere_else(principal: CurrentPrincipal = Depends(require_membe
 
 
 @router.post("/email", response_model=DeliveryOut, status_code=status.HTTP_202_ACCEPTED)
-def request_email_change(payload: EmailChangeRequest, principal: CurrentPrincipal = Depends(require_member),
+def request_email_change(payload: EmailChangeRequest, request: Request, principal: CurrentPrincipal = Depends(require_member),
                          db: Session = Depends(get_db), auth: AuthService = Depends(get_auth_service)) -> DeliveryOut:
     """Ask to move this account to another address. The confirmation link goes
     to the NEW address and nothing changes until it is used."""
+    limiter = RateLimiter(db)
+    limiter.enforce("reauthenticate", subject=str(principal.user_id), address=client_address(request))
+    limiter.enforce("email_change", subject=str(principal.user_id))
+    db.commit()
     user = _user(db, principal)
     try:
         delivery = auth.request_email_change(user, new_email=str(payload.new_email), password=payload.password)
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     db.commit()
+    (delivery,) = auth.deliver_now(delivery)  # after the commit, nothing held open
     return DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail)
 
 

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@400;500;600;700&family=Teachers:wght@500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@400;500;600;700&family=Teachers:wght@500;600&display=swap");
 
 :root {
   --ink: #294407;
@@ -23,27 +23,41 @@ html { background: var(--cream); color: var(--ink); }
 body { margin: 0; }
 
 /* The public site deliberately retains the approved standalone marketing CSS.
-   The class scopes its document-level base rules away from the member app. */
-.public-site { position:relative; margin:0; min-height:100vh; font-family:var(--f-body, "Teachers", sans-serif); color:var(--w-body-ink, #222); background:var(--w-bg, #fffdf9); -webkit-font-smoothing:antialiased; overflow-x:clip; }
+   The class scopes its document-level base rules away from the member app.
+   isolation: the prototype's glow washes (.pglow, z-index:-1) are children of
+   <body>, whose background is painted on the canvas beneath them. Here they
+   sit in this positioned wrapper, which paints the same background — and a
+   positioned box's background is drawn over z-index:-1 content, so every glow
+   on every public page was hidden. Isolating the wrapper paints its
+   background first, then the glows, then the content: the prototype's order. */
+.public-site { position:relative; isolation:isolate; margin:0; min-height:100vh; font-family:var(--f-body, "Teachers", sans-serif); color:var(--w-body-ink, #222); background:var(--w-bg, #fffdf9); -webkit-font-smoothing:antialiased; overflow-x:clip; }
+/* Below the footer: the glows extend the scrollable page past the wrapper (as
+   they do in the prototype). There the prototype shows <body>'s #fffdf9,
+   carried to the canvas; this app's <html> is the member app's cream
+   (#FFF8EA), a 15-level difference measured on Pricing and Privacy. The page
+   root takes the public site's colour only when it holds the public site. */
+html:has(.public-site) { background:#fffdf9; }
 .public-site img, .public-site svg { display:block; max-width:100%; }
 .public-site a { color:inherit; text-decoration:none; }
 
-/* The approved navigation's five desktop links need more than a tablet-width
-   row. Reuse its existing compact-menu treatment before that row would wrap. */
-@media (min-width:761px) and (max-width:920px) {
-  /* Hide the label, keep the arrow glyph: `.nav__cta span` hid both and left
-     an empty 34x16 pill. See the matching note in marketing-css/website.css. */
-  .public-site .nav__links, .public-site .nav__cta > span:not(.nav__cta-box) { display:none; }
-  .public-site .nav__burger { display:flex; }
-  .public-site .nav__links {
-    position:fixed; top:66px; left:0; right:0; background:var(--w-bg);
-    flex-direction:column; gap:0; padding:12px 24px;
-    box-shadow:0 20px 30px rgba(0,0,0,.08); transform:translateY(-120%);
-    transition:transform .25s; margin:0;
-  }
-  .public-site .nav__links.open { transform:translateY(0); display:flex; }
-  .public-site .nav__links li { padding:12px 0; border-bottom:1px solid rgba(0,0,0,.05); }
-}
+/* Teachers at 700, as the approved website draws it. The website prototype
+   (build/index.html and its six pages) loads Teachers at 400/500/600 only, so
+   the rules there that ask for 700 — the two Pricing headings (and, until the
+   owner removed it on 15 Nov 2026, the Privacy page's draft-note label) —
+   render with the 600 face. Found by a pixel comparison against build/ at
+   1440px (14 Nov 2026); no other public element asks for Teachers above 600.
+
+   Line 1 no longer loads a Teachers 700 face for every page (15 Nov 2026).
+   Each shell loads what its prototype page loads: sign-in, sign-up, the quiz
+   and the console carry 400-700 in their own links; the website and the
+   member dashboard stop at 600, as build/index.html and build/dashboard.html
+   do. With a 700 face on every page, each dashboard rule asking for 700 or
+   800 drew heavier than the prototype. These rules stay as a guard. */
+.public-site :is(.pricing__lead, .plans-soon__title) { font-weight:600; }
+
+/* The tablet-width compact menu (761-920px) and the "Get Started" arrow now
+   live in the prototype's own website.css (14 Nov 2026), which
+   public/marketing-css/website.css copies byte for byte. */
 
 /* The <noscript> note in the root layout. It is the only thing a visitor sees
    if the bundle never arrives, so it carries its own colours rather than
@@ -54,3 +68,37 @@ body { margin: 0; }
   background: #FBEDEA; border-bottom: 1px solid #E6C3BB; color: #7A2E22;
   font-family: var(--f-body, "Teachers", sans-serif); font-size: 15px; line-height: 1.5;
 }
+
+/* ---- waiting (components/skeleton.tsx, components/session.tsx) ----------------
+   Here rather than in a portal's sheet, because it is what shows before one. */
+.sr-status { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skel { display: block; border-radius: 10px; background: linear-gradient(100deg, #EDF0E2 30%, #F8F9F1 50%, #EDF0E2 70%) 0 0 / 300% 100%; animation: skel-shimmer 1.6s linear infinite; }
+.skel--bar { height: 16px; margin-bottom: 22px; }
+.skel--title { width: 240px; max-width: 60%; height: 34px; margin-bottom: 26px; }
+.skel--tile { height: 104px; border-radius: 14px; }
+.skel--block { height: 190px; border-radius: 14px; margin-top: 20px; }
+.skel--card { height: 300px; border-radius: 14px; }
+.skel-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.skel-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.skel-console { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); background: #FEFBF5; }
+.skel-console__rail { padding: 96px 24px 24px; border-right: 1px solid #E7E7D6; }
+.skel-console__main { padding: 92px 44px 40px; }
+.skel-member { min-height: 100vh; display: grid; grid-template: 22px minmax(0, 1fr) / 214px minmax(0, 1fr); background: #FFF7E9; }
+.skel-member__strip { grid-column: 1 / -1; background: #8DC412; }
+.skel-member__side { padding: 96px 24px 24px; background: #fff; }
+.skel-member__main { padding: 48px 40px; }
+.skel-page { padding: 8px 0 40px; }
+@media (max-width: 900px) {
+  .skel-console, .skel-member { grid-template-columns: minmax(0, 1fr); }
+  .skel-console__rail, .skel-member__side { display: none; }
+  .skel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .skel-cards { grid-template-columns: minmax(0, 1fr); }
+  .skel-console__main, .skel-member__main { padding: 40px 18px; }
+}
+@keyframes skel-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+.screen-waiting { position: fixed; inset: 0; z-index: 50; overflow: hidden; }
+.quiet-wait { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font-family: "Kumbh Sans", system-ui, sans-serif; color: #384C0C; background: #FFF7E9; }
+.quiet-wait > p { margin: 0; }
+.quiet-wait button { min-height: 44px; padding: 0 22px; border-radius: 999px; border: 1.5px solid #446514; background: #446514; color: #fff; font: inherit; cursor: pointer; }

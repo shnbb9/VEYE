@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useState } from "react";
 import {
   calculateSimpleQuiz,
@@ -32,6 +33,7 @@ export default function SimpleQuizPage() {
   const [answers, setAnswers] = useState<Record<string, YesNo>>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useAssessmentStart("simple_quiz", mode === "form" && Object.keys(answers).length > 0);
 
   useEffect(() => {
     Promise.all([getSimpleQuizDefinition(), getSimpleQuizHistory()])
@@ -109,13 +111,12 @@ export default function SimpleQuizPage() {
           <div className="quiz-result-card fade-in d1">
             <div className="result-head">
               <h2>Your Results</h2>
-              <div className="result-row">
-                <span className="result-score" id="simpleResultScore">{latest.no_count} No / {latest.yes_count} Yes</span>
-              </div>
+              {/* The count is said once, large, beside the donut (UAT, 24 Dec 2026):
+                  it used to be printed three times on this card. */}
               <p className="result-desc" id="simpleResultDesc">{latest.progress_note}</p>
             </div>
             <Donut item={latest} />
-            <p className="bmi-trend-note" style={{ marginTop: 10 }}>Saved {formatUpd(latest.completed_at)} · calculation version {latest.calculation_version}</p>
+            <p className="sq-saved">Saved {formatUpd(latest.completed_at)}</p>
             <div className="result-actions">
               <button className="btn-ghost" id="simpleRetake" type="button" onClick={retake}>Re-take quiz</button>
               <Link className="btn-primary" id="simpleResultBack" href="/app/progress">Back to Progress</Link>
@@ -129,7 +130,7 @@ export default function SimpleQuizPage() {
           <div className="history-card fade-in d2">
             <div className="history-head">
               <h3>Previous Entries</h3>
-              <span className="history-hint">Fewer &ldquo;Yes&rdquo; answers over time means you are improving.</span>
+              <span className="history-hint">Open a day to see its eight answers.</span>
             </div>
             <HistoryList entries={entries} definition={definition} />
           </div>
@@ -148,7 +149,7 @@ function Donut({ item }: { item: SimpleQuizHistoryItem }) {
     <div className="sq-visual" id="sqVisual">
       <div className="sq-latest">
         <span className="sq-latest-label">Most recent result</span>
-        <span className="sq-latest-count" id="sqLatestCount">{item.no_count} No / {item.yes_count} Yes</span>
+        <span className="sq-latest-count" id="simpleResultScore">{item.no_count} No / {item.yes_count} Yes</span>
         <span className="sq-latest-date" id="sqLatestDate">Taken {formatUpd(item.completed_at)}</span>
       </div>
       <div className="sq-donut-wrap">

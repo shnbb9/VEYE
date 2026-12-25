@@ -8,6 +8,9 @@ from app.auth.schemas import EmailAddress
 
 Kind = Literal["contact_us", "help_question", "join_beta"]
 Status = Literal["new", "in_progress", "resolved"]
+Priority = Literal["high", "medium", "low"]
+# Has a person answered? Separate from Status: "in progress" says nothing about it.
+ReplyState = Literal["waiting", "failed", "replied", "resolved"]
 
 
 class PublicRequestIn(BaseModel):
@@ -21,8 +24,11 @@ class PublicRequestIn(BaseModel):
 
 
 class MemberRequestIn(BaseModel):
-    """A signed-in member's request; name and email come from the account."""
-    kind: Kind
+    """A signed-in member's request; name and email come from the account.
+    Not Join Beta: signing up is the Beta Site, and the dashboard's Beta card
+    is information with no button (owner, 14 Nov 2026, restored 24 Dec 2026).
+    Join Beta requests already held stay in the console as they are."""
+    kind: Literal["contact_us", "help_question"]
     subject: str = Field(default="", max_length=200)
     message: str = Field(default="", max_length=4000)
     page: str | None = Field(default=None, max_length=200)
@@ -39,6 +45,16 @@ class RequestReplyOut(BaseModel):
     delivery_status: str
     delivery_detail: str | None
     created_at: datetime
+
+
+class TeamNoticeOut(BaseModel):
+    """The email that told the team this request arrived: where it went and
+    whether it left. The console's record only; a member never sees it."""
+
+    status: str           # queued | sending | retry | sent | failed
+    to_email: str
+    sent_at: datetime | None
+    detail: str | None
 
 
 class MemberReplyOut(BaseModel):
@@ -91,7 +107,11 @@ class RequestOut(BaseModel):
     handled_by: str | None
     handled_at: datetime | None
     resolution_note: str
+    priority: Priority | None = None
+    reply_state: ReplyState = "waiting"
     replies: list[RequestReplyOut] = []
+    # None for requests that came in before the team was emailed about them.
+    team_notice: TeamNoticeOut | None = None
 
 
 class RequestsPage(BaseModel):
@@ -105,6 +125,11 @@ class RequestsPage(BaseModel):
 class RequestStatusIn(BaseModel):
     status: Status
     resolution_note: str = Field(default="", max_length=4000)
+
+
+class PriorityIn(BaseModel):
+    """null takes the label off again."""
+    priority: Priority | None
 
 
 class SubmittedOut(BaseModel):

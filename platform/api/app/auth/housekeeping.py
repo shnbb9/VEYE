@@ -39,6 +39,20 @@ def prune_account(db: Session, user_id: UUID, settings: Settings) -> dict[str, i
     return {"sessions": sessions or 0, "tokens": tokens or 0}
 
 
+def prune_dead_credentials(db: Session, settings: Settings) -> dict[str, int]:
+    """Dead sessions and spent tokens for EVERY account, for the scheduled
+    housekeeping job. Pruning only on a successful sign-in left the rows of
+    accounts that never sign in again behind for ever."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=settings.auth_retention_days)
+    sessions = (db.query(AuthSession)
+                .filter(or_(AuthSession.revoked_at < cutoff, AuthSession.expires_at < cutoff))
+                .delete(synchronize_session=False))
+    tokens = (db.query(AuthToken)
+              .filter(or_(AuthToken.used_at < cutoff, AuthToken.expires_at < cutoff))
+              .delete(synchronize_session=False))
+    return {"sessions": sessions or 0, "tokens": tokens or 0}
+
+
 def prune_sign_in_attempts(db: Session, settings: Settings) -> int:
     """Attempts older than the throttle's own window are no longer counted by
     anything, so they are only taking up space."""
@@ -51,8 +65,12 @@ def prune_sign_in_attempts(db: Session, settings: Settings) -> int:
 def after_successful_sign_in(db: Session, user_id: UUID, settings: Settings) -> None:
     """Called on the one event that proves the account is in use. Best effort:
     housekeeping must never be the reason a sign-in fails."""
+    # In a savepoint: a full rollback here would also have thrown away the
+    # session this sign-in just issued, and the browser would hold a cookie
+    # for a session that was never stored.
     try:
-        prune_account(db, user_id, settings)
-        prune_sign_in_attempts(db, settings)
+        with db.begin_nested():
+            prune_account(db, user_id, settings)
+            prune_sign_in_attempts(db, settings)
     except Exception:  # pragma: no cover - tidying is never worth an outage
-        db.rollback()
+        pass

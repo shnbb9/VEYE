@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, memberApi, open, signUpMember } from "../fixtures/helpers";
+import { confirmDialog, adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
 
 /* Health Data Sharing Permission, through both portals.
 
@@ -23,6 +23,8 @@ test.describe.serial("Health Data Sharing Permission", () => {
   test("a new member shares nothing until they say so, and withdrawing closes it again", async ({ browser, page }) => {
     const memberContext = await browser.newContext();
     const memberPage = await memberContext.newPage();
+    // V2 §4.3: a member is asked only once their address is verified, and
+    // signUpMember verifies it (a member cannot sign in before, 24 Dec 2026).
     await signUpMember(memberPage, member);
 
     await adminSignIn(page, ADMIN.email, ADMIN.password);
@@ -54,13 +56,21 @@ test.describe.serial("Health Data Sharing Permission", () => {
     // 2. The console asks. That is all it can do.
     await page.getByTestId("sharing-ask").click();
     await expect(page.getByTestId("sharing-ask")).toBeDisabled();
-    expect((await read()).sharing_state).toBe("requested");
+    // The button is disabled while the request is still in flight, so the
+    // read waits for the state rather than racing the POST (it lost once, 15
+    // Nov 2026, when the ask's email took longer than the check).
+    await expect.poll(async () => (await read()).sharing_state).toBe("requested");
     expect((await read()).shares_health_data).toBe(false);
 
-    // 3. The member decides, in their own application.
+    // 3. The member decides, in their own application, on the consent screen
+    //    (V2 §4.4) — every element in view before the two equal choices.
     await open(memberPage, "/app/settings");
     await expect(memberPage.getByTestId("health-sharing-state")).toContainText("Awaiting your decision");
-    await memberPage.getByTestId("health-sharing-grant").click();
+    await memberPage.getByTestId("health-sharing-review").click();
+    await expect(memberPage).toHaveURL(/\/app\/sharing-request\?request=/);
+    await memberPage.getByTestId("sharing-allow").click();
+    await expect(memberPage.getByTestId("sharing-request-decided")).toContainText("Shared with the Veye team");
+    await open(memberPage, "/app/settings");
     await expect(memberPage.getByTestId("health-sharing-state")).toContainText("Shared with the Veye team");
 
     const shared = await read();
@@ -69,6 +79,7 @@ test.describe.serial("Health Data Sharing Permission", () => {
 
     // 4. Withdrawing re-locks on the very next request, not when something expires.
     await memberPage.getByTestId("health-sharing-revoke").click();
+    await confirmDialog(memberPage);
     await expect(memberPage.getByTestId("health-sharing-state")).toContainText("Withdrawn");
 
     const after = await read();
@@ -100,6 +111,12 @@ test.describe.serial("Health Data Sharing Permission", () => {
     expect(words).not.toContain("hipaa");
     expect(words).not.toContain("authorization");
     expect(words).not.toContain("authorisation");
+    // V2: the consent screen is now where the member reads the terms in full.
+    await open(memberPage, "/app/sharing-request");
+    const consent = memberPage.getByTestId("sharing-request");
+    await expect(consent).toBeVisible();
+    const terms = ((await consent.textContent()) ?? "").toLowerCase();
+    for (const word of ["hipaa", "authorization", "authorisation"]) expect(terms).not.toContain(word);
     await context.close();
   });
 });

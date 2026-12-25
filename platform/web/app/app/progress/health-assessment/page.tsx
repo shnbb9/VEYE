@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useRef, useState } from "react";
 import {
   calculateHealthAssessment,
@@ -36,6 +37,7 @@ export default function HealthAssessmentPage() {
   const [answers, setAnswers] = useState<Record<string, Tier>>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useAssessmentStart("health_assessment", mode === "form" && Object.keys(answers).length > 0);
   const [info, setInfo] = useState<{ key: string; x: number; y: number } | null>(null);
   const infoTrigger = useRef<HTMLButtonElement | null>(null);
 
@@ -162,7 +164,7 @@ export default function HealthAssessmentPage() {
               <p className="rec-note">The separate {definition.neurological_row.epa_dha_dose} EPA/DHA row applies to neurological disorders only &mdash; a condition this assessment does not establish, so it is never assigned here.</p>
               <p className="rec-var">There is a tremendous variation of biological responses once you start using activated essential fatty acids in combination with a balanced diet. The Health Assessment allows you to control them without blood testing.</p>
               <p className="rec-disclaimer">For informational purposes only. Not medical advice. Consult your healthcare provider.</p>
-              <p className="bmi-trend-note" style={{ marginTop: 10 }}>Saved {formatUpd(latest.completed_at)} · calculation version {latest.calculation_version}</p>
+              <p className="bmi-trend-note" style={{ marginTop: 10 }}>Saved {formatUpd(latest.completed_at)}</p>
             </div>
             <div className="result-actions">
               <button className="btn-primary" id="assessRetake" type="button" onClick={retake}>Re-take</button>

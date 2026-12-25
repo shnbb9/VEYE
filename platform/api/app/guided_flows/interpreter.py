@@ -13,8 +13,10 @@ branch, so anything the lexicon cannot resolve asks for clarification."""
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
+from typing import Callable
 
 from app.companion.providers.llm import DataClassification, LLMMessage, LLMProvider, LLMRequest
 
@@ -27,6 +29,8 @@ NO_WORDS = {
     "no thanks.", "i'd rather not", "id rather not", "pass",
 }
 UNCLEAR = "UNCLEAR"
+
+log = logging.getLogger("veye.guides")
 
 
 @dataclass(frozen=True)
@@ -43,11 +47,26 @@ def _normalise(text: str) -> str:
     return text
 
 
+_ASKS = re.compile(r"^(?:what|why|how|when|where|which|who|whose|can|could|do|does|did|is|are|am|should|would|will|may|tell|explain|show|help|i |i'm|im )\b|\?")
+
+
+def is_a_question(text: str) -> bool:
+    """At a step where Sprout may be asked: is this something to answer, rather
+    than the name of an option? "Food choices" picks one; "tell me about food
+    choices" does not."""
+    plain = " ".join((text or "").lower().replace("\u2019", "'").split())
+    return bool(_ASKS.search(plain)) or len(plain.split()) > 5
+
+
 def interpret(text: str, choices: list[dict], provider: LLMProvider | None = None, *,
-              classification: DataClassification = DataClassification.REAL_MEMBER) -> Interpretation:
+              classification: DataClassification = DataClassification.REAL_MEMBER,
+              may_ask: Callable[[], bool] | None = None, scrub: Callable[[str], str] | None = None) -> Interpretation:
     """`classification` defaults to the conservative answer: this maps a
     member's own typed reply, and a caller that forgets to say whose it is
-    should get the restrictive treatment, not the permissive one."""
+    should get the restrictive treatment, not the permissive one. `may_ask` is
+    called when the words themselves did not decide it and a model is about to
+    be asked; if it says no, none is. `scrub` takes out what says who they
+    are before it goes to one."""
     keys = [c["key"] for c in choices]
     if not keys:
         return Interpretation(None, "unclear")
@@ -80,21 +99,25 @@ def interpret(text: str, choices: list[dict], provider: LLMProvider | None = Non
         return Interpretation(hits[0], "lexicon")
 
     # 2. provider classification, validated against the allowed keys
-    if provider is not None and getattr(provider, "name", "mock") != "mock":
+    if provider is not None and getattr(provider, "name", "mock") != "mock" and (may_ask is None or may_ask()):
         options = "\n".join(f"- {c['key']}: {c.get('label', c['key'])}" for c in choices)
         request = LLMRequest(
             system=("You map a member's short reply to exactly one option key from a fixed list. "
                     "Reply with the key only. If the reply does not clearly pick one option, reply UNCLEAR. Never invent an option.\n"
                     f"Options:\n{options}"),
             # The member's own words, so the member's own classification.
-            messages=(LLMMessage(role="user", content=text.strip()[:300]),), max_tokens=12, temperature=0.0,
+            messages=(LLMMessage(role="user", content=(scrub(text) if scrub else text).strip()[:300]),), max_tokens=12, temperature=0.0,
             metadata={"purpose": "guided_flow_choice"},
+            client_content=False,   # an option's key and label, as the member sees them
             classification=classification,
         )
         try:
             raw = provider.complete(request).text.strip()
             answer = raw.split()[0].strip(".,").lower() if raw else UNCLEAR
-        except Exception:
+        except Exception as exc:
+            # The member is asked to choose instead. Whoever runs this is told
+            # why, in a word: a key that is missing is not a reply that is unclear.
+            log.warning("a guide's reply was not interpreted: %s (%s)", type(exc).__name__, getattr(exc, "category", "provider_error"))
             answer = UNCLEAR
         if answer in keys:
             return Interpretation(answer, "provider", confidence="high")

@@ -1,10 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.auth.principal import CurrentPrincipal, require_member, resolve_member_route
 from app.db.session import get_db
 from app.progress.body_composition.models import BodyCompositionAttempt
-from app.progress.body_composition.repository import body_composition_history as load_history, record_body_composition_attempt
+from app.progress.body_composition.repository import (
+    ResultOutOfRange,
+    body_composition_history as load_history,
+    record_body_composition_attempt,
+)
 from app.progress.body_composition.schemas import (
     BodyCompositionHistoryItem,
     BodyCompositionHistoryResponse,
@@ -37,7 +41,11 @@ def history_item(attempt: BodyCompositionAttempt) -> BodyCompositionHistoryItem:
 def calculate(
     payload: BodyCompositionRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)
 ) -> BodyCompositionResult:
-    attempt = record_body_composition_attempt(db, principal.member_id, payload.input)
+    try:
+        attempt = record_body_composition_attempt(db, principal.member_id, payload.input)
+    except ResultOutOfRange as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.commit()
     db.refresh(attempt)
     return BodyCompositionResult(member_id=principal.member_id, **history_item(attempt).model_dump())

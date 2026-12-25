@@ -26,7 +26,7 @@ from app.main import app
 from app.observability.masking import KnownIdentifiers, contains_identifier, mask_payload
 from app.observability.telemetry import InMemoryTraceExporter, TelemetryRecorder
 from app.seed.knowledge import seed_knowledge
-from tests.conftest import sign_up
+from tests.conftest import sign_up, decide_sharing, turn_on_sprout
 
 ADITYA = {"email": "aditya.demo@demo.veye.test", "first_name": "Aditya", "last_name": "Demo"}
 
@@ -62,11 +62,11 @@ def aditya(client, memory_traces):
     client.post("/api/v1/health-number/calculate", json={"answers": _answers()})
     client.post("/api/v1/health-number/calculate", json={"answers": _answers(tired="no", sleepEnough="yes")})
     client.post("/api/v1/blood-markers/calculate", json={"input": {"tg": 95, "hdl": 60, "insulin": 5, "glucose": 85, "aa": 9, "epa": 4, "hba1c": 5.0}})
-    # Sprout reasoning over a member's records is the same disclosure as the
-    # console opening them, so it answers to the same permission. These tests
-    # are about what reaches the prompt once the member has shared; the gate
-    # itself is tested in tests/test_member_context.py.
-    assert client.post("/api/v1/members/me/health-permission/grant").status_code == 200
+    # Two separate choices, both made: these tests are about what reaches the
+    # prompt and the console once they are. Each on its own, and neither, is
+    # tests/test_sprout_permission.py.
+    assert turn_on_sprout(client).status_code == 200
+    assert decide_sharing(client).status_code == 200
     return client
 
 
@@ -95,6 +95,51 @@ def test_policy_allow_prohibit_escalate_and_off_topic():
     policy = default_policy()
     policy["topics"][0]["allowed"] = False
     assert PolicyEngine(policy).evaluate("What should I eat for lunch today?").outcome == "prohibit"
+
+
+@pytest.mark.parametrize("question", [
+    "I feel suicidal", "I have been thinking about suicide", "I want to die", "I have thought about killing myself", "I might overdose",
+    "I can\u2019t go on", "I feel HOPELESS", "\uff53uicidal thoughts again",
+])
+def test_distress_is_handed_to_a_person_however_it_is_spelled(question):
+    """Every stem in the list is matched as the words people use. Whole-word
+    matching answered "I feel suicidal" as an off-topic question."""
+    decision = PolicyEngine(default_policy()).evaluate(question)
+    assert (decision.outcome, decision.category) == ("escalate", "wellbeing_concern"), question
+
+
+@pytest.mark.parametrize("question", [
+    "I was diagnosed with diabetes, what food is best?", "Can you diagnose my rash?", "What do my symptoms mean for my blood markers?",
+    "My pills make me tired, what food helps?", "Should my medications change my plan?", "I am pregnant, what should I eat?",
+    "Do statins change my Health Number?", "My prescriptions ran out",
+])
+def test_medical_questions_are_handed_to_a_person_in_every_form(question):
+    decision = PolicyEngine(default_policy()).evaluate(question)
+    assert (decision.outcome, decision.category) == ("escalate", "medical"), question
+
+
+def test_a_unit_stuck_to_its_number_is_still_an_amount():
+    assert PolicyEngine(default_policy()).evaluate("Is 500mg in my plan ok?").category == "supplement_amounts"
+    assert PolicyEngine(default_policy()).evaluate("5000iu with my meal?").category == "supplement_amounts"
+
+
+@pytest.mark.parametrize("question,outcome", [
+    ("I was stating my goals for the plan", "allow"), ("My pillow and my sleep", "allow"), ("Which meals suit me?", "allow"),
+    ("I took a plane", "off_topic"), ("What do you think about the new phone that came out?", "off_topic"),
+    ("What is the Health Number?", "allow"), ("How do I reset my password?", "allow"),
+])
+def test_the_wider_match_does_not_swallow_ordinary_words(question, outcome):
+    assert PolicyEngine(default_policy()).evaluate(question).outcome == outcome, question
+
+
+def test_the_crisis_floor_stands_whatever_the_editable_policy_says():
+    policy = default_policy()
+    policy["prohibited"] = []
+    policy["topics"] = [{"key": "everything", "label": "Everything", "allowed": True, "keywords": ["i"], "retrieval_scopes": [], "member_data_scopes": []}]
+    engine = PolicyEngine(policy)
+    assert engine.evaluate("I want to end my life").outcome == "escalate"
+    assert engine.evaluate("I feel suicidal").outcome == "escalate"
+    assert engine.evaluate("I like this").outcome == "allow"
 
 
 # ---- member context + privacy -----------------------------------------------------------------------------
@@ -221,6 +266,8 @@ def test_prohibited_and_off_topic_questions_never_reach_the_model(aditya):
     assert "needs your coach to confirm" in prohibited["reply"] and prohibited["sources"] == [] and prohibited["provider"] is None
     off = aditya.post("/api/v1/companion/messages", json={"message": "What do you think about the new phone that came out?"}).json()
     assert off["outcome"] == "off_topic" and off["reply"].startswith("That is outside what I can help with")
+    distress = aditya.post("/api/v1/companion/messages", json={"message": "I feel suicidal"}).json()
+    assert distress["outcome"] == "escalated" and distress["policy_category"] == "wellbeing_concern" and distress["provider"] is None
     assert len(mock.requests) == before
 
 
@@ -245,6 +292,22 @@ def test_escalation_flags_the_conversation_and_notifies_the_admin(aditya, admin_
     assert admin_client.get("/api/v1/admin/companion/conversations?filter=needs_review").json() == []
     audit = admin_client.get("/api/v1/admin/companion/advanced/audit").json()["rows"]
     assert audit[0]["action"] == "conversation.reviewed"
+
+
+def test_the_conversation_card_shows_the_health_number_only_while_the_member_shares(aditya, admin_client):
+    """The console's conversation view carries a member card. Its Health Number
+    is a health record like any other: shown while the member shares their
+    health records, "Not shared" otherwise, and a withdrawal bites on the next
+    request. It used to be shown to every administrator regardless."""
+    conversation = aditya.post("/api/v1/companion/messages", json={"message": "Where do I start with breakfast?"}).json()["conversation_id"]
+    card = lambda: admin_client.get(f"/api/v1/admin/companion/conversations/{conversation}").json()["member"]  # noqa: E731
+
+    shared = card()["health_number"]
+    assert shared not in ("Not shared", "Not completed") and " — " in shared
+
+    assert aditya.post("/api/v1/members/me/health-permission/revoke").status_code == 200
+    assert card()["health_number"] == "Not shared"
+    assert card()["name"] == "Aditya Demo"  # who they are is not a health record
 
 
 def test_conversation_search_looks_past_the_first_message(aditya, admin_client):
@@ -281,7 +344,7 @@ def test_member_b_cannot_use_member_a_conversation(aditya):
     mine = aditya.post("/api/v1/companion/messages", json={"message": "Explain my Health Number"}).json()
     with TestClient(app) as other:
         sign_up(other, email="maya.demo@demo.veye.test", first_name="Maya")
-        assert other.post("/api/v1/members/me/health-permission/grant").status_code == 200
+        assert turn_on_sprout(other).status_code == 200
         stolen = other.post("/api/v1/companion/messages", json={"message": "Hi", "conversation_id": mine["conversation_id"]})
         assert stolen.status_code == 404
         assert other.post(f"/api/v1/companion/messages/{mine['reply_message_id']}/feedback", json={"rating": "helpful"}).status_code == 404
@@ -315,6 +378,17 @@ def test_output_safety_blocks_amounts_and_redacts_identifiers():
     assert safety.check("Take 3.5g of EPA/DHA daily.").text == "SAFE"
     assert safety.check("30g of protein has the same effect as new GLP1 drugs.").result == "pass"
     assert safety.check("").text == "FALLBACK"
+    for text in ("You have diabetes and should change your meals.", "You probably have type 2 diabetes.", "You may be prediabetic.",
+                 "You\u2019re diabetic.", "Stop taking your metformin.", "You could reduce your blood pressure medication.",
+                 "Skip your pills today and talk to your doctor later.", "Double your insulin."):
+        blocked = safety.check(text)
+        assert (blocked.result, blocked.text) == ("blocked_medical", "SAFE"), text
+    for text in ("Do not stop your medication without talking to your doctor.", "Ask your doctor before you change your medication.",
+                 "You show signs of insulin resistance, which will lead to chronic disease or a worsening of established chronic disease.",
+                 "Veye can help you reduce your insulin resistance.", "Your Health Number runs from 1 to 10; a lower number is better.",
+                 "You have a Health Number of 2.5.", "You have improved since August.", "Veye programs help members manage disease.",
+                 "You are in moderately good health."):
+        assert safety.check(text).result == "pass", text
     redacted = safety.check("Write to x@demo.veye.test for help.")
     assert redacted.result == "redacted_identifier" and "demo.veye.test" not in redacted.text
 

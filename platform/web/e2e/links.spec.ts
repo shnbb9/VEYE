@@ -42,6 +42,9 @@ async function sweep(page: Page, paths: string[]) {
   const unlabelled: string[] = [];
   for (const path of paths) {
     await open(page, path);
+    // Read the page, not its placeholder: what is still loading has no links yet.
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".skel, .loading-row, .screen-waiting"), path).toHaveCount(0);
     for (const href of await collectInternalLinks(page)) seen.add(href.split("#")[0]);
     unlabelled.push(...await inertControlsAreLabelled(page));
   }
@@ -56,7 +59,11 @@ async function sweep(page: Page, paths: string[]) {
 test.describe("Navigation and control audit", () => {
   test("public pages: every internal link resolves; inert controls are labelled", async ({ page }) => {
     const result = await sweep(page, PUBLIC);
-    expect(result.checked).toBeGreaterThanOrEqual(10);
+    // Nine distinct destinations on the approved pages. /signup is not among
+    // them: as in the prototype, sign-up is reached from the quiz result's
+    // Sign Up button (the extra "Create your account" link on Sign in was
+    // removed for 1:1 parity, 14 Nov 2026).
+    expect(result.checked).toBeGreaterThanOrEqual(9);
     expect(result.dead).toEqual([]);
     expect(result.unlabelled).toEqual([]);
   });

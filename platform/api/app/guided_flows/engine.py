@@ -22,9 +22,11 @@ NODE_TYPES = (MESSAGE, QUESTION, CHOICE, CHECK_MEMBER_STATE, NAVIGATION, KNOWLED
 INTERACTIVE = (QUESTION, CHOICE, AI_TASK, COMPLETE)   # the loop stops here and waits for the member
 
 # ---- the only UI actions a flow may emit; the frontend maps them to routes ----------------
-TRACKERS = ("blood_markers", "body_composition", "health_assessment", "simple_quiz")
+TRACKERS = ("health_number", "blood_markers", "body_composition", "health_assessment", "simple_quiz")
 ACTION_TYPES = {
     "OPEN_DASHBOARD": None, "OPEN_PROGRESS": None, "OPEN_FOOD_CHOICES": None, "OPEN_MEAL_PLANNING": None, "OPEN_COMPANION": None,
+    "OPEN_FOOD_DIARY": None, "OPEN_MOOD": None, "OPEN_SUPPLEMENTS": None, "OPEN_FITNESS": None, "OPEN_RESOURCES": None,
+    "OPEN_PRIVACY_SETTINGS": None,
     "OPEN_TRACKER": TRACKERS,          # target required, from TRACKERS
     "START_FLOW": "flow_key",           # target required: another flow key
 }

@@ -18,10 +18,15 @@ export default function InstrumentAttemptsPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    // Only the answer to the newest search and page may fill the table, and
+    // a later success clears an earlier failure.
+    let live = true;
     const timer = setTimeout(() => {
-      listAttempts(key, { q, page: pageNo, page_size: 25 }).then(setPage).catch((reason) => setError(reason instanceof Error ? reason.message : "The results could not be loaded."));
+      listAttempts(key, { q, page: pageNo, page_size: 25 })
+        .then((answer) => { if (live) { setPage(answer); setError(""); } })
+        .catch((reason) => { if (live) setError(reason instanceof Error ? reason.message : "The results could not be loaded."); });
     }, q ? 200 : 0);
-    return () => clearTimeout(timer);
+    return () => { live = false; clearTimeout(timer); };
   }, [key, q, pageNo]);
 
   const instrument = page?.instrument;

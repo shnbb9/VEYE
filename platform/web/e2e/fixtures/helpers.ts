@@ -87,8 +87,11 @@ export async function answerOnboarding(page: Page) {
   await next.click();
 }
 
-/** Signs a fresh member up through the real screen and returns to the caller on /app or /onboarding. */
-export async function signUpMember(page: Page, member: { email: string; password: string; firstName: string; lastName: string }) {
+type NewMember = { email: string; password: string; firstName: string; lastName: string };
+
+/** Fills and sends the real sign-up form, and stops at "Check your email".
+ *  Signing up signs nobody in (owner, 24 Dec 2026). */
+export async function submitSignUp(page: Page, member: NewMember) {
   await open(page, "/signup");
   await page.getByLabel("First name").fill(member.firstName);
   await page.getByLabel("Last name").fill(member.lastName);
@@ -96,7 +99,26 @@ export async function signUpMember(page: Page, member: { email: string; password
   await page.getByPlaceholder("Enter your password").fill(member.password);
   await page.getByPlaceholder("Confirm your password").fill(member.password);
   await page.getByRole("button", { name: "Sign Up" }).click();
+  const sent = page.getByTestId("signup-check-email");
+  await expect(sent).toContainText(/sent a link to/);
+  await expect(sent).toContainText(member.email);
+}
+
+/** Signs a fresh member up through the real screens, proves the address from
+ *  their own mailbox, signs them in, and returns on /app or /onboarding: a
+ *  verified member with a member session, as every caller expects. */
+export async function signUpMember(page: Page, member: NewMember) {
+  await submitSignUp(page, member);
+  await verifyAddress(page, member.email);
+  await memberSignIn(page, member.email, member.password);
   await expect(page).toHaveURL(/\/(app|onboarding)/);
+}
+
+/** Prove a member's address: the link in their own mailbox, opened in this page. */
+export async function verifyAddress(page: Page, email: string) {
+  const mail = await waitForMail(email, "Verify your Veye email address");
+  await open(page, toPath(linkFrom(mail.text, "verify-email")));
+  await expect(page.getByText("Your email address is verified.")).toBeVisible();
 }
 
 /** The signed-in member's own view of a slice, through the API (read-back assertions). */
@@ -108,9 +130,40 @@ export async function memberApi<T>(page: Page, path: string): Promise<T> {
   }, { api: API_URL, path }) as Promise<T>;
 }
 
+/** A state-changing call as the person signed in here, with the CSRF token the
+ *  application's own client would send. Returns the status and the answer. */
+export async function sendAs<T = unknown>(page: Page, method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
+  return page.evaluate(async ({ api, method, path, body }) => {
+    const token = decodeURIComponent(document.cookie.match(/(?:^|; )veye_csrf=([^;]+)/)?.[1] ?? "");
+    const response = await fetch(`${api}${path}`, {
+      method, credentials: "include", headers: { "Content-Type": "application/json", "X-Veye-Csrf": token },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  }, { api: API_URL, method, path, body }) as Promise<{ status: number; body: T }>;
+}
+
+/** WebKit reports a route prefetch it cancelled because the page moved on as a
+ *  page error "due to access control checks". Only Next's own same-origin
+ *  prefetches, and only in WebKit, are excused; documents are checked elsewhere. */
+export function cancelledPrefetch(page: Page, text: string): boolean {
+  return page.context().browser()?.browserType().name() === "webkit"
+    && /^\/?(?:localhost|127\.0\.0\.1):\d+\/[^ ]*[?&]_rsc=[^ ]* due to access control checks\.?$/.test(text.trim());
+}
+
 /** No horizontal page overflow at the current viewport (the acceptance rule for every width). */
 export async function expectNoHorizontalOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+}
+
+/** Answer the application's own "are you sure?", and say what it asked. */
+export async function confirmDialog(page: Page, yes = true): Promise<string> {
+  const dialog = page.getByTestId("confirm-dialog");
+  await expect(dialog).toBeVisible();
+  const asked = (await dialog.innerText()).replace(/\s+/g, " ");
+  await dialog.getByTestId(yes ? "confirm-yes" : "confirm-no").click();
+  await expect(dialog).toHaveCount(0);
+  return asked;
 }
 
 /* ---- Mailpit ------------------------------------------------------------ */
@@ -134,6 +187,29 @@ export async function waitForMail(to: string, subjectPart: string, attempts = 20
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     throw new Error(`No Mailpit message to ${to} with subject containing "${subjectPart}"`);
+  } finally {
+    await mail.dispose();
+  }
+}
+
+/** The newest message to `to` whose subject has `subjectPart` and whose text has
+ *  `textPart`: for a mailbox many messages of one kind reach, like the team's. */
+export async function waitForMailWith(to: string, subjectPart: string, textPart: string, attempts = 20): Promise<{ id: string; text: string }> {
+  const mail = await request.newContext({ baseURL: MAILPIT_URL });
+  try {
+    for (let i = 0; i < attempts; i++) {
+      const search = await mail.get(`/api/v1/search?query=${encodeURIComponent(`to:${to}`)}&limit=50`);
+      if (search.ok()) {
+        const body = (await search.json()) as { messages: MailpitMessage[] };
+        const candidates = body.messages.filter((m) => m.Subject.includes(subjectPart)).sort((a, b) => b.Created.localeCompare(a.Created));
+        for (const candidate of candidates.slice(0, 10)) {
+          const detail = (await (await mail.get(`/api/v1/message/${candidate.ID}`)).json()) as { Text: string };
+          if (detail.Text.includes(textPart)) return { id: candidate.ID, text: detail.Text };
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`No Mailpit message to ${to} with subject containing "${subjectPart}" and text containing "${textPart}"`);
   } finally {
     await mail.dispose();
   }

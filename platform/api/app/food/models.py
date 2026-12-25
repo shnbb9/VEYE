@@ -8,7 +8,7 @@ estimate is calculated by the API when an entry is saved and stored with it."""
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Index, JSON, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -23,6 +23,7 @@ def utcnow() -> datetime:
 
 class FoodDiaryEntry(Base):
     __tablename__ = "food_diary_entries"
+    __table_args__ = (Index("ix_food_diary_entries_member_date", "member_id", "entry_date", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), index=True, nullable=False)
@@ -38,6 +39,12 @@ class FoodDiaryEntry(Base):
     fat_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
     kcal: Mapped[int | None] = mapped_column(Integer, nullable=True)
     estimate_version: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    # The meal's photo (15 Nov 2026): only the object key and type live here —
+    # the rebuilt picture and its thumbnail are in object storage (local files
+    # in development, Google Cloud Storage once the project exists).
+    photo_object_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    photo_content_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    photo_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 

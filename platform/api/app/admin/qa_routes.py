@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.admin.audit import record_audit
+from app.admin.schemas import QaFixtureOut
 from app.auth.models import AuthSession, AuthToken, UserAccount
 from app.auth.principal import CurrentPrincipal, require_admin
 from app.core.runtime import Runtime, get_runtime
@@ -29,8 +30,11 @@ from app.db.session import get_db
 from app.notifications.models import Notification, NotificationOutbox, NotificationPreference
 from app.care.models import CareContentItem
 from app.content.models import ContentEntry
+from app.members.invitations import MemberInvitation
 from app.members.service import MemberProfileService
+from app.prospects.models import ProspectAssessment, ProspectEvent, ProspectToken
 from app.requests.models import MemberRequest
+from app.seed.qa_fixtures import TITLE_PREFIX, fixtures
 from app.seed.users import DEMO_ACCOUNTS
 
 router = APIRouter(prefix="/api/v1/admin/qa", tags=["admin-qa"], dependencies=[Depends(require_admin)])
@@ -55,6 +59,7 @@ class CleanupOut(BaseModel):
     requests_removed: int = 0
     content_removed: int = 0
     care_removed: int = 0
+    saved_results_removed: int = 0
 
 
 @router.post("/cleanup-synthetic-members", response_model=CleanupOut)
@@ -77,7 +82,7 @@ def cleanup_synthetic_members(payload: CleanupIn, principal: CurrentPrincipal = 
             continue
         if not E2E_LOCAL_PART.match(local) or local.split(".", 1)[0] not in prefixes:
             continue
-        if user.admin_access and user.member_id is None and not user.is_synthetic:
+        if (user.admin_access or user.invited_at is not None) and user.member_id is None and not user.is_synthetic:
             # A console account the suite invited: stamped address, never a
             # seeded one (those are in PROTECTED above). Remove it too, or the
             # Administrators page fills up with every run's test invitations.
@@ -99,6 +104,11 @@ def cleanup_synthetic_members(payload: CleanupIn, principal: CurrentPrincipal = 
             continue
         service.delete_member_account(user)
         removed.append(email)
+    # Member invitations the suite sent, accepted or not.
+    for invitation in db.query(MemberInvitation).filter(MemberInvitation.email.like(f"%{SYNTHETIC_DOMAIN}")).all():
+        local = invitation.email[: -len(SYNTHETIC_DOMAIN)]
+        if E2E_LOCAL_PART.match(local) and local.split(".", 1)[0] in prefixes and invitation.email not in PROTECTED:
+            db.delete(invitation)
     # Requests those members sent, and public Help questions left with a stamped
     # synthetic address, go too — otherwise the inbox fills with test traffic.
     requests_removed = 0
@@ -119,9 +129,45 @@ def cleanup_synthetic_members(payload: CleanupIn, principal: CurrentPrincipal = 
         if E2E_CARE_TITLE.match(item.title):
             db.delete(item)
             care_removed += 1
-    if removed or requests_removed or content_removed or care_removed:
+    # Saved results the suite made under the synthetic domain. Flagged at
+    # capture, because a claimed, expired or deleted record no longer holds
+    # the address that would identify it. Events and tokens are explicit so
+    # SQLite (no cascade) and PostgreSQL behave the same.
+    synthetic_ids = [pid for (pid,) in db.query(ProspectAssessment.id).filter(ProspectAssessment.is_synthetic.is_(True)).all()]
+    if synthetic_ids:
+        db.query(ProspectEvent).filter(ProspectEvent.prospect_id.in_(synthetic_ids)).delete(synchronize_session=False)
+        db.query(ProspectToken).filter(ProspectToken.prospect_id.in_(synthetic_ids)).delete(synchronize_session=False)
+        db.query(ProspectAssessment).filter(ProspectAssessment.id.in_(synthetic_ids)).delete(synchronize_session=False)
+    if removed or requests_removed or content_removed or care_removed or synthetic_ids:
         record_audit(db, principal, "qa.cleanup_synthetic_members", "user_account", None,
-                     {"removed": len(removed), "requests_removed": requests_removed, "content_removed": content_removed, "care_removed": care_removed})
+                     {"removed": len(removed), "requests_removed": requests_removed, "content_removed": content_removed,
+                      "care_removed": care_removed, "saved_results_removed": len(synthetic_ids)})
     db.commit()
     return CleanupOut(removed=sorted(removed), skipped_protected=sorted(protected), requests_removed=requests_removed,
-                      content_removed=content_removed, care_removed=care_removed)
+                      content_removed=content_removed, care_removed=care_removed, saved_results_removed=len(synthetic_ids))
+
+
+def _fixtures_only_here(runtime: Runtime) -> None:
+    if not runtime.settings.accepts_qa_fixtures:
+        raise HTTPException(status_code=404, detail="Test documents are only offered on a local test stack.")
+
+
+@router.get("/knowledge-fixtures", response_model=list[QaFixtureOut])
+def list_knowledge_fixtures(runtime: Runtime = Depends(get_runtime)) -> list[QaFixtureOut]:
+    """Documents VEYE made up for testing uploads. Downloaded and then uploaded
+    like any other, they are the only ones a test stack takes for synthetic.
+    None anywhere else."""
+    if not runtime.settings.accepts_qa_fixtures:
+        return []
+    return [QaFixtureOut(name=f.name, filename=f.filename, suggested_title=f"{TITLE_PREFIX}: {f.name.split('-')[0]}", question=f.question, expects=f.expects)
+            for f in fixtures().values()]
+
+
+@router.get("/knowledge-fixtures/{name}")
+def download_knowledge_fixture(name: str, runtime: Runtime = Depends(get_runtime)) -> Response:
+    _fixtures_only_here(runtime)
+    fixture = fixtures().get(name)
+    if fixture is None:
+        raise HTTPException(status_code=404, detail="There is no such test document.")
+    return Response(content=fixture.data, media_type=fixture.content_type,
+                    headers={"Content-Disposition": f'attachment; filename="{fixture.filename}"', "Cache-Control": "no-store"})

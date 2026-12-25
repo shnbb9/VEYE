@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
 import { MemberAvatar } from "@/components/member/member-avatar";
+import { DeleteProfile } from "@/components/member/delete-profile";
+import { PrivacyChoices } from "@/components/member/privacy-choices";
 import { useSession } from "@/components/session";
 import {
   cancelEmailChange,
@@ -18,36 +21,61 @@ import {
   type Account,
   type MemberSession,
 } from "@/lib/auth-api";
-import {
-  declineHealthPermission,
-  getHealthPermission,
-  grantHealthPermission,
-  revokeHealthPermission,
-  type HealthPermission,
-  type HealthPermissionEvent,
-} from "@/lib/member-api";
-import { exportUrl, removePhoto, updateProfile, uploadPhoto } from "@/lib/member-api";
+import { exportUrl, myOriginalPhotoUrl, recropPhoto, removePhoto, updateProfile, uploadPhoto, type PhotoCrop } from "@/lib/member-api";
+import dynamic from "next/dynamic";
 
 /* The approved Settings view (build/dashboard.html, #view-settings): four
    numbered cards. Profile, photo and security are backed by the account
    service and persist on the server; controls the application does not
    implement yet say so instead of saving to the browser as the prototype did. */
 
+// The API's own limits, checked here first so a wrong file is named before
+// anything is uploaded (the API checks again, from the bytes).
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PHOTO_MAX_BYTES = 10_000_000;
+
+const AvatarCropDialog = dynamic(() => import("@/components/avatar-crop-dialog").then((m) => m.AvatarCropDialog), { ssr: false });
+
 export default function SettingsPage() {
+  return <Suspense fallback={null}><SettingsView /></Suspense>;
+}
+
+function SettingsView() {
   const session = useSession();
+  const router = useRouter();
+  const params = useSearchParams();
   const toast = useToast();
   const account = session.member;
+  // null until the API answers. A failed load stays null with prefsFailed set:
+  // the switch is then disabled and says so, never shown as a guessed "on".
   const [preferences, setPreferences] = useState<Record<string, boolean> | null>(null);
-  const [busy, setBusy] = useState<"verify" | "password" | "profile" | "photo" | null>(null);
+  const [prefsFailed, setPrefsFailed] = useState(false);
+  const [busy, setBusy] = useState<"verify" | "profile" | "photo" | null>(null);
   const [note, setNote] = useState("");
   const [profileNote, setProfileNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [form, setForm] = useState({ first_name: "", last_name: "", phone: "", postal_code: "" });
   const [dirty, setDirty] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [cropping, setCropping] = useState<{ src: string; file?: File; initial?: PhotoCrop } | null>(null);
 
   useEffect(() => {
-    getNotificationPreferences().then((result) => setPreferences(result.preferences)).catch(() => setPreferences({}));
+    loadPreferences();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The emailed "Review sharing request" link lands here (architecture V2
+  // §4.4): /app/settings?section=privacy&request=<ref>. The member is signed
+  // in by now (the portal guard saw to that); the reference only says which
+  // request to open, on the dedicated consent screen.
+  const section = params.get("section");
+  const requestRef = params.get("request");
+  useEffect(() => {
+    if (section === "privacy" && requestRef) {
+      router.replace(`/app/sharing-request?request=${encodeURIComponent(requestRef)}`);
+      return;
+    }
+    if (section === "privacy") document.getElementById("privacy")?.scrollIntoView({ block: "start" });
+  }, [section, requestRef, router]);
 
   // Fill the form from the account once (and again after a save refreshes it).
   useEffect(() => {
@@ -67,18 +95,9 @@ export default function SettingsPage() {
     } finally { setBusy(null); }
   }
 
-  async function changePassword() {
-    if (!account) return;
-    setBusy("password");
-    try {
-      const result = await forgotPassword(account.email);
-      const delivery = result.delivery;
-      setNote(delivery && delivery.status !== "sent"
-        ? `The password-change link could not be sent: ${delivery.detail ?? "mail service unavailable"}.`
-        : "A password-change link has been emailed to you. It works once and expires in 30 minutes.");
-    } catch (reason) {
-      setNote(reason instanceof Error ? reason.message : "The password-change link could not be sent.");
-    } finally { setBusy(null); }
+  function loadPreferences() {
+    setPrefsFailed(false);
+    getNotificationPreferences().then((result) => setPreferences(result.preferences)).catch(() => setPrefsFailed(true));
   }
 
   async function toggleEmailUpdates(enabled: boolean) {
@@ -104,21 +123,37 @@ export default function SettingsPage() {
     } finally { setBusy(null); }
   }
 
-  async function choosePhoto(file: File | undefined) {
+  // A chosen file opens the circular crop editor first; nothing is uploaded
+  // until the person saves the square they want (owner request, 15 Nov 2026).
+  function choosePhoto(file: File | undefined) {
+    if (fileRef.current) fileRef.current.value = "";
     if (!file) return;
-    setBusy("photo");
     setProfileNote(null);
-    try {
-      await uploadPhoto(file);
-      await session.refresh();
-      setProfileNote({ tone: "ok", text: "Profile photo updated." });
-      toast.flash("Profile photo updated");
-    } catch (reason) {
-      setProfileNote({ tone: "error", text: reason instanceof Error ? reason.message : "The photo could not be saved." });
-    } finally {
-      setBusy(null);
-      if (fileRef.current) fileRef.current.value = "";
-    }
+    if (!PHOTO_TYPES.includes(file.type)) { setProfileNote({ tone: "error", text: "Please choose a JPG, PNG or WebP image." }); return; }
+    if (file.size > PHOTO_MAX_BYTES) { setProfileNote({ tone: "error", text: "The photo is too large. Please use an image under 10 MB." }); return; }
+    setCropping({ src: URL.createObjectURL(file), file });
+  }
+
+  function adjustPhoto() {
+    if (!account?.photo_version || !account.photo_crop) return;
+    const { x, y, size } = account.photo_crop;
+    setProfileNote(null);
+    setCropping({ src: myOriginalPhotoUrl(account.photo_version), initial: { x, y, size } });
+  }
+
+  useEffect(() => () => { if (cropping?.file) URL.revokeObjectURL(cropping.src); }, [cropping]);
+
+  function closeCropper() {
+    setCropping(null);
+  }
+
+  async function saveCrop(square: PhotoCrop) {
+    if (!cropping) return;
+    if (cropping.file) await uploadPhoto(cropping.file, square); else await recropPhoto(square);
+    await session.refresh();
+    closeCropper();
+    setProfileNote({ tone: "ok", text: "Profile photo updated." });
+    toast.flash("Profile photo updated");
   }
 
   async function dropPhoto() {
@@ -160,14 +195,17 @@ export default function SettingsPage() {
             <div className="settings-photo-wrap">
               <MemberAvatar account={account} className="settings-photo" size="large" testId="settings-photo" />
               <input ref={fileRef} id="settingsPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden
-                     onChange={(event) => void choosePhoto(event.target.files?.[0])} data-testid="settings-photo-input" />
+                     onChange={(event) => choosePhoto(event.target.files?.[0])} data-testid="settings-photo-input" />
               <button className="settings-photo-btn" type="button" disabled={busy === "photo"} onClick={() => fileRef.current?.click()}>
                 {busy === "photo" ? "Saving…" : "Change photo"}
               </button>
+              {account.photo_version && account.photo_crop && (
+                <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={adjustPhoto} data-testid="settings-photo-adjust">Adjust photo</button>
+              )}
               {account.photo_version && (
                 <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={() => void dropPhoto()}>Remove photo</button>
               )}
-              <p className="settings-photo-hint">JPG, PNG or WebP<br />up to 2 MB</p>
+              <p className="settings-photo-hint">JPG, PNG or WebP<br />up to 10 MB</p>
             </div>
             <div className="settings-fields">
               <label>First name<input type="text" value={form.first_name} onChange={field("first_name")} autoComplete="given-name" required maxLength={120} data-testid="settings-first-name" /></label>
@@ -186,23 +224,35 @@ export default function SettingsPage() {
               </button>
             </div>
           </form>
+          {cropping && (
+            <AvatarCropDialog src={cropping.src} initial={cropping.initial} primaryClass="btn-primary" secondaryClass="btn-ghost"
+                              title={cropping.file ? "Crop your new photo" : "Adjust your photo"} saveLabel="Save photo"
+                              onCancel={closeCropper} onSave={saveCrop} />
+          )}
           {profileNote && <p className={`settings-help settings-note${profileNote.tone === "error" ? " settings-note--error" : ""}`} role="status" data-testid="settings-profile-note">{profileNote.text}</p>}
           {!account.email_verified && (
             <div className="settings-profile-actions">
-              <button className="settings-save" type="button" onClick={() => void resend()} disabled={busy === "verify"}>
+              <button className="settings-save" type="button" onClick={() => void resend()} disabled={busy === "verify"} data-testid="settings-resend-verification">
                 {busy === "verify" ? "Sending…" : "Resend verification email"} <span aria-hidden="true">&rarr;</span>
               </button>
             </div>
           )}
+          {note && <p className="settings-help settings-note" role="status" data-testid="settings-verify-note">{note}</p>}
         </section>
 
         <section className="settings-card fade-in d2">
           <div className="settings-card__head"><div><span className="settings-kicker">Preferences</span><h2>Notifications</h2></div><span className="settings-card__mark">02</span></div>
-          <label className="settings-toggle">
-            <span><b>Email updates</b><small>Occasional updates about your Veye journey</small></span>
-            <input type="checkbox" checked={preferences?.welcome ?? true} disabled={preferences === null} onChange={(event) => void toggleEmailUpdates(event.target.checked)} />
+          <label className={`settings-toggle${prefsFailed ? " is-unavailable" : ""}`}>
+            <span><b>Email updates</b><small>{prefsFailed ? "This setting could not be loaded, so it cannot be changed just now." : "Occasional updates about your Veye journey"}</small></span>
+            <input type="checkbox" checked={preferences?.welcome === true} disabled={preferences === null} onChange={(event) => void toggleEmailUpdates(event.target.checked)} data-testid="email-updates" />
             <i aria-hidden="true" />
           </label>
+          {prefsFailed && (
+            <p className="settings-help" role="alert" data-testid="email-updates-failed">
+              Your email preference could not be loaded.{" "}
+              <button className="settings-photo-remove" type="button" onClick={loadPreferences}>Try again</button>
+            </p>
+          )}
           <label className="settings-toggle is-unavailable">
             <span><b>Tracker reminders</b><small>Not connected yet — reminders arrive with the tracker release</small></span>
             <input type="checkbox" disabled />
@@ -218,127 +268,26 @@ export default function SettingsPage() {
 
         <section className="settings-card fade-in d3">
           <div className="settings-card__head"><div><span className="settings-kicker">Veye Companion</span><h2>Personalisation</h2></div><span className="settings-card__mark">03</span></div>
-          <p className="settings-help">Sprout addresses you by your first name, which Veye adds to each reply itself — your name, email and contact details are never sent to the language model. Proactive suggestions are not connected yet.</p>
+          <p className="settings-help">Sprout addresses you by your first name, which Veye adds to each reply itself — your name, email and contact details are never sent to the language model. Proactive suggestions are not connected yet. Whether Sprout may use your health information is your choice, under <a className="settings-inline" href="#privacy">Your privacy choices</a>.</p>
           <Link className="settings-outline" href="/app/companion">Open Sprout <span aria-hidden="true">&rarr;</span></Link>
         </section>
 
-        <HealthSharingSection />
+        <PrivacyChoices />
 
         <SecuritySection account={account} onEmailChangeRequested={() => void session.refresh()} />
+
+        {/* Privacy & your data (architecture V2 §6): a copy of everything, and
+            permanent deletion — which is not the same as being deactivated. */}
+        <section className="settings-card fade-in d4" id="your-data" data-testid="settings-your-data">
+          <div className="settings-card__head"><div><span className="settings-kicker">Privacy</span><h2>Your data</h2></div><span className="settings-card__mark">06</span></div>
+          <p className="settings-help">Download a copy of everything you have entered and been given. Deleting your member profile removes it and all of its data for good.</p>
+          <a className="settings-outline" href={exportUrl()} download data-testid="settings-export">Download my data (JSON) <span aria-hidden="true">&rarr;</span></a>
+          <DeleteProfile />
+        </section>
       </div>
     </>
   );
 }
-
-/* Health Data Sharing Permission — the member's decision, and the only place
-   it can be made. The Veye team can ask from the console; nothing they do
-   there changes what is below. Withdrawing takes effect on their very next
-   request, because the API reads this state each time rather than caching it. */
-function HealthSharingSection() {
-  const [permission, setPermission] = useState<HealthPermission | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const toast = useToast();
-
-  useEffect(() => {
-    getHealthPermission().then(setPermission).catch((reason) =>
-      setError(reason instanceof Error ? reason.message : "Your sharing setting could not be loaded."));
-  }, []);
-
-  async function act(run: () => Promise<HealthPermission>, said: string) {
-    setBusy(true); setError("");
-    try {
-      setPermission(await run());
-      toast.flash(said);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That could not be saved.");
-    } finally { setBusy(false); }
-  }
-
-  const asked = permission?.state === "requested";
-  const sharing = permission?.shares_health_data === true;
-
-  return (
-    <section className="settings-card fade-in d4" data-testid="health-sharing">
-      <div className="settings-card__head">
-        <div><span className="settings-kicker">Your health records</span><h2>Sharing with the Veye team</h2></div>
-        <span className="settings-card__mark">04</span>
-      </div>
-
-      {error && <p className="chat-error" role="alert">{error}</p>}
-      {!permission && !error && <p className="settings-help">Loading…</p>}
-
-      {permission && (
-        <>
-          <p className="settings-help" data-testid="health-sharing-state">
-            <strong>{permission.state_label}.</strong>{" "}
-            {sharing
-              ? "The Veye team can open your saved results while they are helping you."
-              : "Nobody at Veye can open your saved results."}
-          </p>
-          <p className="settings-help">{permission.explanation}</p>
-
-          {asked && permission.requested_by_name && (
-            <p className="settings-help" data-testid="health-sharing-asked">
-              {permission.requested_by_name} asked on {shortDate(permission.requested_at)}.
-            </p>
-          )}
-
-          <div className="settings-profile-actions">
-            {!sharing && (
-              <button className="settings-save" type="button" disabled={busy}
-                      onClick={() => void act(grantHealthPermission, "Your results are now shared with the Veye team")}
-                      data-testid="health-sharing-grant">
-                {busy ? "Saving…" : asked ? "Share my results" : "Start sharing"}
-              </button>
-            )}
-            {asked && (
-              <button className="settings-outline" type="button" disabled={busy}
-                      onClick={() => void act(declineHealthPermission, "Your results stay private")}
-                      data-testid="health-sharing-decline">
-                Not now
-              </button>
-            )}
-            {sharing && (
-              <button className="settings-outline" type="button" disabled={busy}
-                      onClick={() => void act(revokeHealthPermission, "Sharing has stopped")}
-                      data-testid="health-sharing-revoke">
-                {busy ? "Saving…" : "Stop sharing"}
-              </button>
-            )}
-          </div>
-
-          {permission.events.length > 0 && (
-            <>
-              <p className="settings-help" style={{ marginTop: 18 }}><strong>What has happened</strong></p>
-              <ul className="settings-session-list" data-testid="health-sharing-history">
-                {permission.events.slice().reverse().map((event) => (
-                  <li key={event.id}>
-                    {describeEvent(event)} &middot; {shortDate(event.created_at)}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-function describeEvent(event: HealthPermissionEvent): string {
-  switch (event.to_state) {
-    case "requested": return `${event.actor_name || "The Veye team"} asked to see your results`;
-    case "granted": return "You started sharing your results";
-    case "declined": return "You chose not to share";
-    case "revoked": return "You stopped sharing";
-    default: return event.to_state;
-  }
-}
-
-const shortDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
-
 
 /* Security — the member's own credentials and sessions. Everything here acts
    on the signed-in account only, and the member always proves who they are
@@ -426,7 +375,7 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
 
   return (
     <section className="settings-card fade-in d4" data-testid="settings-security">
-      <div className="settings-card__head"><div><span className="settings-kicker">Security</span><h2>Sign-in details</h2></div><span className="settings-card__mark">04</span></div>
+      <div className="settings-card__head"><div><span className="settings-kicker">Security</span><h2>Sign-in details</h2></div><span className="settings-card__mark">05</span></div>
 
       {/* Password */}
       {open === "password" ? (
@@ -518,7 +467,6 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
         </div>
       )}
 
-      <a className="settings-outline" href={exportUrl()} download data-testid="settings-export">Download my data (JSON) <span aria-hidden="true">&rarr;</span></a>
       {/* The approved destination for a member sign-out is the public site. */}
       <button className="settings-outline" type="button" onClick={() => void session.signOut("member", "/")}>Sign out <span aria-hidden="true">&rarr;</span></button>
       {note && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role="status" data-testid="security-note">{note.text}</p>}

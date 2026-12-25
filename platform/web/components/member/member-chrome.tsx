@@ -2,20 +2,31 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MemberAvatar } from "@/components/member/member-avatar";
 import { MEMBER_NAV, activeNavKey, type NavKey } from "@/components/member/member-nav";
 import { NavIcon } from "@/components/member/nav-icons";
+import { ScreenStyles } from "@/components/screen-styles";
+import { MemberSkeleton } from "@/components/skeleton";
 import { RequirePortal, useSession } from "@/components/session";
+import { usePageFade } from "@/components/use-page-fade";
+import { recordActivity } from "@/lib/member-api";
 
 /* Member application chrome, ported from the approved consumer prototype
-   (build/dashboard.html): the 22px green strip, the 208px white sidebar with
-   its traced icon rail, and the cream main canvas with the white action pill.
+   (build/dashboard.html): the 22px green strip, the white sidebar (208px of
+   content plus a 6px scrollbar gutter, since 15 Nov 2026) with its traced
+   icon rail, and the cream main canvas with the white action pill.
    The stylesheet is the prototype's own <style> block copied verbatim to
    /member-css/dashboard.css, so every class name below is the prototype's. */
 
 const MEMBER_FONTS =
   "https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Nunito+Sans:wght@300;400;500;600;700;800;900&family=DM+Mono:wght@400;500&family=Kumbh+Sans:wght@200;300;400;500;600;700&family=Teachers:wght@400;500;600&display=swap";
+
+/* The bell is not connected yet, so it must not say that nothing is waiting:
+   replies from Veye and a request to share can be (UAT row 14, 24 Dec 2026).
+   It says where each one is instead. */
+const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);
@@ -39,6 +50,13 @@ export function useToast(): ToastApi {
 }
 
 function Toast({ message }: { message: string }) {
+  // The words stay while the toast fades: it used to empty first and fade a blank pill.
+  const [words, setWords] = useState("");
+  useEffect(() => {
+    if (message) { setWords(message); return; }
+    const timer = setTimeout(() => setWords(""), 200);
+    return () => clearTimeout(timer);
+  }, [message]);
   return (
     <div
       id="veyeToast"
@@ -48,37 +66,58 @@ function Toast({ message }: { message: string }) {
         position: "fixed", bottom: 24, right: 24, background: "var(--brand-green)", color: "white",
         padding: "10px 18px", borderRadius: 8, fontFamily: "Nunito Sans, sans-serif", fontSize: 13,
         fontWeight: 700, boxShadow: "0 10px 24px rgba(141,196,18,0.36)", zIndex: 300,
-        opacity: message ? 1 : 0, transition: "opacity .25s ease", pointerEvents: "none",
+        opacity: message ? 1 : 0, transform: message ? "none" : "translateY(6px)",
+        transition: "opacity .18s ease, transform .18s ease", pointerEvents: "none",
       }}
     >
-      {message}
+      {message || words}
     </div>
   );
 }
 
 export function MemberChrome({ children }: { children: ReactNode }) {
   return (
-    <RequirePortal portal="member" fallback={<SigningIn />}>
-      <MemberFrame>{children}</MemberFrame>
-    </RequirePortal>
+    <ScreenStyles sheets={MEMBER_SHEETS} fonts={MEMBER_FONTS} waiting={<MemberSkeleton />}>
+      <RequirePortal portal="member" fallback={<SigningIn />}>
+        <MemberFrame>{children}</MemberFrame>
+      </RequirePortal>
+    </ScreenStyles>
   );
 }
 
 function SigningIn() {
-  return (
-    <>
-      <link rel="stylesheet" href="/member-css/dashboard.css" />
-      <div className="top-strip" />
-      <p style={{ fontFamily: "Nunito Sans, sans-serif", color: "var(--body-text-light)", padding: "40px 32px" }}>Opening your dashboard…</p>
-    </>
-  );
+  return <MemberSkeleton />;
 }
 
 function MemberFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const active: NavKey | null = activeNavKey(pathname);
+  // The prototype keeps the sidebar on the screen the member came from: the
+  // Health Number opened from the dashboard leaves Dashboard highlighted
+  // (openSubView never moves the active link). Read from the address after
+  // each navigation, so no search-param hook holds up the frame.
+  const [fromDashboard, setFromDashboard] = useState(false);
+  useEffect(() => {
+    setFromDashboard(new URLSearchParams(window.location.search).get("from") === "dashboard");
+  }, [pathname]);
+  const active: NavKey | null = pathname === "/app/progress/health-number" && fromDashboard ? "dashboard" : activeNavKey(pathname);
   const toast = useToastState();
   const session = useSession();
+  useEffect(() => { void recordActivity(); }, []);
+
+  const view = useRef<HTMLDivElement>(null);
+  usePageFade(view, pathname ?? "");
+
+  // Phones (<=600px, member.css) hide the icon rail and open the full labelled
+  // sidebar as a drawer from the bar's menu button (owner, 24 Dec 2026). The
+  // drawer closes on every navigation, on Escape and on the scrim.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setNavOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
 
   async function logOut() {
     // End the MEMBER session on the server, then a full navigation to the
@@ -88,16 +127,10 @@ function MemberFrame({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={toast}>
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      <link href={MEMBER_FONTS} rel="stylesheet" />
-      <link rel="stylesheet" href="/member-css/dashboard.css" />
-      <link rel="stylesheet" href="/member-css/member.css" />
-
       <div className="top-strip" />
 
-      <div className="app">
-        <aside className="sidebar">
+      <div className={`app${navOpen ? " is-nav-open" : ""}`}>
+        <aside className="sidebar" id="memberSidebar" aria-label="Member menu">
           <Link href="/" className="sidebar-logo" title="Back to site">
             <img src="/VeyeLogo.png" alt="Veye" className="sidebar-logo-img" />
           </Link>
@@ -122,13 +155,22 @@ function MemberFrame({ children }: { children: ReactNode }) {
             </button>
           </div>
         </aside>
+        {navOpen && <button type="button" className="nav-scrim" aria-label="Close the menu" onClick={() => setNavOpen(false)} />}
 
-        <main className="main">
+        {/* Sprout keeps its bar and heading still and scrolls only the conversation
+            (owner, 24 Dec 2026); every other page scrolls as a page. */}
+        <main className={`main${pathname?.startsWith("/app/companion") ? " main--chat" : ""}`}>
           <header className="topbar">
+            <button type="button" className="icon-btn nav-toggle" aria-label={navOpen ? "Close the menu" : "Open the menu"}
+                    aria-expanded={navOpen} aria-controls="memberSidebar" onClick={() => setNavOpen((open) => !open)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
             <div className="topbar-actions">
-              <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash("Notifications are not connected yet — nothing is waiting for you")}>
+              <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash(BELL_NOTE)}>
                 <NavIcon name="bell" />
-                <span className="badge-dot" />
+                {/* No unread dot while notifications are not connected: it told
+                    every member something was waiting when nothing was (UAT
+                    22 Dec 2026). It comes back with the feature. */}
               </button>
               <Link className="icon-btn" href="/app/companion" aria-label="Open Veye Companion chat">
                 <NavIcon name="chat" />
@@ -143,7 +185,11 @@ function MemberFrame({ children }: { children: ReactNode }) {
           </header>
 
           <section className="content">
-            <div className="view active">{children}</div>
+            {/* The prototype's one view-specific compound rule is
+                `.view.view-bot.active` (the Companion fills the content area so
+                the chat fits without page scroll); the wrapper carries
+                view-bot there so that rule applies. */}
+            <div ref={view} className={`view active${pathname?.startsWith("/app/companion") ? " view-bot" : ""}`}>{children}</div>
           </section>
         </main>
       </div>

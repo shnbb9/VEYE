@@ -20,6 +20,14 @@ class FeedbackOut(BaseModel):
     submitted_at: datetime
 
 
+class SuggestedActionOut(BaseModel):
+    """A button. `type` and `target` are the application's own names for its
+    screens; the browser maps them to a route and ignores one it does not know."""
+    type: str
+    target: str | None = None
+    label: str
+
+
 class MessageOut(BaseModel):
     id: UUID
     role: str
@@ -27,6 +35,7 @@ class MessageOut(BaseModel):
     outcome: str | None
     sources: list[SourceOut] = []
     feedback: FeedbackOut | None = None
+    actions: list[SuggestedActionOut] = []
     created_at: datetime
 
 
@@ -35,7 +44,15 @@ class ConversationOut(BaseModel):
     started_at: datetime
     message_count: int
     flagged: bool
+    # The newest PAGE_SIZE messages, oldest first; `has_earlier` says there
+    # are more before them (GET .../conversations/{id}/messages?before=).
     messages: list[MessageOut]
+    has_earlier: bool = False
+
+
+class MessagePageOut(BaseModel):
+    messages: list[MessageOut]
+    has_earlier: bool
 
 
 class QuickPromptOut(BaseModel):
@@ -52,6 +69,9 @@ class CompanionSessionOut(BaseModel):
     conversation: ConversationOut
     provider: str
     model: str | None
+    # False: Sprout answers only from fixed words until the address is proved,
+    # so the screen can say so before anybody types.
+    email_verified: bool = True
 
 
 class AskRequest(BaseModel):
@@ -78,6 +98,12 @@ class AskResponse(BaseModel):
     safety_result: str | None
     trace_id: str | None
     personalized: bool
+    # What happened to the member's health information: used, off (their
+    # Sprout choice), restricted (on, but not in this environment) or none.
+    health_context: str = "none"
+    actions: list[SuggestedActionOut] = []
+    # How worried the fixed rules were about this message, if at all.
+    safety_level: str | None = None
 
 
 class FeedbackRequest(BaseModel):

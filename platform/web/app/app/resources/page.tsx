@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { DevelopmentNote } from "@/components/member/published-copy";
 import { getPublishedCare, type MemberCareItem } from "@/lib/api";
 import { useToast } from "@/components/member/member-chrome";
 
@@ -18,11 +19,16 @@ const APPROVED_CARDS = [
 
 export default function ResourcesPage() {
   const [published, setPublished] = useState<MemberCareItem[]>([]);
+  // A failed load is not "nothing published": the cards then say their state
+  // is unknown, and the page offers to ask again.
+  const [loadFailed, setLoadFailed] = useState(false);
   const toast = useToast();
 
-  useEffect(() => {
-    getPublishedCare("resource").then(setPublished).catch(() => setPublished([]));
+  const load = useCallback(() => {
+    setLoadFailed(false);
+    getPublishedCare("resource").then(setPublished).catch(() => setLoadFailed(true));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   const cards = [
     ...APPROVED_CARDS.map((card) => ({ ...card, item: published.find((p) => p.title === card.title) ?? null })),
@@ -33,13 +39,19 @@ export default function ResourcesPage() {
     <div className="view-resources">
       <h1 className="fd-title">Resources</h1>
       <p className="dev-note">Resources are in development.</p>
+      {loadFailed && (
+        <p className="dev-note" role="alert" data-testid="resources-load-failed">
+          Published resources could not be loaded just now.{" "}
+          <button className="res-btn" type="button" onClick={load}>Try again</button>
+        </p>
+      )}
       <div className="res-layout">
         <div className="res-grid">
           {cards.map((card) => {
             const live = card.item?.external_url ?? null;
             return (
               <article className="res-card" key={card.title}>
-                <div className="res-card__meta"><img className="res-card__icon" src="/assets/web/img/nav-resources.png" alt="" /><span className="res-card__status">{live ? "Published" : "In development"}</span></div>
+                <div className="res-card__meta"><img className="res-card__icon" src="/assets/web/img/nav-resources.png" alt="" /><span className="res-card__status">{live ? "Published" : loadFailed ? "Could not load" : "In development"}</span></div>
                 <h2>{card.title}</h2>
                 <p>{card.item?.description || card.description}</p>
                 {live
@@ -63,7 +75,7 @@ export default function ResourcesPage() {
         </aside>
       </div>
       <p className="sr-only" id="resSoonNote">This section is coming soon and cannot be opened yet.</p>
-      <p className="dev-more">Under development &mdash; more coming.</p>
+      <DevelopmentNote />
     </div>
   );
 }

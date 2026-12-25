@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, Integer, JSON, String, Text
+from sqlalchemy import Boolean, Index, DateTime, Float, Integer, JSON, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,7 @@ class AiTraceEvent(Base):
     `conversation_id`/`message_id` are internal review links only."""
 
     __tablename__ = "ai_trace_events"
+    __table_args__ = (Index("ix_ai_trace_events_created_at", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     trace_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
@@ -37,5 +38,7 @@ class AiTraceEvent(Base):
     top_retrieval_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     feedback: Mapped[str | None] = mapped_column(String(24), nullable=True)
     error_category: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    # From a demo or test account; None where nobody recorded it.
+    is_synthetic: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     exporters: Mapped[str] = mapped_column(Text, nullable=False, default="")
     payload: Mapped[dict] = mapped_column(JsonType, nullable=False)

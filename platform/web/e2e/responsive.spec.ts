@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADITYA, ADMIN } from "./fixtures/accounts";
-import { adminSignIn, expectAdminHome, expectMemberDashboard, expectNoHorizontalOverflow, memberSignIn, open } from "./fixtures/helpers";
+import { adminSignIn, cancelledPrefetch, expectAdminHome, expectMemberDashboard, expectNoHorizontalOverflow, memberSignIn, open } from "./fixtures/helpers";
 
 /* Responsive acceptance at the four agreed widths: no console errors and no
    horizontal page overflow on the public, member and admin screens a beta
@@ -13,11 +13,20 @@ const WIDTHS = [
   { name: "768", width: 768, height: 1024 },
   { name: "390", width: 390, height: 844 },
 ];
-const PUBLIC = ["/", "/why-veye", "/about", "/help", "/pricing", "/login", "/signup", "/onboarding"];
+const PUBLIC = ["/", "/why-veye", "/about", "/help", "/pricing", "/login", "/signup", "/onboarding",
+  // Architecture V2: the emailed saved-result link and the deletion status page.
+  "/saved-result", "/account-deleted"];
 /** The pages that carry the public navigation; the auth screens use AuthFrame. */
 const MARKETING = ["/", "/why-veye", "/about", "/help", "/pricing"];
-const MEMBER = ["/app", "/app/progress", "/app/progress/health-assessment", "/app/progress/simple-quiz", "/app/mood", "/app/food-diary", "/app/food-choices", "/app/companion", "/app/fitness", "/app/supplements", "/app/resources", "/app/settings"];
-const ADMIN_PAGES = ["/admin", "/admin/members", "/admin/assessments", "/admin/care", "/admin/requests", "/admin/content", "/admin/insights", "/admin/settings", "/admin/companion/conversations", "/admin/companion/settings/guided-experiences"];
+const MEMBER = ["/app", "/app/progress", "/app/progress/health-assessment", "/app/progress/simple-quiz", "/app/mood", "/app/food-diary", "/app/food-choices", "/app/companion", "/app/fitness", "/app/supplements", "/app/resources", "/app/settings",
+  "/app/sharing-request", "/app/saved-result"];
+const ADMIN_PAGES = ["/admin", "/admin/members", "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/finance?tab=plans", "/admin/assessments", "/admin/care", "/admin/requests", "/admin/content", "/admin/insights", "/admin/settings", "/admin/companion/conversations", "/admin/companion/settings/guided-experiences",
+  "/admin/members/prospects", "/admin/members/deletions", "/admin/care/fitness-library",
+  // Added 15 Nov 2026: Knowledge Sources ran 55px past a 390px screen and the
+  // settings sections squeezed their row controls, and this list never
+  // visited them.
+  "/admin/companion/knowledge-sources", "/admin/companion/feedback", "/admin/companion/settings",
+  "/admin/settings?section=product", "/admin/settings?section=administrators", "/admin/settings?section=features"];
 
 /** Headings must step down one level at a time, in document order.
  *
@@ -45,6 +54,14 @@ async function expectEveryControlIsNamed(page: Page, path: string) {
       const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30);
       return `${el.tagName.toLowerCase()}${cls}${text ? ` (text: ${text})` : ""}`;
     };
+    // The text a person can see, node by node. `innerText` is empty in WebKit for
+    // unselectable text, which is perfectly visible; hidden text still counts as none.
+    const shown = (node: Element): string => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let text = "";
+      while (walker.nextNode()) if (walker.currentNode.parentElement?.checkVisibility({ visibilityProperty: true })) text += walker.currentNode.nodeValue ?? "";
+      return text.trim();
+    };
     for (const el of document.querySelectorAll('button, a[href], input:not([type="hidden"]), select, textarea, [role="button"]')) {
       if (el.closest('[aria-hidden="true"]')) continue;
       const style = getComputedStyle(el);
@@ -57,7 +74,7 @@ async function expectEveryControlIsNamed(page: Page, path: string) {
       const by = el.getAttribute("aria-labelledby");
       const name = (el.getAttribute("aria-label") ?? "").trim()
         || (el.getAttribute("title") ?? "").trim()
-        || (el as HTMLElement).innerText.trim()
+        || shown(el)
         || labelled.trim()
         || (by ? (document.getElementById(by)?.innerText ?? "").trim() : "")
         || (el.getAttribute("placeholder") ?? "").trim()
@@ -88,7 +105,7 @@ async function expectHeadingOrder(page: Page, path: string) {
 function watchConsole(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (message) => { if (message.type() === "error" && !/hmr|favicon|ERR_CONNECTION_REFUSED.*ws/i.test(message.text())) errors.push(message.text()); });
-  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  page.on("pageerror", (error) => { if (!cancelledPrefetch(page, error.message)) errors.push(`pageerror: ${error.message}`); });
   return errors;
 }
 
@@ -131,6 +148,35 @@ for (const size of WIDTHS) {
       }
       expect(errors).toEqual([]);
     });
+
+    // Below 768px the console's stylesheet hides the tab strip and shows a
+    // labelled section selector instead. The selector was never rendered, so
+    // a phone had no way between the sections of 17 screens (15 Nov 2026).
+    if (size.width <= 768) {
+      test(`admin sections are reachable from the section selector`, async ({ page }) => {
+        await adminSignIn(page, ADMIN.email, ADMIN.password);
+        await expectAdminHome(page);
+        await open(page, "/admin/settings");
+        await expect(page.locator(".subnav")).toBeHidden();
+        const picker = page.getByRole("combobox", { name: "Section" });
+        await expect(picker).toBeVisible();
+        await picker.selectOption({ label: "Product settings" });
+        await expect(page).toHaveURL(/section=product/);
+        await expect(page.getByTestId("support-email-input")).toBeVisible();
+
+        await open(page, "/admin/companion/conversations");
+        await page.getByRole("combobox", { name: "Section" }).selectOption({ label: "Knowledge Sources" });
+        await expect(page).toHaveURL(/\/admin\/companion\/knowledge-sources/);
+        await expectNoHorizontalOverflow(page);
+
+        if (size.width <= 640) {
+          // A row's control takes the whole row, not the 40px icon column.
+          await open(page, "/admin/settings?section=product");
+          const box = await page.getByTestId("retention-apply").boundingBox();
+          expect(box?.width ?? 0, "a row control was squeezed into the icon column").toBeGreaterThan(120);
+        }
+      });
+    }
 
     test(`admin pages`, async ({ page }) => {
       const errors = watchConsole(page);

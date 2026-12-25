@@ -23,7 +23,9 @@ from fastapi.testclient import TestClient
 from app.main import app
 from tests.route_table import MEMBER_GUARD, OPTIONAL_GUARD, routes as _routes
 
-ROW_REFERENCE_PARAMS = {"meal_id", "day_id", "message_id", "member_ref"}
+# `ref` (V2 §4.4): the emailed health-sharing request reference — matched only
+# against the signed-in member's own open request.
+ROW_REFERENCE_PARAMS = {"meal_id", "day_id", "message_id", "member_ref", "ref", "conversation_id"}
 # Path parameters that are not references to a stored row: a content group, a
 # guided-flow key, a care kind, a calendar date. None of them can address
 # another member's data, because the member is still taken from the session.
@@ -51,9 +53,20 @@ COVERED_HERE = {
     ("GET", "/api/v1/members/{member_ref}/simple-quiz"),
 }
 COVERED_ELSEWHERE = {
+    # test_health_sharing_requests.py::test_the_emailed_link_only_identifies_the_request —
+    # another member, holding an open request of their own, gets 404 for this one.
+    ("GET", "/api/v1/members/me/health-permission/request/{ref}"),
     # test_phase1_beta.py::test_mood_and_diary_are_isolated_between_members
     ("PUT", "/api/v1/members/me/food-diary/{meal_id}"),
     ("DELETE", "/api/v1/members/me/food-diary/{meal_id}"),
+    # test_meal_photos.py::test_another_member_can_neither_see_nor_change_my_meal_photo
+    ("GET", "/api/v1/members/me/food-diary/{meal_id}/photo"),
+    ("PUT", "/api/v1/members/me/food-diary/{meal_id}/photo"),
+    ("DELETE", "/api/v1/members/me/food-diary/{meal_id}/photo"),
+    ("POST", "/api/v1/members/me/food-diary/{meal_id}/photo/link"),
+    # test_premortem_infra.py::test_sprout_opens_with_the_latest_fifty_and_pages_back_through_its_own_conversation —
+    # another member's conversation, or a message from another conversation, is 404.
+    ("GET", "/api/v1/companion/conversations/{conversation_id}/messages"),
 }
 
 MEMBER_PASSWORD = "IsolationProbe!2026-local"
@@ -62,8 +75,9 @@ MEMBER_PASSWORD = "IsolationProbe!2026-local"
 def _member(email: str) -> TestClient:
     http = TestClient(app)
     http.__enter__()
-    created = http.post("/api/v1/auth/sign-up", json={
-        "email": email, "first_name": "Iso", "last_name": "Probe", "password": MEMBER_PASSWORD})
+    from tests.conftest import sign_up
+
+    created = sign_up(http, email=email, first_name="Iso", last_name="Probe", password=MEMBER_PASSWORD)
     assert created.status_code == 201, created.text
     http.member_id = created.json()["account"]["member_id"]
     return http
@@ -149,6 +163,9 @@ def test_another_members_companion_message_cannot_be_given_feedback():
     a = _member("iso.c@demo.veye.test")
     b = _member("iso.d@demo.veye.test")
     try:
+        from tests.conftest import verify_member_email
+
+        verify_member_email(a)  # Sprout writes for a proved address only (24 Dec 2026)
         sent = a.post("/api/v1/companion/messages", json={"message": "What should I eat today?"})
         assert sent.status_code == 201, sent.text
         # Feedback is left on Sprout's reply — what the console's Feedback

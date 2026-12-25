@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { open } from "../fixtures/helpers";
+import { open, signUpMember } from "../fixtures/helpers";
 import { freshMember } from "../fixtures/accounts";
 
 /* Sprout's guided experiences through the real Companion screen: the
@@ -11,14 +11,8 @@ import { freshMember } from "../fixtures/accounts";
 const member = freshMember("guided");
 
 async function signUpAndOpenCompanion(page: Page) {
-  await open(page, "/signup");
-  await page.getByLabel("First name").fill(member.firstName);
-  await page.getByLabel("Last name").fill(member.lastName);
-  await page.getByLabel("Email", { exact: true }).fill(member.email);
-  await page.getByPlaceholder("Enter your password").fill(member.password);
-  await page.getByPlaceholder("Confirm your password").fill(member.password);
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/(app|onboarding)/);
+  // Signs up, verifies from Mailpit and signs in: no session comes from sign-up itself.
+  await signUpMember(page, member);
 }
 
 /** Type a reply and send it with Enter. Sending is blocked while Sprout is
@@ -44,8 +38,12 @@ test.describe.serial("Guided experiences", () => {
     // The intro decision: WHY TO / HOW TO — Cara's words, as buttons.
     const choices = page.locator("#guidedChoices");
     await expect(choices.getByRole("button", { name: /why to/i })).toBeVisible();
+    // On a phone every choice ends inside the panel, the longest one included.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => choices.evaluate((box) => [...box.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().right > box.getBoundingClientRect().right + 0.5).map((b) => b.textContent))).toEqual([]);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await choices.getByRole("button", { name: /why to/i }).click();
-    await expect(page.locator(".guided-bar")).toContainText("First-Time User · WHY TO");
+    await expect(page.locator(".guided-bar")).toContainText("Introduction to the Veye program · WHY TO");
 
     // A typed reply that maps to an option advances; nonsense asks for clarification.
     await reply(page, "hmm not sure what you mean");

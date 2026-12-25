@@ -13,4 +13,19 @@ a.btn { text-decoration: none; }
 .auth__links a { text-decoration: underline; }
 .field__input.is-invalid { border-color: #B3402F; }
 .auth__status { margin-top: 20px; font-size: 16px; line-height: 1.5; color: var(--ink); }
+/* A text-styled action inside the links line (Delete my saved result). */
+.auth__link-button { background: none; border: none; padding: 0; font: inherit; letter-spacing: inherit;
+  color: var(--green-900); text-decoration: underline; cursor: pointer; }
+.auth__link-button:disabled { opacity: .6; cursor: progress; }
+.auth__link-button:focus-visible { outline: 2px solid var(--green-900); outline-offset: 2px; }
 .pwd__opt:disabled { cursor: default; opacity: .75; }
+
+/* A reset link that did not go out. The screen computed this case and then
+   rendered it in the same neutral cream as "delivered", so the one note that
+   needed reading looked like the one that did not. (Kept here so
+   public/auth-css/auth.css stays a byte-for-byte copy of the prototype's.) */
+.pwd__proto--warn { background: #FBEDEA; border-color: #E6C3BB; color: #B3402F; }
+
+/* Phone sweep (24 Dec 2026): the show-password eye was a 22x22 target. An
+   invisible 40x40 hit area around the same icon. */
+.field__eye::before { content: ""; position: absolute; inset: -9px; }

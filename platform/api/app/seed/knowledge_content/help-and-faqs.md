@@ -48,7 +48,7 @@ Check that you are using the email address you signed up with, and that Caps Loc
 
 ### I forgot my password
 
-Use the show/hide control in the password field to confirm what you have typed. Password resets will be available from the sign-in screen; until then, email us and we will help you back in.
+Use the show/hide control in the password field to confirm what you have typed. If you still cannot sign in, choose “Forgot your password?” on the sign-in page and we will email you a link to choose a new one.
 
 ### A page will not load or looks broken
 

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, ADMIN_TWO, ADITYA, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, open, portalSessions, signUpMember, waitForMail } from "../fixtures/helpers";
+import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, open, portalSessions, signUpMember, waitForMail, waitForMailWith } from "../fixtures/helpers";
 
 /* Admin ↔ member propagation, both directions:
    - a member's Contact Us / Join Beta and a visitor's Help question land in
@@ -34,14 +34,13 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     await maya.locator("#contactMessage").fill("Is my first Health Number kept when I retake the assessment?");
     await maya.getByTestId("contact-send").click();
     await expect(maya.getByTestId("contact-dialog")).toHaveCount(0);
-    // Join Beta (Maya has no seeded request) → the card turns into a status line.
-    await maya.getByTestId("beta-join").click();
-    await expect(maya.getByTestId("beta-status")).toContainText(/Beta request sent .* New/);
+    // (The dashboard's Join Beta button was removed for prototype parity,
+    // 14 Nov 2026; Contact Us is the member's request here.)
 
     await adminSignIn(page, ADMIN.email, ADMIN.password);
     await expectAdminHome(page);
     await expect(page.getByTestId("home-requests-open")).toHaveText(/^\d+$/);
-    expect(Number(await page.getByTestId("home-requests-open").textContent())).toBeGreaterThanOrEqual(2);
+    expect(Number(await page.getByTestId("home-requests-open").textContent())).toBeGreaterThanOrEqual(1);
 
     await page.getByRole("link", { name: "Requests & Inbox" }).first().click();
     await expect(page).toHaveURL(/\/admin\/requests/);
@@ -52,6 +51,18 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     const detail = page.getByTestId("request-detail");
     await expect(detail).toContainText("Is my first Health Number kept");
     await expect(detail).toContainText(member.email);
+
+    /* The team's support address was told that it arrived, and only that
+       (owner, 26 Nov 2026); the console says where the email went. */
+    const api = process.env.E2E_API_URL ?? "http://localhost:8001";
+    const support = ((await (await page.request.get(`${api}/api/v1/settings/support`)).json()) as { support_email: string }).support_email;
+    await expect(page.getByTestId("request-team-notice")).toContainText(`Sent to ${support}`);
+    const sentByMember = (await maya.evaluate(async (base) => (await fetch(`${base}/api/v1/members/me/requests`, { credentials: "include" })).json(), api)) as { id: string; subject: string }[];
+    const requestId = sentByMember.find((r) => r.subject === `E2E contact ${stamp}`)!.id;
+    const told = await waitForMailWith(support, "Veye: a new Contact Us message", `/admin/requests?id=${requestId}`);
+    expect(told.text).toContain("a signed-in member");
+    for (const privateBit of [member.email, member.lastName, `E2E contact ${stamp}`, "Is my first Health Number kept"]) expect(told.text).not.toContain(privateBit);
+
     await page.getByTestId("request-progress").click();
     await expect(detail.locator(".chip").first()).toHaveText("In progress");
 
@@ -97,10 +108,6 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     expect((thread.replies as { body: string }[])[0].body).toBe(answer);
     // The console's own record is not on the member's wire at all.
     for (const internal of ["resolution_note", "handled_by", "handled_at"]) expect(thread).not.toHaveProperty(internal);
-    // the Join Beta request is still open
-    await page.getByRole("link", { name: "Open Requests & Inbox" }).click();
-    await page.getByLabel("Kind").selectOption("join_beta");
-    await expect(page.getByTestId("requests-list")).toContainText(`${member.firstName} ${member.lastName}`);
     await mayaContext.close();
   });
 
@@ -117,10 +124,15 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     await page.getByTestId("support-save").click();
     await expect(page.getByTestId("support-saved")).toBeVisible();
 
-    // Daily tip: publish the seeded draft with our own text.
+    // Daily tip: publish the seeded draft with our own text. The original text
+    // and status are put back at the end: this database is also the owner's
+    // live demo, and a published "E2E daily tip" once stayed on every member
+    // dashboard after this test.
     await open(page, "/admin/content?group=member_copy");
     const tipRow = page.getByTestId("content-table").locator("tr", { hasText: "daily_health_tip" });
+    const originalTipStatus = ((await tipRow.locator(".chip").textContent()) ?? "").trim();
     await tipRow.getByRole("button", { name: "Edit" }).click();
+    const originalTip = await page.locator("#ce-body").inputValue();
     await page.locator("#ce-body").fill(`E2E daily tip ${stamp}: drink a glass of water before each meal.`);
     await page.getByTestId("content-save").click();
     await expect(page.getByTestId("content-table").locator("tr", { hasText: "daily_health_tip" })).toContainText(`E2E daily tip ${stamp}`);
@@ -173,6 +185,48 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     await expect(page.getByTestId("content-save")).toHaveCount(0);
     await open(page, "/help");
     await expect(page.locator('.faq__item[data-key="what_is_metabolism"]')).not.toContainText("(E2E");
+
+    // ...and the daily tip: its own words, and unpublished again if it was a draft.
+    await open(page, "/admin/content?group=member_copy");
+    const tipAgain = () => page.getByTestId("content-table").locator("tr", { hasText: "daily_health_tip" });
+    await tipAgain().getByRole("button", { name: "Edit" }).click();
+    await page.locator("#ce-body").fill(originalTip);
+    await page.getByTestId("content-save").click();
+    await expect(page.getByTestId("content-save")).toHaveCount(0);
+    if (originalTipStatus !== "Published") await tipAgain().getByRole("button", { name: "Unpublish" }).click();
+    await expect(tipAgain().locator(".chip")).toHaveText(originalTipStatus);
+    await expect(tipAgain()).not.toContainText(`E2E daily tip ${stamp}`);
+  });
+
+  test("the development sections' status line is the published Member copy entry", async ({ browser, page }) => {
+    await adminSignIn(page, ADMIN.email, ADMIN.password);
+    await expectAdminHome(page);
+    await open(page, "/admin/content?group=member_copy");
+    const row = () => page.getByTestId("content-table").locator("tr", { hasText: "development_section_note" });
+    await expect(row().locator(".chip")).toHaveText("Published");
+    await row().getByRole("button", { name: "Edit" }).click();
+    // A run stopped half-way leaves its own words behind; never keep those.
+    const found = await page.locator("#ce-body").inputValue();
+    const original = /\(E2E [a-z0-9]+\)/.test(found) ? "Under development \u2014 more coming." : found;
+    await page.locator("#ce-body").fill(`Coming in the spring (E2E ${stamp}).`);
+    await page.getByTestId("content-save").click();
+    await expect(page.getByTestId("content-save")).toHaveCount(0);
+
+    // Every development section reads it: three with content, one holding screen.
+    const aditya = await memberBrowser(browser, ADITYA.email, ADITYA.password);
+    for (const path of ["/app/supplements", "/app/fitness", "/app/resources", "/app/mindfulness"]) {
+      await open(aditya, path);
+      await expect(aditya.locator(".dev-more")).toHaveText(`Coming in the spring (E2E ${stamp}).`);
+    }
+
+    // Put the approved wording back, and the screens follow it.
+    await row().getByRole("button", { name: "Edit" }).click();
+    await page.locator("#ce-body").fill(original);
+    await page.getByTestId("content-save").click();
+    await expect(page.getByTestId("content-save")).toHaveCount(0);
+    await open(aditya, "/app/fitness");
+    await expect(aditya.locator(".dev-more")).toHaveText(original);
+    await aditya.context().close();
   });
 
   test("a second administrator has the same plain capability; the console never grants member access", async ({ page }) => {

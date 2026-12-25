@@ -1,0 +1,138 @@
+# VEYE API on Cloud Run — TEMPLATE, never applied by this repository.
+#
+# Placeholders: PROJECT_ID, REGION, ENV (staging|production), IMAGE_SHA.
+# One project per environment (docs: platform/docs/PRODUCTION_INFRASTRUCTURE.md).
+# Render with envsubst (or by hand), review, then:
+#   gcloud run services replace api.service.yaml --region=${REGION} --project=${PROJECT_ID}
+# ...only after the owner has created the project, approved the BAA/covered
+# services, and rotated the credentials listed below into Secret Manager.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: veye-api
+  labels:
+    app: veye
+    tier: api
+    env: ${ENV}
+  annotations:
+    # Reachable through the HTTPS load balancer (Cloud Armor in front) only.
+    run.googleapis.com/ingress: internal-and-cloud-load-balancing
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"      # no cold start on a sign-in
+        autoscaling.knative.dev/maxScale: "10"
+        # Off: crisis-escalation emails to the team, and the outbox sends
+        # after a response, run as background tasks AFTER the answer is sent.
+        # With throttling on, Cloud Run starves the CPU the moment the response
+        # is out, and an alert could wait for the next request or the next
+        # scheduler tick (up to ~25 min at night). minScale 1 already keeps one
+        # instance up, so the cost difference is small.
+        run.googleapis.com/cpu-throttling: "false"
+        # Private IP to Cloud SQL; no public IP. Cloud SQL's private IP is only
+        # reachable from inside the VPC, so the revision needs Direct VPC
+        # egress (network-interfaces). Without it every database call fails
+        # while /health stays green.
+        run.googleapis.com/cloudsql-instances: ${PROJECT_ID}:${REGION}:veye-${ENV}
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: private-ranges-only
+    spec:
+      # Its own identity, least privilege: Cloud SQL Client, Secret Manager
+      # Secret Accessor on the secrets below, Storage Object Admin on the media
+      # bucket ONLY, Vertex AI User once Gemini is to be tested (synthetic members
+      # only, until VEYE_GEMINI_MEMBER_DATA_CLEARED below). No JSON keys.
+      serviceAccountName: veye-api@${PROJECT_ID}.iam.gserviceaccount.com
+      # Matches the API's worker-thread pool (40): beyond it requests only
+      # queue inside the instance, where the autoscaler cannot see them. With
+      # the database pool (5 + 5 per instance, VEYE_DB_POOL_SIZE /
+      # VEYE_DB_MAX_OVERFLOW) and maxScale 10, at most 100 connections reach
+      # Cloud SQL: keep that under the tier's max_connections.
+      containerConcurrency: 40
+      timeoutSeconds: 60
+      containers:
+        - image: ${REGION}-docker.pkg.dev/${PROJECT_ID}/veye/api:${IMAGE_SHA}
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi        # image decoding (profile pictures) needs headroom
+          env:
+            # Ingress is load-balancer only, and the external HTTPS load balancer
+            # appends "<client>, <load balancer>" to X-Forwarded-For. With 1 every
+            # visitor looked like the load balancer: one sign-up limit and one
+            # sign-in lockout for the whole internet. Confirm on staging that the
+            # second-last entry in a request log is the real client address.
+            - name: VEYE_TRUSTED_PROXY_HOPS
+              value: "2"
+            - name: VEYE_ENVIRONMENT
+              value: production   # "staging" builds still run production rules
+            - name: VEYE_WEB_BASE_URL
+              value: https://${WEB_HOST}
+            - name: VEYE_CORS_ORIGINS
+              value: https://${WEB_HOST}
+            - name: VEYE_EMAIL_PROVIDER
+              value: smtp
+            - name: VEYE_SMTP_HOST
+              value: smtp-relay.gmail.com
+            - name: VEYE_SMTP_PORT
+              value: "587"
+            - name: VEYE_EMAIL_FROM
+              value: "Veye <no-reply@${MAIL_DOMAIN}>"   # authenticated domain only
+            - name: VEYE_EMAIL_REPLY_TO
+              value: ${MONITORED_REPLY_TO}              # a mailbox somebody reads
+            - name: VEYE_MEDIA_OBJECT_STORE
+              value: gcs
+            - name: VEYE_MEDIA_BUCKET
+              value: veye-${ENV}-member-media
+            - name: VEYE_KNOWLEDGE_OBJECT_STORE
+              value: gcs
+            - name: VEYE_KNOWLEDGE_BUCKET
+              value: veye-${ENV}-knowledge
+            - name: VEYE_GCP_PROJECT
+              value: ${PROJECT_ID}
+            - name: VEYE_LLM_PROVIDER
+              value: mock             # gemini only after the BAA question is answered in writing
+            # Vertex AI with this service's own identity. The Developer API and
+            # its key are refused in a deployment whatever is set here.
+            - name: VEYE_GEMINI_BACKEND
+              value: vertex
+            - name: VEYE_GEMINI_MODEL
+              value: gemini-3.8-flash
+            - name: VEYE_GCP_LOCATION
+              value: us               # served from multi-regions
+            - name: VEYE_EMBEDDING_PROVIDER
+              value: hashing          # google only once its index is built: run,reindex-knowledge
+            - name: VEYE_EMBEDDING_LOCATION
+              value: us-central1      # served from single regions
+            - name: VEYE_GEMINI_MEMBER_DATA_CLEARED
+              value: "false"          # stays false until counsel clears it
+            - name: VEYE_AUTH_PROVIDER
+              value: development      # identity-platform once the tenant exists
+            # Scheduling is Cloud Scheduler -> maintenance.job.yaml, not an
+            # in-process loop (several instances would each run it).
+            - name: VEYE_JOBS_INTERVAL_SECONDS
+              value: "0"
+            # ---- secrets: Secret Manager, never in this file ----
+            - name: VEYE_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: veye-database-url, key: latest}}
+            - name: VEYE_SMTP_USERNAME
+              valueFrom: {secretKeyRef: {name: veye-smtp-username, key: latest}}
+            - name: VEYE_SMTP_PASSWORD   # the previously shared one is exposed: rotate first
+              valueFrom: {secretKeyRef: {name: veye-smtp-password, key: latest}}
+            - name: VEYE_TELEMETRY_PSEUDONYM_KEY
+              valueFrom: {secretKeyRef: {name: veye-telemetry-pseudonym-key, key: latest}}
+            - name: VEYE_PROSPECT_ENCRYPTION_KEYS   # kid:base64(32 bytes); first encrypts
+              valueFrom: {secretKeyRef: {name: veye-prospect-encryption-keys, key: latest}}
+          startupProbe:
+            httpGet: {path: /health, port: 8080}
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            # Liveness only (the process answers). /ready also checks the
+            # database: use it for the uptime check, never here, or a database
+            # outage restarts every instance at once.
+            httpGet: {path: /health, port: 8080}
+            periodSeconds: 30
+            timeoutSeconds: 5

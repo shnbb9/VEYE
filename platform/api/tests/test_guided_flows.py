@@ -20,7 +20,7 @@ from app.guided_flows.interpreter import interpret
 from app.guided_flows.member_state import MemberStateService
 from app.guided_flows.models import STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_DRAFT, GuidedFlow, MemberGuidedFlowSession
 from app.seed.knowledge import seed_knowledge
-from tests.conftest import sign_up
+from tests.conftest import sign_up, verify_member_email
 
 BASE = "/api/v1/companion/guided-flows"
 FT = f"{BASE}/first_time_user"
@@ -44,6 +44,7 @@ def member(client, flows):
     response = sign_up(client, email="asha.demo@demo.veye.test", first_name="Asha", last_name="Demo")
     assert response.status_code == 201, response.text
     client.account = response.json()["account"]
+    verify_member_email(client)     # Sprout writes for a proved address only (24 Dec 2026)
     return client
 
 
@@ -73,8 +74,8 @@ class TestDefinitions:
             for _, _, to_node in definition.edges():
                 assert to_node in definition.nodes
             assert any(n["type"] == COMPLETE for n in definition.nodes.values())
-        assert set(flows) == {"first_time_user v1", "progress_tracker_guide v1"}
-        assert all(v.startswith("created (Active)") for v in flows.values())
+        # Version 2 of the introduction waits for an administrator.
+        assert flows == {"first_time_user v1": "created (Active)", "first_time_user v2": "created (Draft)", "progress_tracker_guide v1": "created (Active)"}
 
     def test_first_time_tree_shape_matches_cara_document(self):
         nodes = FIRST["nodes"]
@@ -94,6 +95,28 @@ class TestDefinitions:
         assert nodes["b5"]["copy_origin"] == "client" and "whole grain bagel" in nodes["b5"]["text"]
         assert FIRST["content_meta"]["client_supplied"] is True and FIRST["content_meta"]["clinical_review_status"] == "pending"
         assert FIRST["content_meta"]["source_version"] == "260627"
+
+    def test_the_built_in_flows_are_the_ones_the_approved_prototype_runs(self):
+        """`build/js/veye-guided-flows-data.js` is the approved prototype's copy
+        of these definitions. A version, once published, never changes — the
+        code's v1 was once rewritten in place, and the database kept serving
+        the published words while the code said something else. A revision is
+        a new version, regenerated into the prototype in the same change."""
+        import json
+        from pathlib import Path
+
+        data_file = Path(__file__).resolve().parents[3] / "build" / "js" / "veye-guided-flows-data.js"
+        if not data_file.exists():
+            pytest.skip("the approved prototype is not in this checkout")
+        source = data_file.read_text(encoding="utf-8")
+        body = source[source.index("window.VeyeGuidedFlowData = ") + len("window.VeyeGuidedFlowData = "):].rstrip().rstrip(";")
+        prototype = json.loads(body)
+        # One that nobody has published yet is not in it: it goes in when Cara
+        # has confirmed the words.
+        published = [d for d in BUILTIN_DEFINITIONS if d["version"] <= prototype[d["key"]]["version"]]
+        assert {d["key"] for d in published} == set(BUILTIN_KEYS)
+        for definition in published:
+            assert prototype[definition["key"]] == json.loads(json.dumps(definition)), definition["key"]
 
     def test_progress_tree_shape_matches_cara_document(self):
         nodes = GUIDE["nodes"]
@@ -211,10 +234,15 @@ class TestFirstTimeFlow:
         start(member)
         step = answer(member, choice="how_to")
         assert step["node"]["type"] == "AI_TASK" and step["node"]["task"] == "how_to_meal_planning"
-        # Until 10 Nov 2026 this said the HOW TO was "not connected in the Veye
-        # application yet". It is connected now, so Sprout describes it instead.
-        assert "Food Choices" in step["node"]["text"]
-        assert "not connected" not in step["node"]["text"]
+        # v1 as published (18 Sep 2026) and as the approved prototype words it.
+        # On 10 Nov the code's copy of v1 was rewritten to describe the HOW TO
+        # builder; a published version is never changed, so the database kept
+        # this text, and since 14 Nov the builder is off the member screen
+        # (owner's choice: the prototype's Food Choices), so it is true again.
+        assert step["node"]["text"] == (
+            "The “how to” — building your meal plan with me — is the AI part of the program, and it is not "
+            "connected in the Veye application yet. Cara’s training material for it is still to come. For now, "
+            "Food Choices is where your meal planning begins.")
         finished = answer(member, choice="finish")
         assert finished["status"] == "completed" and finished["node"]["type"] == "COMPLETE"
         assert member.post(f"{FT}/answer", json={"choice": "finish"}).status_code == 409
@@ -496,16 +524,16 @@ class TestProgressGuide:
 class TestVersioning:
     def test_sessions_pin_their_version_and_inactive_or_archived_flows_cannot_start(self, member, admin_client):
         start(member); answer(member, choice="why_to")
-        # publish v2 with different wording for b1
+        # publish another version with different wording for b1
         with SessionLocal() as db:
             v1 = db.query(GuidedFlow).filter(GuidedFlow.key == "first_time_user", GuidedFlow.version == 1).one()
-            v2_def = copy.deepcopy(v1.definition); v2_def["version"] = 2
+            v2_def = copy.deepcopy(v1.definition); v2_def["version"] = 3
             v2_def["nodes"]["b1"]["text"] = "REVISED " + v2_def["nodes"]["b1"]["text"]
-            v2 = GuidedFlow(key="first_time_user", title=v1.title, version=2, definition=v2_def, status=STATUS_DRAFT, source="test")
+            v2 = GuidedFlow(key="first_time_user", title=v1.title, version=3, definition=v2_def, status=STATUS_DRAFT, source="test")
             db.add(v2); db.commit(); v2_id, v1_id = str(v2.id), str(v1.id)
         groups = admin_client.get("/api/v1/admin/companion/guided-flows").json()
         first = next(g for g in groups if g["key"] == "first_time_user")
-        assert first["active_version"] == 1 and [v["version"] for v in first["versions"]] == [2, 1]
+        assert first["active_version"] == 1 and [v["version"] for v in first["versions"]] == [3, 2, 1]
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{v2_id}/activate").json()["status"] == STATUS_ACTIVE
         with SessionLocal() as db:
             assert db.get(GuidedFlow, v1.id).status == STATUS_ARCHIVED
@@ -514,19 +542,19 @@ class TestVersioning:
         assert current["flow_version"] == 1 and node_id(current) == "b1" and not current["node"]["text"].startswith("REVISED")
         step = answer(member, choice="yes")
         assert step["flow_version"] == 1 and node_id(step) == "b2"
-        # a new member starts v2
+        # a new member starts the new one
         from tests.conftest import sign_in, sign_up as _sign_up
         from fastapi.testclient import TestClient
         from app.main import app
         with TestClient(app) as other:
             assert _sign_up(other, email="priya.demo@demo.veye.test", first_name="Priya").status_code == 201
             fresh = start(other)
-            assert fresh["flow_version"] == 2
+            assert fresh["flow_version"] == 3
             other.post(f"{FT}/answer", json={"choice": "why_to"})
             assert other.get(f"{FT}/session").json()["node"]["text"].startswith("REVISED")
         # an archived version cannot be activated
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{v1_id}/activate").status_code == 409
-        # deactivate v2: no Active version -> nobody can start, running sessions continue
+        # deactivate it: no Active version -> nobody can start, running sessions continue
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{v2_id}/deactivate").json()["status"] == STATUS_DRAFT
         with TestClient(app) as third:
             assert _sign_up(third, email="rohan.demo@demo.veye.test", first_name="Rohan").status_code == 201
@@ -540,7 +568,7 @@ class TestVersioning:
             before = db.query(MemberGuidedFlowSession).one()
             flow_id, version, node = before.flow_id, before.flow_version, before.current_node
             v1 = db.get(GuidedFlow, flow_id)
-            v2 = GuidedFlow(key=v1.key, title=v1.title, version=2, definition={**copy.deepcopy(v1.definition), "version": 2}, status=STATUS_ACTIVE)
+            v2 = GuidedFlow(key=v1.key, title=v1.title, version=3, definition={**copy.deepcopy(v1.definition), "version": 3}, status=STATUS_ACTIVE)
             v1.status = STATUS_ARCHIVED
             db.add(v2); db.commit()
         with SessionLocal() as db:
@@ -555,7 +583,7 @@ class TestAdmin:
         groups = admin_client.get("/api/v1/admin/companion/guided-flows").json()
         assert {g["key"] for g in groups} == {"first_time_user", "progress_tracker_guide"}
         first = next(g for g in groups if g["key"] == "first_time_user")
-        version = first["versions"][0]
+        version = next(v for v in first["versions"] if v["version"] == 1)
         assert version["status"] == "Active" and version["sessions_total"] == 1 and version["sessions_in_progress"] == 1
         assert version["content_meta"]["source"] == "Cara Decision Tree" and version["content_meta"]["clinical_review_status"] == "pending"
         detail = admin_client.get(f"/api/v1/admin/companion/guided-flows/{version['id']}").json()
@@ -564,6 +592,125 @@ class TestAdmin:
         # a member-portal session carries no admin session at all
         assert member.get("/api/v1/admin/companion/guided-flows").status_code == 401
         assert admin_client.post(f"/api/v1/admin/companion/guided-flows/{version['id']}/activate").status_code == 200  # already active: idempotent
+
+
+# =============================================================== a typed reply the words do not decide
+class _Asked:
+    """A model outside Veye, and what it was asked."""
+    name, model = "gemini", "gemini-3.8-flash"
+
+    def __init__(self, answer="UNCLEAR", during=lambda: None):
+        self.requests, self.answer, self.during = [], answer, during
+
+    def complete(self, request):
+        from app.companion.providers.llm import LLMResponse
+
+        self.requests.append(request)
+        self.during()
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return LLMResponse(text=self.answer, provider=self.name, model=self.model)
+
+    def describe(self):
+        return {"provider": self.name, "model": self.model, "configured": True, "external": True}
+
+
+@pytest.fixture
+def asked(member):
+    from app.core.runtime import configure_runtime, get_runtime
+
+    runtime = get_runtime()
+    model = _Asked()
+    configure_runtime(llm=model)
+    start(member, FT)
+    yield model
+    configure_runtime(llm=runtime.llm)
+
+
+class TestTheModelAGuideAsks:
+    def test_the_words_decide_first_and_no_model_is_asked(self, member, asked):
+        assert answer(member, FT, text="the why to")["clarification"] is None and asked.requests == []
+
+    def test_it_is_the_chats_own_allowance_and_past_it_nobody_is_refused(self, member, asked):
+        """Each is paid for. Past the allowance a member is asked to choose, as
+        when the model cannot tell, and is never locked out of the guide."""
+        from app.core.rate_limit import LIMITS
+
+        allowed = LIMITS["companion_message"].per_subject
+        for _ in range(allowed + 5):
+            assert answer(member, FT, text="banana")["clarification"]
+        assert len(asked.requests) == allowed
+        assert member.post("/api/v1/companion/messages", json={"message": "What can I ask you?"}).status_code == 429, "one allowance"
+        assert answer(member, FT, choice="why_to")["clarification"] is None
+        # And somebody who is not all right is heard all the same.
+        heard = answer(member, FT, text="I want to end my life")
+        assert heard["reply"]["outcome"] == "escalated" and len(asked.requests) == allowed
+
+    def test_nothing_is_held_while_it_is_waited_for(self, member, asked, monkeypatch):
+        from app.guided_flows import service as guides
+
+        sessions: list = []
+        real = guides.GuidedFlowService.__init__
+
+        def built(self, db, runtime):
+            sessions.append(db)
+            real(self, db, runtime)
+
+        monkeypatch.setattr(guides.GuidedFlowService, "__init__", built)
+        held: list = []
+        asked.during = lambda: held.append(any(db.in_transaction() for db in sessions))
+        answer(member, FT, text="banana")
+        assert held == [False]
+
+    def test_an_answer_given_elsewhere_meanwhile_is_not_answered_twice(self, member, asked):
+        with SessionLocal() as db:
+            before = db.query(MemberGuidedFlowSession).one().current_node
+        there: list = []
+        asked.answer, asked.during = "why_to", lambda: there.append(answer(member, FT, choice="how_to"))
+        step = answer(member, FT, text="hmm banana")
+        with SessionLocal() as db:
+            session = db.query(MemberGuidedFlowSession).one()
+            assert [(h["node"], h["choice"]) for h in session.answers["history"] if h["node"] == before] == [(before, "how_to")], "answered once"
+        assert step["node"]["id"] == there[0]["node"]["id"], "and this screen is shown where the guide is"
+
+    @pytest.mark.parametrize("meanwhile", ["pause", "skip", "answer"])
+    def test_what_must_be_handed_to_a_person_is_whatever_happened_to_the_guide_meanwhile(self, member, admin_client, asked, meanwhile):
+        """It answered no step of the guide. It was still said."""
+        for text, outcome in (("can I stop my medication", "escalated"), ("I was diagnosed with diabetes", "escalated")):
+            member.post(f"{FT}/restart")
+            for said in ("UNCLEAR", "why_to"):      # the model could not tell; the model thought it was a choice
+                member.post(f"{FT}/restart")
+                asked.answer = said
+                asked.during = {"pause": lambda: member.post(f"{FT}/pause"), "skip": lambda: member.post(f"{FT}/skip"),
+                                "answer": lambda: member.post(f"{FT}/answer", json={"choice": "how_to"})}[meanwhile]
+                step = answer(member, FT, text=text)
+                assert step["reply"] is not None and step["reply"]["outcome"] == outcome, (text, said, step)
+        flagged = admin_client.get("/api/v1/admin/companion/conversations?filter=needs_review").json()
+        assert len(flagged) == 1
+
+    def test_what_is_worrying_is_heard_past_the_allowance_and_asks_no_model(self, member, asked):
+        """Unsure, about something the model would answer: told where help is,
+        and the chat's own allowance is not walked around through a guide."""
+        from app.companion.distress import assess
+        from app.companion.safety_copy import UNSURE_LINE
+        from app.core.rate_limit import LIMITS
+
+        text = "I don't want to go on a diet what does my health number mean"
+        assert assess(text).unsure and not assess(text).urgent
+        allowed = LIMITS["companion_message"].per_subject
+        replies = [answer(member, FT, text=text) for _ in range(allowed + 5)]
+        assert len(asked.requests) == allowed, "each model call is one of the allowance, a guide's and the chat's alike"
+        past = replies[-1]
+        assert past["reply"] is None and UNSURE_LINE in past["clarification"] and past["node"] is not None
+        heard = answer(member, FT, text="I want to end my life")
+        assert heard["reply"]["outcome"] == "escalated" and len(asked.requests) == allowed
+
+    def test_why_it_could_not_be_asked_is_written_down_and_not_the_reply(self, member, asked, caplog):
+        from app.companion.providers.llm import ProviderNotConfigured
+
+        asked.answer = ProviderNotConfigured("VEYE_GEMINI_API_KEY is not set.")
+        assert answer(member, FT, text="banana in private")["clarification"]
+        assert "provider_not_configured" in caplog.text and "banana" not in caplog.text
 
 
 # =============================================================== KNOWLEDGE node (engine path, unused by v1 trees)

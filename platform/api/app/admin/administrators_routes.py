@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.admin.audit import AccountActivityRow, account_activity, record_audit
 from app.auth.dependencies import get_auth_service
 from app.auth.models import AuthToken, UserAccount
+from app.members.service import photo_version
 from app.auth.principal import CurrentPrincipal, require_admin
 from app.auth.schemas import DeliveryOut, EmailAddress
 from app.auth.service import PURPOSE_ADMIN_INVITE, AuthError, AuthService
@@ -57,6 +58,7 @@ class AdministratorRow(BaseModel):
     also_member: bool               # the same person also uses the member application
     is_self: bool                   # the administrator reading this page
     is_synthetic: bool
+    photo_version: str | None = None  # their own picture (V2 §5.3); None shows initials
 
 
 class AdministratorsOut(BaseModel):
@@ -88,10 +90,12 @@ def _aware(value: datetime | None) -> datetime | None:
 
 
 def _administrators(db: Session) -> list[UserAccount]:
-    """Everyone who can use the console, plus anyone deactivated while holding
-    it — a withdrawn account must stay visible, not vanish from the page."""
+    """Everyone who can use the console, anyone invited who has not accepted
+    yet (they cannot use it), and anyone deactivated while holding it — a
+    withdrawn account must stay visible, not vanish from the page."""
     return (db.query(UserAccount)
-            .filter(or_(UserAccount.admin_access.is_(True), UserAccount.invitation_accepted_at.isnot(None)))
+            .filter(or_(UserAccount.admin_access.is_(True), UserAccount.invitation_accepted_at.isnot(None),
+                        UserAccount.invited_at.isnot(None)))
             .order_by(UserAccount.created_at)
             .all())
 
@@ -131,22 +135,34 @@ def _row(db: Session, user: UserAccount, principal: CurrentPrincipal, runtime: R
         active_sessions=len(admin_sessions), is_active=user.is_active,
         deactivated_at=_aware(user.deactivated_at), also_member=user.member_id is not None,
         is_self=user.id == principal.user_id, is_synthetic=user.is_synthetic,
+        photo_version=photo_version(user),
     )
 
 
 def _target(db: Session, user_id: UUID) -> UserAccount:
     user = db.get(UserAccount, user_id)
-    if user is None or not (user.admin_access or user.invitation_accepted_at is not None):
+    if user is None or not (user.admin_access or user.invitation_accepted_at is not None or user.invited_at is not None):
         raise HTTPException(status_code=404, detail="That administrator was not found.")
     return user
 
 
 def _other_active_admins(db: Session, user: UserAccount) -> int:
     """Accounts other than this one that can sign in to the console right now —
-    seeded or invited. If this reaches zero the console has no way in."""
-    return (db.query(UserAccount)
-            .filter(UserAccount.id != user.id, UserAccount.admin_access.is_(True), UserAccount.is_active.is_(True))
-            .count())
+    seeded or invited. If this reaches zero the console has no way in.
+
+    Every active administrator row is locked (in one order, so two of these
+    cannot deadlock) before they are counted. Counted without the lock, two
+    administrators switching each other off at the same moment each saw the
+    other still active, and both went: no way in. With it, the second waits
+    for the first to commit and then counts what is really left. The lock is
+    held until the caller commits. (SQLite ignores FOR UPDATE; PostgreSQL,
+    which runs the service, does not.)"""
+    ids = (db.query(UserAccount.id)
+           .filter(UserAccount.admin_access.is_(True), UserAccount.is_active.is_(True))
+           .order_by(UserAccount.id)
+           .with_for_update()
+           .all())
+    return sum(1 for (row_id,) in ids if row_id != user.id)
 
 
 @router.get("", response_model=AdministratorsOut)
@@ -174,6 +190,7 @@ def invite_administrator(payload: InviteRequest, principal: CurrentPrincipal = D
     record_audit(db, principal, "administrator.invited", "user_account", str(user.id),
                  {"email": user.email, "new_account": created, "delivery": delivery.status})
     db.commit()
+    (delivery,) = service.deliver_now(delivery)  # after the commit, nothing held open
     return ActionResult(row=_row(db, user, principal, runtime),
                         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail))
 
@@ -191,6 +208,7 @@ def resend_invitation(user_id: UUID, principal: CurrentPrincipal = Depends(requi
     record_audit(db, principal, "administrator.invitation_resent", "user_account", str(user.id),
                  {"email": user.email, "delivery": delivery.status})
     db.commit()
+    (delivery,) = service.deliver_now(delivery)
     return ActionResult(row=_row(db, user, principal, runtime),
                         delivery=DeliveryOut(kind=delivery.kind, status=delivery.status, detail=delivery.detail))
 
@@ -212,7 +230,7 @@ def revoke_invitation(user_id: UUID, principal: CurrentPrincipal = Depends(requi
 
 
 @router.post("/{user_id}/deactivate", response_model=ActionResult)
-def deactivate_administrator(user_id: UUID, principal: CurrentPrincipal = Depends(require_admin),
+def deactivate_administrator(user_id: UUID, background: BackgroundTasks, principal: CurrentPrincipal = Depends(require_admin),
                              db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime),
                              service: AuthService = Depends(get_auth_service)) -> ActionResult:
     user = _target(db, user_id)
@@ -223,7 +241,10 @@ def deactivate_administrator(user_id: UUID, principal: CurrentPrincipal = Depend
     service.set_account_active(user, active=False)
     record_audit(db, principal, "administrator.deactivated", "user_account", str(user.id), {"email": user.email})
     db.commit()
-    return ActionResult(row=_row(db, user, principal, runtime))
+    service.deliver_later(background)  # the "your account was switched off" notice
+    result = ActionResult(row=_row(db, user, principal, runtime))
+    db.commit()  # the request's session outlives the background send: hold nothing during it
+    return result
 
 
 @router.post("/{user_id}/reactivate", response_model=ActionResult)

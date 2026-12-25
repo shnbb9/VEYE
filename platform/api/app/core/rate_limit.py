@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import DateTime, Index, String
+from sqlalchemy import DateTime, Index, String, func, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db.base import Base
@@ -39,7 +39,7 @@ class RateLimitEvent(Base):
     """One attempt at one bucket by one subject. Pruned by housekeeping."""
 
     __tablename__ = "rate_limit_events"
-    __table_args__ = (Index("ix_rate_limit_events_lookup", "bucket", "subject", "created_at"),)
+    __table_args__ = (Index("ix_rate_limit_events_lookup", "bucket", "subject", "created_at"), Index("ix_rate_limit_events_created_at", "created_at"))
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     bucket: Mapped[str] = mapped_column(String(48), nullable=False)
@@ -72,6 +72,15 @@ LIMITS = {
     # Each of these calls a paid model.
     "companion_message": Limit("companion_message", per_subject=30, window_minutes=10, per_address=120),
     "personal_tip": Limit("personal_tip", per_subject=20, window_minutes=60, per_address=100),
+    # An administrator asking the model for a Daily Health tip now.
+    "daily_tip_write": Limit("daily_tip_write", per_subject=30, window_minutes=60, per_address=60),
+    # An administrator trying Sprout out, and testing the provider behind it.
+    "sprout_preview": Limit("sprout_preview", per_subject=30, window_minutes=10, per_address=60),
+    "provider_test": Limit("provider_test", per_subject=10, window_minutes=60),
+    # Somebody who may not be safe, and is over the limit above. Answered from
+    # fixed words, so this is about rows and not about a model; past it they
+    # are still given the words, in the refusal.
+    "companion_safety": Limit("companion_safety", per_subject=60, window_minutes=10),
     # Each of these sends email to an address the caller typed. Keyed on the
     # caller's address, and set high enough that an office or a household
     # behind one NAT is not mistaken for an attack.
@@ -80,16 +89,56 @@ LIMITS = {
     "resend_verification": Limit("resend_verification", per_subject=5, window_minutes=60),
     # Writes from anyone at all.
     "public_request": Limit("public_request", per_subject=10, window_minutes=60),
+    # A member's requests: each one emails the team's support address.
+    "member_request": Limit("member_request", per_subject=20, window_minutes=60),
+    # Each member invitation emails an address an administrator typed.
+    "member_invitation": Limit("member_invitation", per_subject=60, window_minutes=60),
+    # Presenting an invitation token: 32 random bytes, so this is about load.
+    "member_invitation_token": Limit("member_invitation_token", per_subject=60, window_minutes=60),
     # Uploads cost storage and CPU.
     "photo_upload": Limit("photo_upload", per_subject=20, window_minutes=60),
+    # Food Diary photos: one per meal is ordinary, a few a day; a link makes
+    # the API fetch from another website, so it is tighter and per address
+    # too — the fetcher must never become a scanner aimed at someone else.
+    "meal_photo": Limit("meal_photo", per_subject=60, window_minutes=60),
+    "meal_photo_link": Limit("meal_photo_link", per_subject=20, window_minutes=60, per_address=60),
+    # A visitor saving a quiz result: each one stores health answers and sends
+    # an email to the address typed.
+    "prospect_capture": Limit("prospect_capture", per_subject=20, window_minutes=60),
+    # Presenting a saved-result token (status, confirm, delete). A token is 32
+    # random bytes, so this is about load, not guessing.
+    "prospect_token": Limit("prospect_token", per_subject=60, window_minutes=60),
+    # "Email me a new link": per caller, and per address (hashed), so one
+    # mailbox cannot be flooded from many callers either.
+    "prospect_recover": Limit("prospect_recover", per_subject=10, window_minutes=60),
+    "prospect_recover_address": Limit("prospect_recover_address", per_subject=3, window_minutes=60),
+    # Proving the current password again before a sensitive change (creating
+    # one's own member profile, deleting one's member data).
+    "reauthenticate": Limit("reauthenticate", per_subject=10, window_minutes=60, per_address=50),
+    # Changing one's email address mails a confirmation link to whatever
+    # address was typed.
+    "email_change": Limit("email_change", per_subject=5, window_minutes=60),
+    # A test of the sharing-request email goes to the administrator's own
+    # address; a handful an hour is plenty.
+    "template_test": Limit("template_test", per_subject=10, window_minutes=60),
 }
 
 
 def client_address(request: Request) -> str:
-    """The caller's address, trusting the proxy header only for its first hop."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
+    """The caller's address, as far as it can be believed.
+
+    Every proxy APPENDS the address it received the request from, so only the
+    last entries of X-Forwarded-For — one per proxy we run — were written by
+    something we trust. Everything before them is whatever the caller sent:
+    reading the first entry let anyone reset their own limit by inventing one.
+    With no proxy configured the header is not read at all."""
+    from app.core.config import settings
+
+    hops = settings.trusted_proxy_hops
+    if hops > 0:
+        entries = [entry.strip() for entry in request.headers.get("x-forwarded-for", "").split(",") if entry.strip()]
+        if len(entries) >= hops:
+            return entries[-hops][:64]
     return (request.client.host if request.client else "")[:64]
 
 
@@ -121,13 +170,13 @@ class RateLimiter:
         since = datetime.now(timezone.utc) - limit.window
 
         if subject:
-            hits = self._events(limit.bucket, subject, since)
-            if len(hits) >= self._allowance(limit.per_subject):
-                return Refusal(self._retry_after(hits[0], limit), "subject")
+            count, oldest = self._window(limit.bucket, subject, since)
+            if count >= self._allowance(limit.per_subject):
+                return Refusal(self._retry_after(oldest, limit), "subject")
         if limit.per_address and address:
-            hits = self._events(limit.bucket, f"ip:{address}", since)
-            if len(hits) >= self._allowance(limit.per_address):
-                return Refusal(self._retry_after(hits[0], limit), "address")
+            count, oldest = self._window(limit.bucket, f"ip:{address}", since)
+            if count >= self._allowance(limit.per_address):
+                return Refusal(self._retry_after(oldest, limit), "address")
         return None
 
     def record(self, bucket: str, *, subject: str, address: str = "") -> None:
@@ -154,16 +203,34 @@ class RateLimiter:
         self.record(bucket, subject=subject, address=address)
 
     # ---- internals -----------------------------------------------------------
-    def _events(self, bucket: str, subject: str, since: datetime) -> list[RateLimitEvent]:
-        return (self.db.query(RateLimitEvent)
-                .filter(RateLimitEvent.bucket == bucket, RateLimitEvent.subject == subject,
-                        RateLimitEvent.created_at >= since)
-                .order_by(RateLimitEvent.created_at).all())
+    def _window(self, bucket: str, subject: str, since: datetime) -> tuple[int, datetime | None]:
+        """How many attempts are in the window, and when the oldest was. One
+        aggregate row from the lookup index, rather than every attempt loaded
+        into Python on every Companion message."""
+        self._serialise(bucket, subject)
+        count, oldest = (self.db.query(func.count(RateLimitEvent.id), func.min(RateLimitEvent.created_at))
+                         .filter(RateLimitEvent.bucket == bucket, RateLimitEvent.subject == subject,
+                                 RateLimitEvent.created_at >= since)
+                         .one())
+        return int(count or 0), oldest
+
+    def _serialise(self, bucket: str, subject: str) -> None:
+        """Count-then-record is two statements: two requests at once could
+        both count 29 of 30 and both go on. On PostgreSQL the second waits here
+        until the first's transaction ends (the callers commit straight after
+        `enforce`), and then counts the first's attempt too. Taken in one order
+        (the subject, then its address) by every caller, so two never wait on
+        each other. SQLite has one writer at a time already."""
+        if self.db.get_bind().dialect.name != "postgresql":
+            return
+        self.db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"{bucket}:{subject}"})
 
     @staticmethod
-    def _retry_after(oldest: RateLimitEvent, limit: Limit) -> int:
+    def _retry_after(oldest: datetime | None, limit: Limit) -> int:
         """When the oldest attempt leaves the window, one more is allowed."""
-        at = oldest.created_at
+        if oldest is None:
+            return 1
+        at = oldest
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
         seconds = (at + limit.window - datetime.now(timezone.utc)).total_seconds()

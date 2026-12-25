@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from app.core.rate_limit import LIMITS, RateLimitEvent, RateLimiter, prune_rate_limit_events
 from app.db.session import SessionLocal
 from app.main import app
-from tests.conftest import sign_up
+from tests.conftest import sign_up, turn_on_sprout
 
 TIP = "/api/v1/companion/personal-tip"
 ASK = "/api/v1/companion/messages"
@@ -106,7 +106,7 @@ def test_a_cached_personal_tip_costs_nothing_against_the_limit(member_client):
     """Reading a tip is free; only writing one is limited. A dashboard refresh
     must not burn a member's allowance."""
     _clear("personal_tip")
-    assert member_client.post("/api/v1/members/me/health-permission/grant").status_code == 200
+    assert turn_on_sprout(member_client).status_code == 200
     for _ in range(LIMITS["personal_tip"].per_subject + 5):
         assert member_client.get(TIP).status_code == 200
 
@@ -198,12 +198,42 @@ def test_an_unknown_bucket_is_not_silently_unlimited():
     behaviour only because adding a limit is a deliberate act. The test exists
     so that a typo in a bucket name is visible here rather than in production."""
     assert set(LIMITS) == {
-        "companion_message", "personal_tip", "signup", "forgot_password",
+        "companion_message", "companion_safety", "personal_tip", "signup", "forgot_password",
+        # The Daily Health tip's "Write one now" (22 Dec 2026).
+        "daily_tip_write",
         "resend_verification", "public_request", "photo_upload",
+        # Food Diary photos (15 Nov 2026): uploads, and links the API fetches.
+        "meal_photo", "meal_photo_link",
+        # Architecture V2: saved results, re-authentication, template tests.
+        "prospect_capture", "prospect_token", "prospect_recover", "prospect_recover_address",
+        "reauthenticate", "template_test", "member_invitation", "member_invitation_token",
+        # 26 Nov 2026: each member request now emails the team's support address.
+        "member_request",
+        # 21 Dec 2026: changing one's email mails a confirmation link to the address typed.
+        "email_change",
+        # 25 Dec 2026: an administrator's connection test and Sprout Preview, which can call a paid model.
+        "provider_test", "sprout_preview",
     }
     for name, limit in LIMITS.items():
         assert limit.bucket == name, f"{name} declares itself as {limit.bucket}"
         assert limit.per_subject > 0 and limit.window_minutes > 0
+
+
+def test_every_bucket_the_code_enforces_is_declared():
+    """The typo this guard exists for: `enforce("prospect_captrue")` would be
+    unlimited without a word. Every literal bucket name passed to `enforce`
+    or `check` anywhere in the application must be one LIMITS declares."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "app"
+    used: dict[str, list[str]] = {}
+    for path in root.rglob("*.py"):
+        for name in re.findall(r"\.(?:enforce|check)\(\s*\"([a-z_]+)\"", path.read_text(encoding="utf-8")):
+            used.setdefault(name, []).append(path.relative_to(root).as_posix())
+    assert used, "found no enforce() calls at all; the scan is broken"
+    undeclared = {name: where for name, where in used.items() if name not in LIMITS}
+    assert undeclared == {}, f"rate-limit buckets used but never declared: {undeclared}"
 
 
 def test_the_scale_raises_a_limit_for_an_environment_but_can_never_lower_one(member_client):
@@ -222,5 +252,23 @@ def test_the_scale_raises_a_limit_for_an_environment_but_can_never_lower_one(mem
         # Below 1 is clamped, so a misconfiguration cannot tighten the limit to
         # nothing and lock everybody out either.
         assert lowered._allowance(10) == 10
+    finally:
+        db.close()
+
+
+def test_production_enforces_the_limits_as_written_whatever_the_scale_says(member_client):
+    """compose.local.yaml raises every limit 50x for the acceptance suite. An
+    env file copied from there into production must not carry that along."""
+    from app.core.config import Settings
+
+    production = Settings(database_url="sqlite:///unused", environment="production", email_provider="smtp",
+                          smtp_host="smtp.example.test", session_cookie_secure=True, rate_limit_scale=50)
+    assert production.rate_limit_scale == 1.0
+    local = Settings(database_url="sqlite:///unused", environment="local", rate_limit_scale=50)
+    assert local.rate_limit_scale == 50
+    db = SessionLocal()
+    try:
+        assert RateLimiter(db, production)._allowance(10) == 10
+        assert RateLimiter(db, local)._allowance(10) == 500
     finally:
         db.close()

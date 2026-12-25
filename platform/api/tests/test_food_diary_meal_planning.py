@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.db.session import SessionLocal
@@ -16,6 +17,10 @@ from app.main import app
 from app.meal_plans.models import MealPlanDay
 from app.meal_plans.samples import COPY_NOTE
 from tests.conftest import sign_up
+
+# Prototype parity, so with its macro estimate switched on; what members get
+# with it off (the default) is in tests/test_uat_24dec.py.
+pytestmark = pytest.mark.usefixtures("estimates_on")
 
 DIARY = "/api/v1/members/me/food-diary"
 PLANS = "/api/v1/members/me/meal-plans"
@@ -104,13 +109,14 @@ def test_feedback_is_the_prototype_text(member_client):
     _meal(member_client, day, "08:00", "Eggs", ["Tired", "Hungry"])
     _meal(member_client, day, "12:00", "chicken", ["Hungry"])
     text = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()["text"]
-    assert text == ('You logged 2 meals — roughly 32g protein, 1g carbs and 8g fat (204 kcal). '
+    # No nutrition figure: the estimate is not the food entered (owner, 22 Dec 2026).
+    assert text == ('You logged 2 meals for this day. '
                     'Before eating you most often felt "hungry" — noting that pattern over time is exactly what the diary is for. '
                     'Keep logging each day and your entries build the picture your Veye plan works from.')
     single = "2026-10-07"
     _meal(member_client, single, "08:00", "Eggs")
     assert member_client.get(f"{DIARY}/feedback", params={"date": single}).json()["text"] == (
-        "You logged 1 meal — roughly 6g protein, 1g carbs and 5g fat (73 kcal). "
+        "You logged 1 meal for this day. "
         "Keep logging each day and your entries build the picture your Veye plan works from.")
 
 

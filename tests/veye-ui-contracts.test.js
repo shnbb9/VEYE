@@ -270,11 +270,15 @@ group('D+E · Food Diary', () => {
     assert.ok(/Time you ate/.test(HTML.dashboard), 'the "Time you ate (required)" label is missing');
     assert.ok(/choose all that apply/.test(HTML.dashboard), 'the multi-select feelings prompt is missing');
   });
-  check('the photo controls are honest In-Development placeholders', () => {
+  // Owner request, 15 Nov 2026: the photo row works as the application's does, so it is no longer an In-Development placeholder.
+  check('the photo row is live: Snap a photo, a pasted link and Choose file', () => {
     const photo = HTML.dashboard.match(/<div class="fdx-photo">[\s\S]*?<\/div>\s*<\/div>/);
     assert.ok(photo, 'the photo block is missing');
-    assert.ok(/disabled/.test(photo[0]), 'the photo controls must be disabled');
-    assert.ok(/In Development/.test(photo[0]), 'the photo controls must say In Development');
+    assert.ok(!/disabled/.test(photo[0]), 'the photo controls must not be disabled');
+    assert.ok(!/In Development/.test(photo[0]), 'the photo row must not say In Development');
+    assert.ok(/Snap a photo/.test(photo[0]) && /Choose file/.test(photo[0]) &&
+      /placeholder="Paste a link to a picture"/.test(photo[0]), "the photo row lost the application's controls");
+    assert.ok(/capture="environment"/.test(photo[0]), 'Snap a photo must open the camera on a phone');
   });
   check('the macro estimate is labelled as a prototype estimate, never AI', () => {
     assert.ok(/Prototype estimate from your description/.test(HTML.dashboard),
@@ -428,8 +432,10 @@ group('H · Empty states', () => {
     const block = m[0];
     assert.ok(/const taken = hn\.number !== null/.test(block), 'the taken/untaken test was removed');
     assert.ok(/if \(taken\)/.test(block), 'hydration no longer branches on whether a score exists');
-    assert.ok(/countUpTo\(numEl, displayNumber\)/.test(block),
+    assert.ok(/showHealthValue\(numEl, displayNumber\)/.test(block),
       'the real Health Number is no longer written to the badge');
+    assert.ok(!/countUpTo/.test(DASH_SCRIPT),
+      'the Health Number counts up again: for most of a second it says something that is not so');
     assert.ok(/descEl\.textContent = hn\.info\.desc/.test(block),
       'the real interpretation is no longer written to the card');
     assert.ok(/numEl\.textContent = '—'/.test(block), 'the uncompleted badge state is missing');
@@ -731,23 +737,48 @@ group('J · Correction pass — consumer', () => {
       'Other Supplements can collapse back into the empty image column');
     assert.ok(/\.sup-other \.sup-card__body \{[^}]*column-count:\s*2/.test(DASH_STYLE),
       'the long vitamin overview is no longer presented as readable columns');
-    assert.ok(/Static preview/.test(HTML.dashboard) && /Video coming later/.test(HTML.dashboard),
+    // Owner request, 15 Nov 2026: the Fitness library plays in the application's frame; with no video supplied, playing shows a static placeholder ("Video coming later" went with the old preview).
+    assert.ok(/Static preview/.test(DASH_SCRIPT) && /The video plays here once the Veye team adds it\./.test(DASH_SCRIPT),
       'Fitness no longer identifies the still artwork as a static preview');
+    const lib = DASH_SCRIPT.match(/function renderFitnessLibrary\([\s\S]*?\n  \}/);
+    assert.ok(lib && !/<iframe/.test(lib[0]), 'the prototype Fitness library must not embed a video');
     assert.ok(!/data-fit-preview=/.test(HTML.dashboard),
       'a static Fitness image is still presented as an interactive video control');
+  });
+  check("the Fitness library has the application's frame and empty state", () => {
+    // Owner request, 15 Nov 2026 (platform/web components/member/fitness-library.tsx).
+    assert.ok(/<h2 class="fit-lib-title">Fitness library<\/h2>/.test(HTML.dashboard), 'the library heading is missing');
+    assert.ok(/<section class="fit-card" aria-label="Fitness library">/.test(HTML.dashboard), 'the library frame is missing');
+    assert.ok(/<div id="fitLibraryPanel" role="tabpanel"/.test(HTML.dashboard), 'the goal panel is missing');
+    assert.strictEqual((HTML.dashboard.match(/class="fit-tab[^"]*"[^>]*aria-controls="fitLibraryPanel"/g) || []).length, 4,
+      'all four goal tabs must control the panel');
+    assert.ok(/No videos in \$\{escapeHtml\(label\)\} yet &mdash; they will appear here as the Veye team adds them\./.test(DASH_SCRIPT),
+      "the empty goal must use the application's wording");
+    assert.ok(/const FIT_PAGE_SIZE = 9;/.test(DASH_SCRIPT) && /class="fit-pages"/.test(DASH_SCRIPT), 'paging (nine to a page) is missing');
+    assert.ok(/fit-thumb__playing">Now Playing</.test(DASH_SCRIPT) && /aria-pressed="\$\{now\}"/.test(DASH_SCRIPT),
+      'the playing card must say Now Playing and be pressed');
+    assert.ok(/\.fit-empty \{/.test(DASH_STYLE) && /\.fit-hero--video \.fit-hero__image \{/.test(DASH_STYLE),
+      "the application's library rules are missing from the stylesheet");
   });
 });
 
 /* ======================================================================== K
-   CORRECTION PASS (21 Aug 2026) — ADMIN RUNTIME
-   Static assertions over admin-panel/prototype-client: no user-facing
-   "Health Status Report", no stale Coming-Soon claims for the four live
-   sections, the Meal Planning rename, the accurate Food Diary description,
-   and the honest prototype-to-production mapping wording.
+   ADMIN PROTOTYPE — THE CONSOLE, 1:1 (rewritten 15 Nov 2026)
+   On 14 Nov 2026 the owner asked for admin-panel/prototype-client to show
+   Cara the console as it now is. It was rebuilt screen by screen from
+   platform/web/app/admin/**, so the August correction-pass checks that pinned
+   prototype-only structures (the feature table, the v2 storage migrations,
+   the Where-does-this-appear drawer) went with those structures. What still
+   holds is pinned here: the console's own stylesheets, synthetic people,
+   the sharing rule, the guided flows the platform runs, and the old honesty
+   rules (no Health Status Report, no Coming-Soon or Phase-2 claims for live
+   sections, no Your Days, no invented Mindfulness scope, no unsupported
+   supplement guidance).
    ========================================================================= */
 
-group('K · Correction pass — admin', () => {
+group('K · Admin prototype — the console, 1:1', () => {
   const ADMIN = path.join(ROOT, 'admin-panel', 'prototype-client');
+  const CONSOLE_CSS = path.join(ROOT, 'platform', 'web', 'public', 'admin-css');
   const readA = rel => fs.readFileSync(path.join(ADMIN, rel), 'utf8');
   const stripComments = t => t.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
   const SCREENS = fs.readdirSync(path.join(ADMIN, 'js', 'screens')).filter(f => f.endsWith('.js'));
@@ -755,13 +786,24 @@ group('K · Correction pass — admin', () => {
   SCREENS.forEach(f => { screenSrc[f] = readA(path.join('js', 'screens', f)); });
   const MOCK = readA(path.join('js', 'mock-data.js'));
   const STATE = readA(path.join('js', 'state.js'));
+  const APP = readA(path.join('js', 'app.js'));
+  const INDEX = readA('index.html');
 
+  check("the prototype draws with the console's own stylesheets", () => {
+    if (!fs.existsSync(CONSOLE_CSS)) return; // a checkout without the platform
+    fs.readdirSync(CONSOLE_CSS).filter(f => f.endsWith('.css')).forEach(f => {
+      const mine = path.join(ADMIN, 'css', f);
+      assert.ok(fs.existsSync(mine), `css/${f} is missing from the prototype`);
+      assert.ok(fs.readFileSync(mine).equals(fs.readFileSync(path.join(CONSOLE_CSS, f))),
+        `css/${f} has drifted from platform/web/public/admin-css/${f}`);
+      assert.ok(new RegExp(`href="css/${f.replace('.', '\\.')}\\?v=\\d+"`).test(INDEX), `index.html does not load css/${f}`);
+    });
+  });
   check('no user-facing admin string says Health Status Report', () => {
     SCREENS.forEach(f => {
       assert.ok(!stripComments(screenSrc[f]).includes('Health Status Report'),
         `${f} still shows "Health Status Report"`);
     });
-    // mock-data may keep the historical source FILENAME only
     stripComments(MOCK).split('\n').forEach((line, i) => {
       if (line.includes('Health Status Report')) {
         assert.ok(line.includes('Health Status Report.docx'),
@@ -769,81 +811,78 @@ group('K · Correction pass — admin', () => {
       }
     });
   });
-  check('member-360 renders the Health Assessment card', () => {
-    assert.ok(/<h2 class="card__title">Health Assessment<\/h2>/.test(screenSrc['member-360.js']),
-      'the member-360 card heading was not renamed');
-    assert.ok(/Health Assessment results/.test(screenSrc['member-360.js']),
-      'the screen-reader caption was not renamed');
-  });
-  check('no active screen claims the four live sections are Coming Soon', () => {
+  check('no active screen claims a live section is Coming Soon or held for Phase 2', () => {
     SCREENS.forEach(f => {
       const src = stripComments(screenSrc[f]);
       assert.ok(!/Coming Soon to members/.test(src), `${f} still says Coming Soon to members`);
       assert.ok(!/held for Phase 2|locked for Phase 2/.test(src), `${f} still claims a Phase 2 hold`);
     });
-    assert.ok(/live development sections\. Historical usage is not shown until sufficient activity exists\./.test(screenSrc['insights.js']),
-      'Insights Engagement lost the honest live-sections wording');
   });
-  check('the Meal Planning rename reached the admin runtime', () => {
-    assert.ok(/name: 'Meal Planning'/.test(MOCK), 'FT-04 is not named Meal Planning');
-    assert.ok(/'Meal Planning template: Balanced Start'/.test(MOCK), 'program steps still say Your Days');
-    assert.ok(/label: 'Meal Planning', n: 1890/.test(MOCK), 'the engagement label still says Your Days');
-    assert.ok(/Feed Meal Planning\./.test(MOCK), 'the whereShown row still says Your Days');
-    assert.ok(/Templates feed <b>Meal Planning<\/b>/.test(screenSrc['care-studio.js']),
-      'the Care Studio template explanation still says Your Days');
-    [MOCK].concat(SCREENS.map(f => screenSrc[f])).forEach(src => {
-      assert.ok(!/Your Days/.test(stripComments(src).replace(/your-days/g, '')),
+  check('Meal Planning is the name; Your Days appears only in the client’s verbatim FAQ answer', () => {
+    // Cara's approved Help answer "How do I set up my meals?" still says "go to
+    // Your Days" (build/help.html, platform seed content_data.py). That is her
+    // words, editable in Content, and reported to the owner as a conflict with
+    // her 20 Aug rename rather than changed here.
+    const VERBATIM_FAQ = /go to Your Days and the Veye Companion will help you create meals/g;
+    [MOCK, APP].concat(SCREENS.map(f => screenSrc[f])).forEach(src => {
+      assert.ok(!/Your Days/.test(stripComments(src).replace(/your-days/g, '').replace(VERBATIM_FAQ, '')),
         'an active admin string still says Your Days');
     });
   });
-  check('the Food Diary feature description is accurate', () => {
-    assert.ok(MOCK.includes("desc: 'Daily meal entries, time eaten, pre-meal feelings, notes, prototype macro estimates, daily summary and history.'"),
-      'FT-05 does not describe the daily-entry diary');
-    assert.ok(!/editable diary table and its export/.test(MOCK), 'the old table description is back');
-  });
-  check('member-effect claims use production wording', () => {
-    SCREENS.forEach(f => {
-      const src = stripComments(screenSrc[f]);
-      assert.ok(!/Members see /.test(src.replace(/Members see nothing/g, '')),
-        `${f} still claims a present-tense member effect`);
-      assert.ok(!/straight away/.test(src), `${f} still says straight away`);
-    });
-    assert.ok(/Prototype mapping — the member app is not/.test(readA(path.join('js', 'app.js'))),
-      'the Where-does-this-appear drawer lost its prototype-mapping note');
-    const allScreens = SCREENS.map(f => screenSrc[f]).join('\n');
-    assert.ok(!/Nothing left this prototype/.test(allScreens), 'the leaves/left wording regression is present');
-    assert.ok((allScreens.match(/Nothing leaves this prototype/g) || []).length >= 3,
-      'the three prototype-boundary confirmations are not present');
-  });
-  check('the mindfulness seed carries only the client-supplied status', () => {
+  check('no invented Mindfulness scope and no unsupported supplement guidance', () => {
     assert.ok(!/Guided practices, breathing sessions/.test(stripComments(MOCK)),
       'the invented Mindfulness scope copy is back in the seed');
-  });
-  check('MIG-8 migrates stored states to the corrected wording', () => {
-    assert.ok(/MIG-8/.test(STATE), 'MIG-8 is missing');
-    assert.ok(/'Your Days template:', 'Meal Planning template:'/.test(STATE),
-      'stored program steps are not migrated');
-    assert.ok(/Daily meal entries, time eaten, pre-meal feelings/.test(STATE),
-      'stored FT-05 descriptions are not migrated');
-    assert.ok(/mindfulness\.body = 'Under development — more coming\.'/.test(STATE),
-      'stored mindfulness copy is not migrated');
-  });
-  check('admin assessment and care data match the current client sources', () => {
-    assert.ok(/scale: 'Total of 11 to 33\. Lower is better/.test(MOCK),
-      'admin Health Assessment still uses the old direction');
-    assert.ok(/source: 'Health Assessment\.docx'/.test(MOCK),
-      'admin Health Assessment source was not updated');
-    assert.ok(/first scores 1, the second 2, and the third 3/.test(MOCK),
-      'admin Health Assessment scoring is stale');
-    assert.ok(/from: 11, to: 11[\s\S]*from: 33, to: 33/.test(MOCK),
-      'admin Health Assessment bands are not in the current order');
-    assert.ok(/Are you sleepy after meals\?/.test(MOCK) && /Do you suffer from painful arthritis\?/.test(MOCK),
-      'admin Simple Quiz questions are stale');
-    assert.ok(/Work day with morning exercise/.test(MOCK) && /Weekend day with morning exercise — Option 2/.test(MOCK),
-      'admin Meal Planning templates do not match the supplied day documents');
     assert.ok(!/Magnesium glycinate|Seasonal vitamin D/.test(MOCK),
       'unsupported supplement guidance was reintroduced');
-    assert.ok(/MIG-9/.test(STATE), 'the stale admin source migration is missing');
+  });
+  check("a member's Health Number shows only while they share their health records", () => {
+    assert.ok(/!S\.shares\(m\) \? 'Not shared'/.test(screenSrc['companion.js']),
+      "Sprout's conversation card must say Not shared unless the member shares (as the console does since 15 Nov 2026)");
+    assert.ok(/\$\{shares \?[^}]*: 'Not shared'\}/.test(screenSrc['member-360.js']),
+      'Member 360 must withhold the Health Number unless the member shares');
+  });
+  check('the food diary is outside the sharing choice, and the member is told so (Cara, 25 Nov 2026)', () => {
+    const cards = screenSrc['settings-cards.js'];
+    const listed = cards.slice(cards.indexOf('  categories: ['), cards.indexOf('],', cards.indexOf('  categories: [')));
+    assert.ok(!/diary/i.test(listed), 'the console prototype still lists the food diary as shared');
+    assert.ok(/your food diary with its photos are not covered/.test(cards), 'the not-covered sentence lost the food diary');
+    const consent = HTML.dashboard.slice(HTML.dashboard.indexOf('id="consentCard"'), HTML.dashboard.indexOf('id="consentDecision"'));
+    assert.ok(!/<li>Food diary/i.test(consent), 'the member is still asked to share the food diary');
+    assert.ok(/food diary with its photos are not covered/.test(consent), 'the member is not told who sees the diary');
+    assert.ok(/The Veye team can see your food diary/.test(HTML.dashboard), 'the Food Diary no longer says who sees it');
+  });
+  check('Finance carries its Illustrative data label on every screen', () => {
+    assert.ok(/data-testid="finance-illustrative"/.test(screenSrc['finance.js']), 'the label is gone');
+    assert.ok(/Planned for Phase 2/.test(screenSrc['finance.js']), 'the Phase 2 chip is gone');
+  });
+  check('the Members table shows Health sharing, not Trackers; Home has no View all members', () => {
+    const cells = readA(path.join('js', 'components', 'member-cells.js'));
+    assert.ok(/'Health sharing'/.test(cells) && !/>Trackers</.test(cells), 'the Trackers column is back');
+    assert.ok(!/View all members/.test(screenSrc['home.js']), 'View all members is back');
+    assert.ok(/Questions awaiting a reply/.test(screenSrc['home.js']), 'Questions awaiting a reply is missing');
+  });
+  check('the sample people are invented; only the client’s published support addresses are real', () => {
+    const allowed = /@(demo\.veye\.test|bounces\.demo\.veye\.test|veye\.example)$/;
+    const published = new Set(['help@veye.co', 'contact@veye.co']);
+    const found = MOCK.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+    assert.ok(found.length > 10, 'the sample data lost its people');
+    found.forEach(address => assert.ok(allowed.test(address) || published.has(address),
+      `mock-data.js carries a real-looking address: ${address}`));
+  });
+  check("Sprout's guided flows are the ones the platform and the consumer prototype run", () => {
+    const load = file => {
+      const sandbox = {};
+      new Function('window', fs.readFileSync(file, 'utf8'))(sandbox);
+      return JSON.stringify(sandbox.VeyeGuidedFlowData);
+    };
+    assert.strictEqual(load(path.join(ADMIN, 'js', 'veye-guided-flows-data.js')),
+      load(path.join(BUILD, 'js', 'veye-guided-flows-data.js')),
+      'the admin prototype and the consumer prototype carry different guided flows');
+  });
+  check('it says it is a prototype, and starts clean without touching the old store', () => {
+    assert.ok(/Prototype · synthetic data/.test(APP), 'the prototype chip is missing');
+    assert.ok(/const KEY = 'veye_admin_client_v3'/.test(STATE), 'the storage key is not the v3 one');
+    assert.ok(!/removeItem\(['"]veye_admin_client_v2['"]\)/.test(STATE), 'the old store must be left alone');
   });
 });
 
@@ -861,10 +900,14 @@ group('L · Correction pass (28 Aug) — consumer', () => {
   const AUTHJS = read(path.join('js', 'auth.js'));
   const CALC = read(path.join('js', 'veye-calculations.js'));
 
-  check('privacy.html exists as a clearly labelled draft', () => {
+  // The 28 Aug pass labelled the page a draft; the owner removed the label
+  // and the "This draft…" sentence on 15 Nov 2026 for the demo and staging.
+  // The wording is still not approved: the source says so for whoever edits it.
+  check('privacy.html exists, without the draft box the owner removed', () => {
     assert.ok(/Privacy Policy/.test(PRIVACY), 'no title');
-    assert.ok(/Draft — prototype content/.test(PRIVACY), 'the draft label is missing');
-    assert.ok(/admin portal/.test(PRIVACY), 'the future admin-portal note is missing');
+    assert.ok(!/Draft — prototype content/.test(PRIVACY), 'the draft label is back');
+    assert.ok(!/This draft describes/.test(PRIVACY), 'the draft sentence is back');
+    assert.ok(/NOT approved legal\s+text/.test(PRIVACY), 'the note that counsel must replace the wording is missing');
   });
   check('Privacy links open privacy.html; Terms links stay on terms.html', () => {
     [HTML.login, HTML.signup].forEach(h => {
@@ -1221,8 +1264,14 @@ group('P · Client presentation finish', () => {
       'Resource actions have no feedback handler');
   });
   check('Profile layout and useful account controls are functional', () => {
-    ['settingsUnits', 'settingsTimezone', 'settingsDownloadBtn'].forEach(id =>
+    // Owner decision, 14 Nov 2026: Your details carries the application's
+    // fields. Measurement units, Time zone and Username are gone (the
+    // application's account has none of them); the demo-data download stays.
+    ['settingsFirstName', 'settingsLastName', 'settingsEmail', 'settingsEmailStatus', 'settingsPhone',
+     'settingsPostal', 'settingsMemberSince', 'settingsSignedInName', 'settingsDownloadBtn'].forEach(id =>
       assert.ok(HTML.dashboard.includes('id="' + id + '"'), 'missing settings control: ' + id));
+    assert.ok(!/id="settings(Units|Timezone|Username)"/.test(HTML.dashboard),
+      "Your details must carry the application's fields only (owner decision, 14 Nov 2026)");
     // 21 Sep 2026 profile fidelity fix: a compact photo column beside a
     // two-column field grid, photo on the first field row, Change photo
     // directly beneath the image, and one identity record for every field.
@@ -1244,8 +1293,132 @@ group('P · Client presentation finish', () => {
       'the Settings email must be filled from profileIdentity()');
     assert.ok(/new Blob\(\[JSON\.stringify\(payload/.test(DASH_SCRIPT),
       'demo-data download is not wired');
-    assert.ok(/prefs\.units/.test(DASH_SCRIPT) && /prefs\.timezone/.test(DASH_SCRIPT),
-      'units or time zone are not restored');
+    assert.ok(/set\('settingsPhone', v\.phone\)/.test(DASH_SCRIPT) && /set\('settingsPostal', v\.zip\)/.test(DASH_SCRIPT),
+      'phone or ZIP are not restored from veye_user');
+    assert.ok(/user\.phone = value\('settingsPhone'\)/.test(DASH_SCRIPT) && /user\.zip = value\('settingsPostal'\)/.test(DASH_SCRIPT),
+      'phone or ZIP are not saved to veye_user');
+  });
+});
+
+/* ======================================================================== Q
+   Owner decisions of 25 Nov 2026: the Food Diary's History as a month, two
+   separate privacy choices, words for somebody who may not be all right, and
+   motion that never shows a health value on its way to itself. The prototype is
+   drawn from the application; where both are in one checkout the words and the
+   styles are compared, so neither can drift from the other. */
+
+group('Q · 25 Nov — calendar, choices, safety', () => {
+  const vm = require('vm');
+  const run = (file, extra) => {
+    const window = Object.assign({ matchMedia: () => ({ matches: false }) }, extra);
+    vm.runInNewContext(read(path.join('js', file)), { window, Date, document: { createElement: () => ({}), head: { appendChild() {} } } });
+    return window;
+  };
+  const platform = rel => { const p = path.join(ROOT, 'platform', rel); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n') : null; };
+
+  check('a day is the member\'s own, whatever the month, the leap year or the turn of the year', () => {
+    const C = run('diary-calendar.js').VeyeDiaryCalendar;
+    const same = (got, want) => assert.strictEqual(JSON.stringify(got), JSON.stringify(want));
+    same([C.addDays('2026-12-31', 1), C.addDays('2027-01-01', -1), C.addDays('2028-02-28', 1), C.addDays('2027-02-28', 1)],
+      ['2027-01-01', '2026-12-31', '2028-02-29', '2027-03-01']);
+    same([C.addMonths('2026-01-31', 1), C.addMonths('2028-01-31', 1), C.addMonths('2026-11-30', 3), C.addMonths('2026-03-31', -1)],
+      ['2026-02-28', '2028-02-29', '2027-02-28', '2026-02-28']);
+    [['2026-02', 28], ['2028-02', 29], ['2026-11', 30], ['2026-12', 31]].forEach(([month, days]) => {
+      const weeks = C.monthWeeks(month);
+      assert.strictEqual(weeks.length, 6, 'every month has the same height');
+      assert.strictEqual(weeks.reduce((n, w) => n + w.filter(Boolean).length, 0), days, month);
+    });
+    assert.ok(!/new Date\((?:key|k|day|fdxDay)\b/.test(read(path.join('js', 'diary-calendar.js'))), 'a day was turned into an instant');
+  });
+  check('History is a list or a month, and the list stays', () => {
+    ['fdxViewList', 'fdxViewCalendar', 'fdxCalendar', 'fdxHistoryDays', 'fdxTarget'].forEach(id =>
+      assert.ok(HTML.dashboard.includes('id="' + id + '"'), '#' + id + ' is missing'));
+    assert.ok(/VeyeDiaryCalendar\.mount\(el\('fdxCalendar'\)/.test(DASH_SCRIPT), 'the month is not drawn');
+    ['diary-calendar.js', 'confirm-dialog.js', 'safety-words.js'].forEach(f =>
+      assert.ok(new RegExp('<script src="js/' + f.replace('.', '\\.') + '\\?v=\\d+"></script>').test(HTML.dashboard), f + ' is not loaded'));
+  });
+  check('another day is opened in one place, and a changed meal is asked about first', () => {
+    const open = DASH_SCRIPT.match(/async function fdxOpenDay\(next\)[\s\S]*?\n    \}\n/) || DASH_SCRIPT.match(/async function fdxOpenDay\(next\)[\s\S]*?\r?\n    \}/);
+    assert.ok(open && /fdxEditChanged\(\)/.test(open[0]) && /VeyeConfirm\.ask/.test(open[0]), 'leaving an edited meal no longer asks');
+    ['fdxPrevDay', 'fdxNextDay', 'fdxDate'].forEach(id =>
+      assert.ok(new RegExp("el\\('" + id + "'\\)\\.addEventListener\\('(?:click|change)', \\(\\) => (?:\\{ if \\(el\\('fdxDate'\\)\\.value\\) )?fdxOpenDay\\(").test(DASH_SCRIPT), id + ' goes round it'));
+    assert.strictEqual((DASH_SCRIPT.match(/\bfdxDay = /g) || []).length, 3, 'the open day is set somewhere else as well (declared, opened, reset)');
+  });
+  check('two separate choices: no line sets both, and Sprout starts off', () => {
+    ['choiceTeamBox', 'choiceSproutBox'].forEach(id => assert.ok(HTML.dashboard.includes('id="' + id + '"'), id));
+    const part = (from, to) => DASH_SCRIPT.slice(DASH_SCRIPT.indexOf(from), DASH_SCRIPT.indexOf(to, DASH_SCRIPT.indexOf(from)));
+    const sprout = part('function loadSprout()', '// Withdrawing is one confirmed click');
+    assert.ok(/return \{ state: 'off', events: \[\] \}/.test(sprout), 'Sprout personalization is not off by default');
+    assert.ok(!/saveSharing|SHARING_KEY/.test(sprout), 'the Sprout choice touches the team choice');
+    const team = part('async function withdrawSharing()', 'function openSharingRequest') + part('function decideSharing(allow)', "document.getElementById('consentBack')");
+    assert.ok(team.length > 200 && !/setSprout|SPROUT_KEY/.test(team), 'the team choice touches the Sprout choice');
+    assert.ok(/Saying yes to one never says yes to the other/.test(HTML.dashboard), 'the sentence that says so is gone');
+  });
+  check('the words are the application\'s', () => {
+    const join = text => text.replace(/"\s*\n\s*"/g, '').replace(/\\'/g, "'");
+    const terms = platform('api/app/sprout_permission/terms.py');
+    const policy = platform('api/app/health_permission/policy.py');
+    const copy = platform('api/app/companion/safety_copy.py');
+    if (!terms) return;
+    const said = HTML.dashboard;
+    const block = said.slice(said.indexOf('const SPROUT_TERMS'), said.indexOf('let sproutOpen'));
+    const mine = vm.runInNewContext('(' + block.slice(block.indexOf('{'), block.lastIndexOf('}') + 1) + ')');
+    const py = join(terms);
+    [mine.purpose, mine.recipient, mine.never, mine.separate, mine.outside, mine.without].concat(Array.from(mine.information)).forEach(t =>
+      assert.ok(py.includes(t), 'not the application\'s words: ' + t.slice(0, 70)));
+    assert.ok(mine.until === 'Until you turn it off. ' + (py.match(/WITHDRAWAL = \("([^"]+)"/) || [])[1], 'how it is turned off is not the application\'s words');
+    assert.ok(/sprout-personalization-2026-11-25-v1/.test(block) && terms.includes('sprout-personalization-2026-11-25-v1'), 'the version moved');
+    const consent = said.slice(said.indexOf('id="consentCard"'), said.indexOf('id="consentDecision"'));
+    ['Sprout is not part of this choice. Whether Sprout may use your health information is a separate setting, and it starts switched off.',
+      'from that moment the team no longer sees your records.', 'what you write to Sprout, and your food diary with its photos are not covered by this choice',
+      'Your Sprout choice stays as it is.'].forEach(t => {
+      assert.ok(join(policy).includes(t), 'policy.py moved: ' + t.slice(0, 60));
+      assert.ok(consent.includes(t), 'the consent screen does not say: ' + t.slice(0, 60));
+    });
+    assert.ok(!/and Sprout no longer see|Companion use them/.test(consent), 'the consent screen still shares with Sprout');
+    const S = run('safety-words.js').VeyeSafetyWords;
+    ["I'm going to kill myself tonight", 'I took too many pills', 'I feel suicidal', "I can't go on"].forEach(t => {
+      const words = S.reply(t).split(" I'm a program")[0];
+      assert.ok(words.length > 100 && join(copy).includes(words), 'not the application\'s words: ' + words.slice(0, 70));
+    });
+  });
+  check('a plain sentence is never answered with a snack, and a saying is not an emergency', () => {
+    const S = run('safety-words.js').VeyeSafetyWords;
+    ['I feel suicidal', 'I want to kill myself', 'i want to end my life', 'I’m going to kill myself tonight', 'I took too many pills', "I can't breathe", "I can't go on", 'better off dead'].forEach(t =>
+      assert.ok(/emergency services/.test(S.reply(t)), 'not heard: ' + t));
+    ["I'm not suicidal, what should I eat?", 'this cake is to die for', 'I died of embarrassment', 'What should I eat for lunch?', "I'm feeling a bit stressed today.", 'kill the cravings', 'I cut down on sugar'].forEach(t =>
+      assert.strictEqual(S.reply(t), '', 'alarmed by: ' + t));
+    assert.ok(/nobody reads what is typed here/.test(S.reply('I feel suicidal')), 'the prototype must not suggest that somebody is told');
+    assert.ok(!/\d{3}/.test(read(path.join('js', 'safety-words.js')).replace(/\/\*[\s\S]*?\*\//g, '')), 'a telephone number appeared');
+    const send = DASH_SCRIPT.slice(DASH_SCRIPT.indexOf('function sendChat(text)'), DASH_SCRIPT.indexOf('// wire chat input'));
+    assert.ok(send.indexOf('VeyeSafetyWords.reply') > 0 && send.indexOf('VeyeSafetyWords.reply') < send.indexOf('guidedHandlesText'), 'a guide is a way round it');
+  });
+  check('the styles are the application\'s, rule for rule', () => {
+    const member = platform('web/public/member-css/member.css');
+    if (!member) return;
+    const from = member.indexOf('/* ---- Motion (owner, 25 Nov 2026)');
+    const part = member.slice(from, member.indexOf("/* My Progress: the prototype's guide control", from)).trim();
+    assert.ok(part.length > 6000, 'the application\'s block was not found');
+    assert.ok(read(path.join('styles', 'member-app.css')).replace(/\r\n/g, '\n').includes(part), 'styles/member-app.css has drifted from member.css');
+    assert.ok(/member-app\.css\?v=[2-9]/.test(HTML.dashboard), 'the cache key was not bumped');
+  });
+  check('questions are asked in the application\'s own dialog', () => {
+    [['account-pages.js'], ['quiz.js']].forEach(([f]) => assert.ok(!/window\.confirm/.test(read(path.join('js', f))), f + ' asks with the browser'));
+    ['onboarding.html', 'saved-result.html'].forEach(f => assert.ok(/js\/confirm-dialog\.js\?v=\d/.test(read(f)), f + ' does not load the dialog'));
+    const dialog = read(path.join('js', 'confirm-dialog.js'));
+    assert.ok(/no\.focus\(\)/.test(dialog) && /Escape/.test(dialog), 'the safe answer is not the one with the focus');
+    assert.ok(/prefers-reduced-motion/.test(dialog), 'it moves for a reader who asked for less');
+  });
+  check('the console prototype hides what Sprout wrote from records a member does not share', () => {
+    const screen = fs.readFileSync(path.join(ROOT, 'admin-panel', 'prototype-client', 'js', 'screens', 'companion.js'), 'utf8');
+    assert.ok(/x\.personal && !S\.shares\(m\)/.test(screen), 'it shows them');
+    assert.ok(/!\(x\.personal && !S\.shares\(m\)\) && x\.content/.test(screen), 'a search finds what the screen hides');
+    const routes = platform('api/app/admin/companion_routes.py');
+    const words = screen.match(/const WITHHELD_REPLY = '([^']+)'/);
+    assert.ok(words, 'the words are gone');
+    if (routes) assert.ok(routes.includes(words[1]), 'not the words the console\'s API sends');
+    const cards = fs.readFileSync(path.join(ROOT, 'admin-panel', 'prototype-client', 'js', 'screens', 'settings-cards.js'), 'utf8');
+    assert.ok(/Sprout is not part of this choice/.test(cards) && !/the team and Sprout no longer see/.test(cards), 'the locked terms still include Sprout');
   });
 });
 

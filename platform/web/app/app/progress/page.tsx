@@ -53,7 +53,7 @@ export default function ProgressPage() {
           <span className="mood-eyebrow">Your Journey</span>
           <h1>My Progress</h1>
           <p>Track your health across five modules. Re-take any time to see how far you&apos;ve come.</p>
-          <Link className="tracker-card__link" href={`/app/companion?flow=${PROGRESS_GUIDE_FLOW}`}>Let Sprout guide you through the trackers</Link>
+          <Link className="progress-hero__guide" href={`/app/companion?flow=${PROGRESS_GUIDE_FLOW}`}>Let Sprout guide you through the trackers</Link>
         </div>
       </header>
 
@@ -103,7 +103,7 @@ function ProgressModule({ title, desc, updated, error, href, viz }: {
     <div className="progress-module">
       {/* "UPD: 06/24/24" used to show for every module, saved or not. That was a
           Figma sample date; an unsaved module reads "Not started". */}
-      <span className={`module-upd${updated ? "" : " module-upd--none"}`}>{updated ? `UPD: ${formatUpd(updated)}` : "Not started"}</span>
+      <span className={`module-upd${updated ? "" : " module-upd--none"}`}>{updated ? `Updated ${formatUpd(updated)}` : "Not started"}</span>
       <div className="module-title">{title}</div>
       <div className="module-desc">{desc}</div>
       {error && <p className="module-desc" role="alert" style={{ color: "#C0492F" }}>{error}</p>}
@@ -183,10 +183,20 @@ function AssessmentViz({ history }: { history: HealthAssessmentHistory | null })
 /** The Simple Quiz card: latest count; fewer Yes answers over time means improvement. */
 function SimpleQuizViz({ history }: { history: SimpleQuizHistory | null }) {
   const latest = history?.latest ?? null;
+  const entries = history?.history.length ?? 0;
+  /* Two counts side by side, each on one line: "3 No / 5 Yes" in one box
+     wrapped onto two lines at every card width (UAT, 24 Dec 2026). */
   return (
-    <div className="assess-card-viz">
-      <div className="assess-card-latest"><strong>{latest ? `${latest.no_count} No / ${latest.yes_count} Yes` : "—"}</strong><span>{latest ? `${history?.history.length ?? 0} entr${(history?.history.length ?? 0) === 1 ? "y" : "ies"}` : "No entry yet"}</span></div>
-      <p className="assess-card-caption">{latest ? latest.progress_note : "Best health is 8 “No” answers."}</p>
+    <div className="sq-card-viz">
+      <div className="sq-card-counts" aria-label={latest ? `${latest.no_count} No, ${latest.yes_count} Yes` : "No entry yet"}>
+        <div className="sq-card-count"><strong>{latest ? latest.no_count : "—"}</strong><span>No</span></div>
+        <div className="sq-card-count"><strong>{latest ? latest.yes_count : "—"}</strong><span>Yes</span></div>
+      </div>
+      <p className="assess-card-caption">
+        {latest
+          ? `${entries} entr${entries === 1 ? "y" : "ies"} · ${latest.progress_note}`
+          : "Best health is 8 “No” answers."}
+      </p>
     </div>
   );
 }
@@ -198,7 +208,7 @@ function HealthNumberCard({ state }: { state: Loaded<HealthNumberHistory> }) {
   const latest = state.data?.latest ?? null;
   const taken = latest !== null;
   const bucket = taken ? latest.bucket : "none";
-  const chip = taken ? `UPD: ${formatUpd(latest.completed_at)}` : state.error ? "Unavailable" : state.data ? "Not taken" : "Loading";
+  const chip = taken ? `Updated ${formatUpd(latest.completed_at)}` : state.error ? "Unavailable" : state.data ? "Not taken" : "Loading";
   return (
     <aside className={`hn-card hn-card--${bucket}`}>
       <span className={`module-upd${taken ? "" : " module-upd--none"}`}>{chip}</span>
@@ -213,7 +223,7 @@ function HealthNumberCard({ state }: { state: Loaded<HealthNumberHistory> }) {
       {!taken && <p className="hn-card__desc" role={state.error ? "alert" : undefined}>{state.error || "Take the Health Number assessment to see your result and what it means."}</p>}
       <div className="hn-card__actions">
         {taken && <Link className="module-cta module-cta--ghost" href="/app/progress/health-number">History</Link>}
-        <Link className="module-cta" href="/onboarding">{taken ? "Retake" : "Take the quiz"} <ArrowCircle /></Link>
+        <Link className="module-cta" href="/app/progress/health-number?start=1">{taken ? "Retake" : "Take the quiz"} <ArrowCircle /></Link>
       </div>
     </aside>
   );

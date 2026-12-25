@@ -352,3 +352,13 @@ body.site { position: relative; overflow-x: clip; }
   .split__title { font-size: 30px; }
   .terms h2 { font-size: 22px; }
 }
+
+/* Help on a phone: the first row's third category sat alone in a half-width
+   cell, and the gap to the second row was 30px against 12px inside a row. */
+@media (max-width: 620px) {
+  .help-cats__row .help-cat:nth-child(3):last-child { grid-column: 1 / -1; }
+  .help-cats__row--tall { margin-top: 12px; }
+}
+
+/* "Ask a Question" is at least 40px tall to tap (owner, 24 Dec 2026); it looks the same. */
+.help__more { min-height: 44px; }

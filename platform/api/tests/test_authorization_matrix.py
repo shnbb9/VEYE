@@ -32,6 +32,8 @@ from tests.route_table import (ADMIN_GUARD, MEMBER_GUARD, OPTIONAL_GUARD, call a
 # product, a published read, or the public site writing in.
 PUBLIC_ROUTES: set[tuple[str, str]] = {
     ("GET", "/health"),
+    ("GET", "/ready"),
+    ("POST", "/api/v1/auth/admin-invitation/preview"),
     # Entering, leaving and recovering an account.
     ("POST", "/api/v1/auth/sign-up"),
     ("POST", "/api/v1/auth/sign-in"),
@@ -43,20 +45,44 @@ PUBLIC_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/auth/forgot-password"),
     ("POST", "/api/v1/auth/reset-password"),
     ("POST", "/api/v1/auth/verify-email"),
+    # Signed out, "send the link again" for an address: a member cannot sign
+    # in before the address is proven (24 Dec 2026). The same answer for any
+    # address, limited per caller and per address; signed in, the session
+    # decides as before.
+    ("POST", "/api/v1/auth/resend-verification"),
     ("POST", "/api/v1/auth/confirm-email-change"),
     # An invited administrator has no session until they have a password.
     ("GET", "/api/v1/auth/admin-invitation"),
     ("POST", "/api/v1/auth/admin-invitation/accept"),
+    # Nor has an invited member: the single-use token is the credential, sent
+    # in the body, and both are rate limited by address.
+    ("POST", "/api/v1/auth/member-invitation/preview"),
+    ("POST", "/api/v1/auth/member-invitation/accept"),
     # Answers "who is signed in", for nobody as readily as for someone.
     ("GET", "/api/v1/auth/me"),
     # Published content the public Help page renders.
     ("GET", "/api/v1/content/{group}"),
     # The support address the public pages and the dashboard print.
     ("GET", "/api/v1/settings/support"),
+    # Which winter decoration the pages wear, if any. Nothing about anybody.
+    ("GET", "/api/v1/settings/seasonal"),
     # The public assessment scores before an account exists, and stores nothing.
     ("POST", "/api/v1/health-number/preview"),
     # Contact Us / Help / Join Beta from the public site.
     ("POST", "/api/v1/requests"),
+    # A visitor saving their result before sign-up (architecture V2 §2). The
+    # capture needs an explicit consent; the other four take a bearer token in
+    # the body and answer identically whether or not anything exists.
+    ("GET", "/api/v1/prospects/policy"),
+    ("POST", "/api/v1/prospects/assessment"),
+    ("POST", "/api/v1/prospects/status"),
+    ("POST", "/api/v1/prospects/confirm"),
+    ("POST", "/api/v1/prospects/erase"),
+    ("POST", "/api/v1/prospects/recover"),
+    # Where a deletion stands, for the person whose session the deletion ended
+    # (V2 §6). The reference is a random UUID shown to them and in the receipt;
+    # the answer is a state and dates, nothing about the person.
+    ("GET", "/api/v1/erasure-requests/{request_id}"),
 }
 
 ROUTES = _routes()
@@ -68,12 +94,11 @@ MEMBER_ONLY = [r for r in ROUTES if MEMBER_GUARD in r["guards"] or OPTIONAL_GUAR
 ADMIN_ONLY = [r for r in ROUTES if ADMIN_GUARD in r["guards"]]
 
 # Routes that authenticate with `get_current_principal`: signed in through the
-# member portal, member profile or not. Named here so a fourth one has to be
+# member portal, member profile or not. Named here so a third one has to be
 # considered rather than slipping in.
 OPTIONAL_PRINCIPAL_ROUTES = {
     ("GET", "/api/v1/auth/notification-preferences"),
     ("PUT", "/api/v1/auth/notification-preferences"),
-    ("POST", "/api/v1/auth/resend-verification"),
 }
 
 
@@ -103,16 +128,17 @@ def test_public_routes_set_has_no_stale_entries():
     assert stale == [], f"PUBLIC_ROUTES names routes that do not exist: {stale}"
 
 
-def test_the_weaker_member_guard_is_used_on_exactly_three_routes():
+def test_the_weaker_member_guard_is_used_on_exactly_two_routes():
     """`get_current_principal` is `require_member` without the `is_member`
     check, so a route using it is open to an account holding a member session
     that has no member profile.
 
     That is unreachable today — `sign_in` and `sign_in_with_identity` both
     refuse the member portal when `not user.member_access`, so a member session
-    implies a member profile — and all three routes are account operations
+    implies a member profile — and both routes are account operations
     rather than member-record ones. It is still the weaker of the two, so the
-    list is pinned: a fourth route choosing it has to be justified here.
+    list is pinned: a third route choosing it has to be justified here.
+    (Resend-verification left this list on 24 Dec 2026: it is public now.)
     """
     using = {(r["method"], r["path"]) for r in ROUTES
              if OPTIONAL_GUARD in r["guards"] and MEMBER_GUARD not in r["guards"] and ADMIN_GUARD not in r["guards"]}
@@ -143,9 +169,10 @@ def test_neither_portal_mints_a_session_for_the_other(client):
     assert "veye_member_session" not in refused.cookies
 
     # And a plain member cannot enter the console.
-    signed_up = client.post("/api/v1/auth/sign-up", json={
-        "email": "portal.probe@demo.veye.test", "first_name": "Portal", "last_name": "Probe",
-        "password": "PortalProbe!2026-local"})
+    from tests.conftest import sign_up
+
+    signed_up = sign_up(client, email="portal.probe@demo.veye.test", first_name="Portal", last_name="Probe",
+                        password="PortalProbe!2026-local")
     assert signed_up.status_code == 201, signed_up.text
     denied = client.post("/api/v1/auth/admin/sign-in", json={
         "email": "portal.probe@demo.veye.test", "password": "PortalProbe!2026-local", "remember": True})
@@ -213,8 +240,9 @@ def _dual_session(portal: str):
     from app.db.session import SessionLocal
 
     with TestClient(app) as setup:
-        created = setup.post("/api/v1/auth/sign-up", json={
-            "email": DUAL_EMAIL, "first_name": "Dual", "last_name": "Matrix", "password": DUAL_PASSWORD})
+        from tests.conftest import sign_up
+
+        created = sign_up(setup, email=DUAL_EMAIL, first_name="Dual", last_name="Matrix", password=DUAL_PASSWORD)
         assert created.status_code == 201, created.text
     with SessionLocal() as db:
         user = db.query(UserAccount).filter(UserAccount.email == DUAL_EMAIL).one()

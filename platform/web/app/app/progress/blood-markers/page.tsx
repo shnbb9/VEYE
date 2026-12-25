@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useRef, useState } from "react";
 import {
   calculateBloodMarkers,
@@ -60,6 +61,7 @@ export default function BloodMarkersPage() {
   const [preview, setPreview] = useState<BloodMarkersPreview | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useAssessmentStart("blood_markers", Object.values(form).some((value) => value.trim() !== ""));
   const [info, setInfo] = useState<{ key: string; x: number; y: number } | null>(null);
   const infoTrigger = useRef<HTMLButtonElement | null>(null);
 
@@ -76,10 +78,13 @@ export default function BloodMarkersPage() {
   useEffect(() => {
     const input = toInput(form);
     if (!Object.keys(input).length) { setPreview(null); return; }
+    // A slow answer for what was typed earlier must not overwrite the
+    // calculation for what is in the form now.
+    let live = true;
     const timer = setTimeout(() => {
-      previewBloodMarkers(input).then(setPreview).catch(() => setPreview(null));
+      previewBloodMarkers(input).then((answer) => { if (live) setPreview(answer); }).catch(() => { if (live) setPreview(null); });
     }, 250);
-    return () => clearTimeout(timer);
+    return () => { live = false; clearTimeout(timer); };
   }, [form]);
 
   useEffect(() => {
@@ -313,7 +318,7 @@ function HistoryPane({ entries }: { entries: BloodMarkersHistoryItem[] }) {
             ))}
           </tbody>
         </table>
-        <p className="bmi-trend-note" style={{ marginTop: 10 }}>Latest entry saved {formatUpd(latest.completed_at)} · calculation version {latest.calculation_version}</p>
+        <p className="bmi-trend-note" style={{ marginTop: 10 }}>Latest entry saved {formatUpd(latest.completed_at)}</p>
       </div>
 
       <div className="interp-guide">

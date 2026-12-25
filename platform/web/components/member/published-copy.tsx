@@ -25,3 +25,11 @@ export function usePublishedCopy(key: string, fallback: string): string {
   }, [key]);
   return text;
 }
+
+/* The status line on the development sections (Supplements, Fitness,
+   Resources, Mindfulness): Content → Member copy, key
+   `development_section_note`, with the client-supplied wording as fallback. */
+export function DevelopmentNote() {
+  const text = usePublishedCopy("development_section_note", "Under development \u2014 more coming.");
+  return <p className="dev-more">{text}</p>;
+}

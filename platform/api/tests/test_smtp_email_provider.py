@@ -186,14 +186,18 @@ def test_sign_up_survives_a_failed_login_and_records_it(client, starttls_server,
 
     response = sign_up(client, email="smtp.failure@demo.veye.test")
 
-    assert response.status_code == 201, response.text
+    # No link arrived, so the helper hands back the sign-up's own answer.
+    assert response.status_code == 202, response.text
     assert collector.messages == []
     with SessionLocal() as db:
         rows = db.query(NotificationOutbox, Notification).join(Notification).all()
         kinds = {notification.kind: outbox for outbox, notification in rows}
-        assert {"email_verification", "welcome"} <= set(kinds)
+        assert {"email_verification"} <= set(kinds)
         for outbox in kinds.values():
-            assert outbox.status == "failed" and outbox.provider == "smtp" and "authentication failed" in outbox.last_error
+            # Kept for the scheduled retry, not dropped: rotating the relay's
+            # credentials must still deliver the verification email.
+            assert outbox.status == "retry" and outbox.next_attempt_at is not None
+            assert outbox.provider == "smtp" and "authentication failed" in outbox.last_error
         stored = " ".join(f"{o.last_error} {n.body_text} {n.body_html} {n.context}" for o, n in rows)
     _assert_secret_absent(wrong, stored, caplog.text, response.text)
 

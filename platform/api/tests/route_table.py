@@ -29,7 +29,7 @@ _ID_TOKENS = (
     "member_id", "entry_id", "item_id", "request_id", "attempt_id", "source_id",
     "document_id", "version_id", "feedback_id", "conversation_id", "message_id",
     "account_id", "invitation_id", "reply_id", "flow_id", "user_id", "day_id",
-    "meal_id", "id",
+    "meal_id", "id", "name",
 )
 
 

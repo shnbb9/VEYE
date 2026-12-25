@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from tests.route_table import ADMIN_GUARD, SAFE_METHODS, concrete, routes
+from tests.conftest import decide_sharing, verify_member_email
 
 # Strings and figures that could not arise from the seed, a default, or any
 # other member. Short enough to survive a truncated excerpt.
@@ -31,6 +32,9 @@ MOOD_CANARY = "zzqqx-mood-canary"
 TG_CANARY = 137.137          # triglycerides, a value nobody would type twice
 WEIGHT_CANARY = 177.177      # lb
 CANARIES = (DIARY_CANARY, MOOD_CANARY, "137.137", "177.177")
+# The diary is outside the sharing choice (Cara, 25 Nov 2026), and the terms a
+# member reads say so. It may appear in exactly one place: that member's own page.
+DIARY_ROUTES = {"/api/v1/admin/members/{member_id} (200)"}
 
 ADMIN_READS = [r for r in routes() if ADMIN_GUARD in r["guards"] and r["method"] in SAFE_METHODS]
 
@@ -50,8 +54,9 @@ def _member_with_every_health_slice() -> TestClient:
     """One member carrying a record in each slice the permission covers."""
     http = TestClient(app)
     http.__enter__()
-    created = http.post("/api/v1/auth/sign-up", json={
-        "email": MEMBER_EMAIL, "first_name": "Canary", "last_name": "Sweep", "password": MEMBER_PASSWORD})
+    from tests.conftest import sign_up
+
+    created = sign_up(http, email=MEMBER_EMAIL, first_name="Canary", last_name="Sweep", password=MEMBER_PASSWORD)
     assert created.status_code == 201, created.text
 
     saved = http.post("/api/v1/health-number/calculate", json={"answers": HEALTH_NUMBER_ANSWERS})
@@ -120,6 +125,7 @@ def test_no_console_route_returns_the_records_of_a_member_who_has_not_shared(adm
         assert state["state"] == "not_requested", state
         leaked, answered = _sweep(admin_client, member_id)
         assert answered > 20, f"only {answered} console routes answered — the sweep is not reading enough to mean anything"
+        assert set(leaked.pop(DIARY_CANARY, [])) == DIARY_ROUTES, "the diary shows on the member's own page and nowhere else"
         assert leaked == {}, (
             "console routes returned the records of a member whose Health Data Sharing Permission "
             "has never been granted:" + "".join(
@@ -135,9 +141,11 @@ def test_the_sweep_can_actually_see_the_records_once_the_member_shares(admin_cli
     member = _member_with_every_health_slice()
     try:
         member_id = member.get("/api/v1/auth/me").json()["member"]["member_id"]
+        # A member is asked only once their address is verified (V2 §4.3).
+        verify_member_email(member)
         asked = admin_client.post(f"/api/v1/admin/members/{member_id}/health-permission/request", json={})
         assert asked.status_code in (200, 201), asked.text
-        granted = member.post("/api/v1/members/me/health-permission/grant", json={})
+        granted = decide_sharing(member)
         assert granted.status_code in (200, 201), granted.text
 
         visible, answered = _sweep(admin_client, member_id)

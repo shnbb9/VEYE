@@ -25,7 +25,7 @@ export const BLOOD_INTERP: Array<{ key: string; title: string; body: string }> =
   { key: "tg_hdl",  title: "TG/HDL Ratio",    body: "A surrogate marker of insulin resistance. Goal: <1. Significantly reduced by following a balanced diet." },
   { key: "aa_epa",  title: "AA/EPA Ratio",    body: "Balance of unresolved inflammation. Goal: 1.5–3. Primarily reduced by high-dose omega-3 fatty acids." },
   { key: "hba1c",   title: "HbA1c",           body: "Long-term blood glucose control. Goal: 4.9–5.1%. Primarily reduced by high-dose polyphenols." },
-  { key: "homa",    title: "HOMA-IR",         body: "Estimates insulin resistance. HOMA-IR = (fasting insulin × fasting glucose) / 22.5. Goal: <1. A surrogate marker for AMPK activity." },
+  { key: "homa",    title: "HOMA-IR",         body: "Estimates insulin resistance. HOMA-IR = (fasting insulin × fasting glucose in mmol/L) / 22.5, which with glucose in mg/dL, as entered here, is (fasting insulin × fasting glucose) / 405. Goal: <1. A surrogate marker for AMPK activity." },
 ];
 
 /* Latest-entry summary lines (client, 20 Aug 2026: "make the lines shorter and

@@ -46,13 +46,45 @@ class AccountOut(BaseModel):
     # Changes whenever the photo is replaced or removed; None = no photo (the
     # UI shows the member's initial). The bytes come from /members/me/photo.
     photo_version: str | None = None
+    # The crop editor's starting point: the original's size and the chosen
+    # square (x, y, size). None = nothing to re-crop.
+    photo_crop: dict[str, int] | None = None
+
+
+# Optional, but a number and a code when given (UAT 22 Dec 2026: "xyz!!" and
+# "@@@@" were saved). Lenient on purpose: members are not all in one country.
+_PHONE_CHARS = re.compile(r"^\+?[0-9 ().\-/]+$")
+_POSTAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,8}[A-Za-z0-9]$")
+
+
+def _phone(value: str | None) -> str | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    digits = sum(ch.isdigit() for ch in value)
+    if not _PHONE_CHARS.match(value) or not 7 <= digits <= 15:
+        raise ValueError("Enter a phone number with 7 to 15 digits (spaces, +, -, brackets and dots are fine), or leave it empty.")
+    return value
+
+
+def _postal(value: str | None) -> str | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    if not _POSTAL.match(value) or not any(ch.isdigit() for ch in value):
+        raise ValueError("Enter a ZIP or postal code of 3 to 10 letters and numbers, or leave it empty.")
+    return value
+
+
+Phone = Annotated[str | None, Field(max_length=40), AfterValidator(_phone)]
+PostalCode = Annotated[str | None, Field(max_length=20), AfterValidator(_postal)]
 
 
 class ProfileUpdate(BaseModel):
     first_name: str = Field(min_length=1, max_length=120)
     last_name: str = Field(default="", max_length=120)
-    phone: str | None = Field(default=None, max_length=40)
-    postal_code: str | None = Field(default=None, max_length=20)
+    phone: Phone = None
+    postal_code: PostalCode = None
 
 
 class DeliveryOut(BaseModel):
@@ -68,19 +100,38 @@ class SignUpRequest(BaseModel):
     email: EmailAddress
     password: str = Field(min_length=1, max_length=256)
     confirm_password: str | None = Field(default=None, max_length=256)
-    phone: str | None = Field(default=None, max_length=40)
-    postal_code: str | None = Field(default=None, max_length=20)
+    phone: Phone = None
+    postal_code: PostalCode = None
     remember: bool = True
     # The approved onboarding runs the assessment before sign-up; the answers
     # are attached here so the saved Health Number is still calculated and
     # stored by the API.
     health_number_answers: HealthNumberAnswers | None = None
+    # A visitor who SAVED their result before signing up (architecture V2
+    # §2.3) also carries the capability the saving tab was handed. It links
+    # the saved record to this new account as pending; nothing joins until
+    # the address is proven.
+    prospect_claim_token: str | None = Field(default=None, max_length=200)
 
 
 class SignUpResponse(BaseModel):
-    account: AccountOut
-    deliveries: list[DeliveryOut]
-    health_number_attempt_id: UUID | None = None
+    """The whole answer to a sign-up, the same for a new address, an account
+    never verified and a verified account: an email is on its way, and
+    nobody is signed in."""
+
+    status: Literal["verification_sent"] = "verification_sent"
+
+
+class ResendVerificationRequest(BaseModel):
+    """The signed-out "send the link again": the address is all there is. A
+    signed-in caller sends {} (or nothing) and the session decides."""
+
+    model_config = ConfigDict(extra="forbid")
+    email: EmailAddress | None = None
+
+
+class VerificationSentOut(BaseModel):
+    status: Literal["verification_sent"] = "verification_sent"
 
 
 class IdentitySignInRequest(BaseModel):
@@ -102,6 +153,11 @@ class SignInRequest(BaseModel):
 
 class SessionResponse(BaseModel):
     account: AccountOut
+
+
+class VerifyEmailResponse(SessionResponse):
+    # Saved results (V2 §2.3) whose link this verification completed.
+    saved_results_added: int = 0
 
 
 class PortalSessionsResponse(BaseModel):

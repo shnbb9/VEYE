@@ -17,21 +17,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /build
 
-# Dependencies resolve from the project metadata first, so a source-only change
-# does not re-resolve the world on every build.
-COPY pyproject.toml README.md* ./
-COPY app ./app
-COPY alembic ./alembic
-COPY alembic.ini ./
+# Dependencies only, from the hashed lock — never resolved from the index at
+# build time. requirements/production.lock is the runtime set plus the
+# production extras: `[gemini]` (the chosen provider) and `[gcs]` (member
+# media); `[ai]` (Groq, Langfuse) is development tooling and is deliberately
+# absent. `--require-hashes` makes pip refuse any file that is not exactly
+# what was locked, so two builds of one commit carry the same packages
+# (defect U-4: unpinned ranges once failed a build on a transient index
+# fault and could silently differ between builds). The source is not needed
+# here: the runtime stage runs it from /app.
+COPY requirements/production.lock ./requirements/production.lock
 
 # A virtualenv rather than --user, so exactly one directory is copied forward
 # and the runtime image carries no build tooling at all.
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-# The production extras only. `[ai]` (Groq, Langfuse) is development tooling
-# and is deliberately absent: Gemini is the chosen provider and `[gemini]`
-# brings it. `[gcs]` is member media.
-RUN pip install ".[gemini,gcs]"
+RUN pip install --require-hashes -r requirements/production.lock
 
 # ---- runtime -------------------------------------------------------------
 FROM python:3.12-slim AS runtime
@@ -71,4 +72,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # Migrations are NOT run here. A container that migrates on start races every
 # other container in the revision; `alembic upgrade head` is a separate,
 # single-run job. See PRODUCTION_INFRASTRUCTURE.md.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*'"]
+#
+# No --proxy-headers / --forwarded-allow-ips='*': with '*' uvicorn replaces the
+# client address with the LEFTMOST X-Forwarded-For entry, which the caller
+# writes. The API reads X-Forwarded-For itself (VEYE_TRUSTED_PROXY_HOPS counts
+# only the entries our own proxies appended) and builds no URL from the
+# request's scheme, so uvicorn has nothing to rewrite.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

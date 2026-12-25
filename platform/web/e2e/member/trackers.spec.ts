@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { freshMember } from "../fixtures/accounts";
-import { expectMemberDashboard, open } from "../fixtures/helpers";
+import { expectMemberDashboard, open, signUpMember } from "../fixtures/helpers";
 
 /* One fresh member walks every production tracker through the real screens:
    Health Number (onboarding questionnaire), Body Composition, Blood Markers,
@@ -11,14 +11,8 @@ import { expectMemberDashboard, open } from "../fixtures/helpers";
 const member = freshMember("trackers");
 
 async function signUp(page: Page) {
-  await open(page, "/signup");
-  await page.getByLabel("First name").fill(member.firstName);
-  await page.getByLabel("Last name").fill(member.lastName);
-  await page.getByLabel("Email", { exact: true }).fill(member.email);
-  await page.getByPlaceholder("Enter your password").fill(member.password);
-  await page.getByPlaceholder("Confirm your password").fill(member.password);
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/(app|onboarding)/);
+  // Signs up, verifies from Mailpit and signs in: no session comes from sign-up itself.
+  await signUpMember(page, member);
 }
 
 async function history(page: Page, tracker: string) {
@@ -84,13 +78,17 @@ test.describe.serial("Member trackers", () => {
 
   test("Body Composition — measurements are saved and the result comes from the API", async ({ page }) => {
     await open(page, "/app/progress/body-composition");
+    // The figure keeps to its box: where it did not, it lay over the buttons above it.
+    const figure = page.locator(".bmi-figure-img");
+    await expect.poll(async () => (await figure.evaluate((img: HTMLImageElement) => img.complete)) && (await figure.boundingBox())!.height).toBeGreaterThan(300);
+    expect((await figure.boundingBox())!.height).toBeLessThanOrEqual(460.5);
     await page.getByRole("button", { name: "Man", exact: true }).click();
     await page.locator("#bmi_weight").fill("178");
     await page.locator("#bmi_waist").fill("34");
     await page.locator("#bmi_height").fill("70");
     await page.locator("#bmi_fourth").fill("7");
     await page.getByRole("button", { name: "Save Measurements" }).click();
-    await expect(page.getByText(/calculation version/)).toBeVisible();
+    await expect(page.locator(".bmi-trend-note").filter({ hasText: /^Saved / })).toBeVisible();
     const saved = await history(page, "body-composition");
     expect(saved.history).toHaveLength(1);
     expect(saved.latest.bmi).toBeGreaterThan(20);
@@ -167,6 +165,19 @@ test.describe.serial("Member trackers", () => {
     expect(saved.history.map((h: { yes_count: number }) => h.yes_count)).toEqual([0, 2]);
     const after = await history(page, "health-number");
     expect(after).toEqual(before);
+
+    // My Progress: the latest count is said once, two counts that each fit
+    // on one line (UAT, 24 Dec 2026: "3 No / 5 Yes" wrapped in its box).
+    await open(page, "/app/progress");
+    const counts = page.locator(".sq-card-count");
+    await expect(counts).toHaveCount(2);
+    await expect(counts.nth(0)).toHaveText("8No");
+    await expect(counts.nth(1)).toHaveText("0Yes");
+    for (const box of await counts.all()) {
+      const lines = await box.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el.querySelector("strong")!).lineHeight)));
+      expect(lines).toBeLessThanOrEqual(2);
+      expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
   });
 
   test("My Progress and the dashboard reflect all five trackers", async ({ page }) => {
@@ -174,9 +185,16 @@ test.describe.serial("Member trackers", () => {
     await expect(page.locator(".module-upd--none")).toHaveCount(0);
     await open(page, "/app");
     await expect(page.getByText("5/5")).toBeVisible();
-    // the tracker graph draws four real lines now (no "not connected" rest states)
-    await expect(page.locator(".tracker-graph__legend")).not.toContainText("not connected");
-    await expect(page.locator(".tracker-graph__legend")).toContainText("Health Questionnaire");
+    // Concept A: five cards, each instrument on its own scale, none at rest.
+    const cards = page.getByTestId("tracker-cards");
+    await expect(cards.locator(".tracker-card")).toHaveCount(5);
+    await expect(cards.locator(".tracker-card--rest")).toHaveCount(0);
+    await expect(page.getByTestId("tracker-health-assessment")).toContainText("of 33");
+    // Every figure can be read as a table, not only seen.
+    const quizCard = page.getByTestId("tracker-simple-quiz");
+    await expect(quizCard).toContainText("8 No");
+    await quizCard.getByRole("button", { name: /Show table/ }).click();
+    await expect(quizCard.locator("tbody tr")).toHaveCount(2);
   });
 
   test("Fitness shows the published Care Studio recommendations; Supplements and Resources render their approved copy", async ({ page }) => {
@@ -190,7 +208,21 @@ test.describe.serial("Member trackers", () => {
     await open(page, "/app/supplements");
     await expect(page.getByText("Veye recommends the two most important ones")).toBeVisible();
     await expect(page.getByText("EPA/DHA suggested dosage")).toBeVisible();
-    await expect(page.getByText("Individual vitamin pros and cons")).toHaveCount(0); // still a draft
+    // The prototype's Supplements card: two polyphenol lines (owner, 15 Nov 2026).
+    const polyphenols = page.locator(".sup-card__body ul").nth(1).locator("li");
+    await expect(polyphenols).toHaveText(["500mg helps reduce oxidative stress", "1000mg helps reduce inflammation"]);
+    // The Vitamin Overview waits behind "Other Supplements", as in the prototype.
+    const overview = page.getByRole("heading", { name: "Individual vitamin pros and cons" });
+    await expect(overview).toBeHidden();
+    const other = page.getByTestId("supplements-other");
+    await expect(other).toHaveAttribute("aria-expanded", "false");
+    await other.click();
+    await expect(other).toHaveAttribute("aria-expanded", "true");
+    await expect(overview).toBeVisible();
+    await expect(page.locator("#supOtherPanel")).toBeFocused();
+    await expect(page.locator("#supOtherPanel .sup-provisional").first()).toContainText("pending citation and clinical review");
+    await expect(page.locator("#supOtherPanel strong")).toHaveText(["Vitamin D", "Vitamin B12", "Vitamin C", "Vitamin A", "Beta-carotene",
+      "Vitamin E", "Zinc", "Boron", "Vitamin K", "Calcium", "Selenium"]);
 
     await open(page, "/app/resources");
     await expect(page.getByRole("heading", { name: "Blogs" })).toBeVisible();

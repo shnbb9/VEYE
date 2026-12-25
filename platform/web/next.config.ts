@@ -43,12 +43,14 @@ const csp = [
   "frame-ancestors 'none'",
   "form-action 'self'",
   // Member photos and console avatars come from the API origin; the approved
-  // prototype also uses data: URIs for small inline artwork.
-  `img-src 'self' data: blob: ${api}`.trim(),
+  // prototype also uses data: URIs for small inline artwork. The Fitness
+  // library's video stills come from the two providers' image hosts.
+  `img-src 'self' data: blob: ${api} https://i.ytimg.com https://i.vimeocdn.com`.trim(),
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
-  // The Fitness screens embed the client's approved YouTube videos.
-  "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+  // The Fitness screens embed the client's approved YouTube videos, and the
+  // library's YouTube or Vimeo videos (15 Nov 2026) on their privacy domains.
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com",
   "media-src 'self'",
   `connect-src ${connect}`,
   // Development only: React's error-stack reconstruction evaluates code.
@@ -70,9 +72,18 @@ const nextConfig: NextConfig = {
      from the environment so the local build, `next dev` and the acceptance
      suite are completely unaffected by it. */
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
+  /* The public pages read their approved HTML from content/public at request
+     time (/help renders on every request). The standalone image copies only
+     what the build traced; named here so the files are in it for certain and
+     /help cannot answer 500 in production for a file the trace missed. */
+  outputFileTracingIncludes: { "/*": ["./content/public/**/*"] },
   // The Docker preview is intentionally reachable on the local loopback host
   // as well as localhost; permit its development client to hydrate there.
   allowedDevOrigins: ["127.0.0.1"],
+  /* The development server's "N" button is not part of the approved design,
+     and reviewers open the 3012 development server, not a production build.
+     Compile and runtime errors are still shown (devIndicators.md). */
+  devIndicators: false,
   async headers() {
     return [
       {
@@ -81,7 +92,14 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+          /* camera=(self) since 15 Nov 2026: the Food Diary's "Snap a photo"
+             opens the webcam on a computer. It has to be on every page, not
+             just /app/food-diary — the member area moves between pages
+             without a reload, and a document keeps the policy it was loaded
+             with (/login, /app, …). Only this origin may ask, the browser
+             still asks the person, and embedded third parties (the YouTube
+             players) stay refused; microphone, location and payment stay off. */
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
           { key: "Content-Security-Policy", value: csp },
         ],
       },

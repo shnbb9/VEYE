@@ -1,6 +1,6 @@
 import { expect, request, test, type Browser, type Page } from "@playwright/test";
 import { ADITYA, ADMIN, API_URL, freshMember } from "./fixtures/accounts";
-import { adminSignIn, csrfHeaders, expectAdminHome, expectMemberDashboard, memberSignIn, open, signUpMember } from "./fixtures/helpers";
+import { adminSignIn, cancelledPrefetch, csrfHeaders, expectAdminHome, expectMemberDashboard, memberSignIn, open, signUpMember } from "./fixtures/helpers";
 
 /* Runtime and navigation acceptance (22 Sep 2026). The journey specs prove
    SPA navigation; this file proves what a person does by hand on the durable
@@ -36,6 +36,7 @@ const COMPANION_NAV = [
   { label: "Settings", path: "/admin/companion/settings" },
 ];
 const ADVANCED_NAV = [
+  { label: "Sprout Preview", path: "/admin/companion/settings/advanced/preview" },
   { label: "AI Monitoring", path: "/admin/companion/settings/advanced/ai-monitoring" },
   { label: "Retrieval Diagnostics", path: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { label: "Safety Analytics", path: "/admin/companion/settings/advanced/safety-analytics" },
@@ -66,9 +67,16 @@ const ADMIN_DEEP = [
   "/admin/assessments/health_assessment", "/admin/assessments/simple_quiz",
   "/admin/requests?view=all", "/admin/requests?view=resolved", "/admin/care?kind=supplement", "/admin/content?group=member_copy",
   "/admin/settings?section=product", "/admin/settings?section=features",
+  // Architecture V2: the Members area's two new views.
+  "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/requests?view=awaiting_reply",
+  "/admin/members/prospects", "/admin/members/deletions",
+  // 15 Nov 2026: Care Studio's Fitness library.
+  "/admin/care/fitness-library",
   ...COMPANION_NAV.map((n) => n.path), "/admin/companion/settings/guided-experiences", ...ADVANCED_NAV.map((n) => n.path),
 ];
-const MEMBER_DEEP = [...TRACKERS, "/app/mood", "/app/food-diary", "/app/settings", "/app/companion", "/app/progress"];
+const MEMBER_DEEP = [...TRACKERS, "/app/mood", "/app/food-diary", "/app/settings", "/app/companion", "/app/progress",
+  // Architecture V2: the consent screen and the saved-result claim page.
+  "/app/sharing-request", "/app/saved-result"];
 
 // Crawls visit thirty-odd screens each; against the Docker dev server every
 // first visit also compiles the route, so give them room.
@@ -88,7 +96,7 @@ function watch(page: Page, expected?: RegExp): Watch {
     if (expected && expected.test(message.text())) return;
     errors.push(`${message.text()} @ ${page.url()}`);
   });
-  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message} @ ${page.url()}`));
+  page.on("pageerror", (error) => { if (!cancelledPrefetch(page, error.message)) errors.push(`pageerror: ${error.message} @ ${page.url()}`); });
   // Top-level documents only: embedded third-party iframes (video embeds) are not navigation.
   const topLevel = (req: { resourceType(): string; frame(): unknown }) => req.resourceType() === "document" && req.frame() === page.mainFrame();
   page.on("requestfailed", (req) => { if (topLevel(req)) failedDocs.push(`${req.url()} → ${req.failure()?.errorText ?? "failed"}`); });
@@ -158,6 +166,9 @@ test.describe("Admin navigation crawl", () => {
     await adminSignIn(page, ADMIN.email, ADMIN.password);
     await expectAdminHome(page);
     const rail = page.getByRole("navigation", { name: "Main" });
+    // Finance is locked until Phase 2 (owner, 25 Dec 2026): shown and tagged, never a link.
+    await expect(rail.getByRole("link", { name: "Finance" })).toHaveCount(0);
+    await expect(page.getByTestId("rail-finance-locked")).toContainText("Phase 2");
     for (const item of ADMIN_NAV) {
       await rail.getByRole("link", { name: item.label, exact: true }).click();
       await expectPath(page, item.path);
@@ -355,8 +366,9 @@ test.describe("Admin navigation crawl", () => {
     const id = await adityaId();
     for (const url of [`/admin/members/${id}`, `/admin/members/${id}?tab=journal`, "/admin/requests?view=all", "/admin/settings?section=product", "/admin/companion/settings/advanced/audit"]) {
       await open(page, url);
-      const pathname = url.split("?")[0];
-      await expect(page).toHaveURL((u) => u.pathname === "/admin/login" && u.searchParams.get("next") === pathname);
+      // The whole address comes back after sign-in, query included: an emailed
+      // link's ?tab= or ?conversation= is what it was sent to open.
+      await expect(page).toHaveURL((u) => u.pathname === "/admin/login" && u.searchParams.get("next") === url);
     }
     // the member sign-in never receives an admin destination and vice versa
     await open(page, "/app/settings");

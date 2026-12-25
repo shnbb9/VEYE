@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADITYA, ADMIN, freshMember } from "../fixtures/accounts";
-import {
+import { confirmDialog,
   adminSignIn,
   expectAdminHome,
   expectMemberDashboard,
@@ -8,6 +8,7 @@ import {
   memberSignIn,
   open,
   signUpMember,
+  submitSignUp,
   toPath,
   waitForMail,
 } from "../fixtures/helpers";
@@ -198,8 +199,8 @@ test.describe("Admin actions on a member account", () => {
     await page.getByRole("navigation", { name: "Section" }).getByRole("link", { name: "Account", exact: true }).click();
     await expect(page.getByTestId("m360-account-actions")).toBeVisible();
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByTestId("account-deactivate").click();
+    await confirmDialog(page);
     await expect(page.getByTestId("account-action-notice")).toContainText(/deactivated/i);
 
     // They are out of the application at once, and the password stops working.
@@ -226,7 +227,9 @@ test.describe("Admin actions on a member account", () => {
     const member = freshMember("security");
     const memberContext = await browser.newContext();
     const theirs = await memberContext.newPage();
-    await signUpMember(theirs, member);
+    // Signed up but not verified yet (and so not signed in): the console can
+    // send a fresh verification link.
+    await submitSignUp(theirs, member);
 
     await adminSignIn(page, ADMIN.email, ADMIN.password);
     await expectAdminHome(page);
@@ -240,10 +243,10 @@ test.describe("Admin actions on a member account", () => {
     // The sign-up address is unverified, so a fresh verification can be sent.
     await page.getByTestId("account-resend-verification").click();
     await expect(page.getByTestId("account-action-notice")).toContainText(/verification email/i);
-    await waitForMail(member.email, "Verify your Veye email address");
+    const verification = await waitForMail(member.email, "Verify your Veye email address");
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByTestId("account-send-reset").click();
+    await confirmDialog(page);
     await expect(page.getByTestId("account-action-notice")).toContainText(/reset link/i);
     const reset = await waitForMail(member.email, "Reset your Veye password");
 
@@ -256,6 +259,9 @@ test.describe("Admin actions on a member account", () => {
     await theirs.locator('input[name="confirm"]').fill(chosen);
     await theirs.getByRole("button", { name: /save new password/i }).click();
     await expect(theirs).toHaveURL(/\/login/);
+    // Signing in needs a proven address: the link the console just sent.
+    await open(theirs, toPath(linkFrom(verification.text, "verify-email")));
+    await expect(theirs.getByText("Your email address is verified.")).toBeVisible();
     await memberSignIn(theirs, member.email, chosen);
     await expectMemberDashboard(theirs);
     await memberContext.close();

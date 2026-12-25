@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { freshMember } from "../fixtures/accounts";
-import { answerOnboarding, expectMemberDashboard, expectNoHorizontalOverflow, linkFrom, memberApi, open, portalSessions, toPath, waitForMail } from "../fixtures/helpers";
+import { answerOnboarding, expectMemberDashboard, expectNoHorizontalOverflow, linkFrom, memberApi, memberSignIn, open, portalSessions, toPath, waitForMail } from "../fixtures/helpers";
 
 /* The new-member journey exactly as a visitor takes it: homepage → Get Started
    → the 12-question assessment → the result gate → Sign Up (the assessment
@@ -33,12 +33,26 @@ test.describe("Public → new member journey", () => {
     await page.getByRole("button", { name: "Sign Up" }).click();
     await expect(page).toHaveURL(/\/signup/);
     await expect(page.getByLabel("Email", { exact: true })).toHaveValue(member.email); // prefilled from the gate
-    await expect(page.getByText("Your Health Number from the assessment will be saved to this account.")).toBeVisible();
+    // As in the approved prototype, the result is carried over without a
+    // notice; the history check below proves it is saved.
+    await expect(page.locator(".auth__notice")).toHaveCount(0);
     await page.getByLabel("First name").fill(member.firstName);
     await page.getByLabel("Last name").fill(member.lastName);
     await page.getByPlaceholder("Enter your password").fill(member.password);
     await page.getByPlaceholder("Confirm your password").fill(member.password);
     await page.getByRole("button", { name: "Sign Up" }).click();
+    // Signing up signs nobody in: the member proves the address, then signs in.
+    await expect(page.getByTestId("signup-check-email")).toContainText(member.email);
+    expect((await portalSessions(page)).member).toBeNull();
+
+    // Verification by email (Mailpit), single use, and it signs nobody in.
+    const mail = await waitForMail(member.email, "Verify your Veye email address");
+    await open(page, toPath(linkFrom(mail.text, "verify-email")));
+    await expect(page.getByText("Your email address is verified.")).toBeVisible();
+    expect((await portalSessions(page)).member).toBeNull();
+    await page.getByRole("link", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/login\?flash=verified/);
+    await memberSignIn(page, member.email, member.password);
     await expect(page).toHaveURL(/\/app(\?|$)/);
 
     // The assessment taken as a visitor is now the member's stored Health Number.
@@ -48,10 +62,6 @@ test.describe("Public → new member journey", () => {
     await expectMemberDashboard(page);
     await expect(page.locator(".health-num strong")).toHaveText(Number(shown).toFixed(1));
 
-    // Verification by email (Mailpit), single use.
-    const mail = await waitForMail(member.email, "Verify your Veye email address");
-    await open(page, toPath(linkFrom(mail.text, "verify-email")));
-    await expect(page.getByText("Your email address is verified.")).toBeVisible();
     await open(page, "/app/settings");
     await expect(page.locator('input[value="Verified"]')).toBeVisible();
 

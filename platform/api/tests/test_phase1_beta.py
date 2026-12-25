@@ -10,10 +10,12 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, decide_sharing, held_join_beta, sign_in, sign_up, verify_member_email
 
+# A real 1x1 PNG. The one here before had a bad IDAT checksum; nothing
+# noticed until uploads were decoded rather than sniffed (V2 §5.3).
 PNG_1PX = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-           b"\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x01\x01\x01\x00\x18\xdd\x8d\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
+           b"\x00\x00\x00\rIDATx\x9ccpI\x15\xf9\x0f\x00\x03k\x01\xbdH\x8ci\xbc\x00\x00\x00\x00IEND\xaeB`\x82")
 
 
 def _second_member(email="maya.demo@demo.veye.test", first="Maya"):
@@ -39,18 +41,18 @@ def test_public_help_question_and_contact_land_in_the_console(client, admin_clie
     assert row["member_id"] is None
 
 
-def test_member_requests_carry_the_account_identity_and_join_beta_is_single(member_client, admin_client):
+def test_member_requests_carry_the_account_identity_and_join_beta_is_only_kept(member_client, admin_client):
+    held_join_beta("aditya.demo@demo.veye.test")
     contact = member_client.post("/api/v1/members/me/requests", json={"kind": "contact_us", "subject": "History question",
                                                                        "message": "Is my first Health Number kept?", "page": "/app"})
     assert contact.status_code == 201, contact.text
-    beta = member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
-    assert beta.status_code == 201 and beta.json()["already_open"] is False
-    again = member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
-    assert again.status_code == 201 and again.json()["already_open"] is True and again.json()["id"] == beta.json()["id"]
+    # Signing up is the Beta Site: a member no longer asks to join it (14 Nov
+    # 2026, restored 24 Dec 2026). The one already held stays as it was.
+    assert member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"}).status_code == 422
     assert member_client.post("/api/v1/members/me/requests", json={"kind": "contact_us", "message": "x"}).status_code == 422
 
     mine = member_client.get("/api/v1/members/me/requests").json()
-    assert [r["kind"] for r in mine] == ["join_beta", "contact_us"]
+    assert [r["kind"] for r in mine] == ["contact_us", "join_beta"]
     assert all(r["email"] == "aditya.demo@demo.veye.test" and r["name"] == "Aditya Demo" for r in mine)
 
     inbox = admin_client.get("/api/v1/admin/requests", params={"kind": "join_beta"}).json()
@@ -113,7 +115,7 @@ def test_mood_and_diary_are_isolated_between_members(member_client):
 
 
 # ---------------------------------------------------------------- food diary
-def test_food_diary_day_entries_and_history(member_client):
+def test_food_diary_day_entries_and_history(member_client, estimates_on):
     day = "2026-09-20"
     first = member_client.post("/api/v1/members/me/food-diary", json={"entry_date": day, "meal_time": "12:30", "description": "Grilled chicken salad",
                                                                        "feelings": ["Rushed", "Hungry"], "notes": "At the desk"})
@@ -158,17 +160,23 @@ def test_profile_photo_is_validated_stored_through_object_storage_and_removable(
     # wrong type (declared PNG, actually text) and oversize are refused
     bad = member_client.post("/api/v1/members/me/photo", files={"file": ("x.png", io.BytesIO(b"not an image"), "image/png")})
     assert bad.status_code == 415
-    huge = member_client.post("/api/v1/members/me/photo", files={"file": ("x.png", io.BytesIO(PNG_1PX + b"\0" * 2_100_000), "image/png")})
+    # 10 MB since 15 Nov 2026 (the original is kept to crop from).
+    huge = member_client.post("/api/v1/members/me/photo", files={"file": ("x.png", io.BytesIO(PNG_1PX + b"\0" * 10_100_000), "image/png")})
     assert huge.status_code == 413
     ok = member_client.post("/api/v1/members/me/photo", files={"file": ("me.png", io.BytesIO(PNG_1PX), "image/png")})
     assert ok.status_code == 201, ok.text
     version = ok.json()["photo_version"]
     assert version
     photo = member_client.get("/api/v1/members/me/photo")
-    assert photo.status_code == 200 and photo.headers["content-type"] == "image/png" and photo.content == PNG_1PX
+    assert photo.status_code == 200 and photo.headers["content-type"] == "image/png"
+    # Since V2 the upload is decoded and re-encoded (metadata stripped), so the
+    # stored bytes are a rebuilt PNG of the same picture, not the upload itself.
+    from PIL import Image
+    with Image.open(io.BytesIO(photo.content)) as stored:
+        assert stored.format == "PNG" and stored.size == (1, 1)
     # the console sees the same bytes for that member; another member never does
     member_id = member_client.get("/api/v1/auth/me").json()["member"]["member_id"]
-    assert admin_client.get(f"/api/v1/admin/members/{member_id}/photo").content == PNG_1PX
+    assert admin_client.get(f"/api/v1/admin/members/{member_id}/photo").content == photo.content
     assert admin_client.get("/api/v1/admin/members", params={"q": "aditya"}).json()["rows"][0]["has_photo"] is True
     other = _second_member()
     assert other.get("/api/v1/members/me/photo").status_code == 404
@@ -180,7 +188,7 @@ def test_profile_photo_is_validated_stored_through_object_storage_and_removable(
 def test_member_export_contains_only_that_members_data(member_client):
     today = date(2026, 9, 21).isoformat()
     member_client.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "happy"})
-    member_client.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
+    held_join_beta("aditya.demo@demo.veye.test")
     other = _second_member()
     other.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "sad", "note": "private"})
     export = member_client.get("/api/v1/members/me/export")
@@ -222,11 +230,11 @@ def test_member_360_shows_mood_diary_and_requests_for_that_member_only(member_cl
     member_client.post("/api/v1/members/me/food-diary", json={"entry_date": today, "meal_time": "08:00", "description": "Porridge"})
     member_client.post("/api/v1/members/me/requests", json={"kind": "contact_us", "message": "Hello from Aditya"})
     # The console only ever sees health records a member has chosen to share.
-    assert member_client.post("/api/v1/members/me/health-permission/grant").status_code == 200
+    assert decide_sharing(member_client).status_code == 200
     other = _second_member()
     other.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "angry"})
     # Each member shares for themselves; one granting never opens another's.
-    assert other.post("/api/v1/members/me/health-permission/grant").status_code == 200
+    assert decide_sharing(other).status_code == 200
     rows = {r["email"]: r for r in admin_client.get("/api/v1/admin/members").json()["rows"]}
     aditya = admin_client.get(f"/api/v1/admin/members/{rows['aditya.demo@demo.veye.test']['member_id']}").json()
     maya = admin_client.get(f"/api/v1/admin/members/{rows['maya.demo@demo.veye.test']['member_id']}").json()
@@ -249,7 +257,7 @@ def test_qa_cleanup_removes_only_stamped_synthetic_members(admin_client):
     e2e = _second_member(email="e2e.mubb7gjx@demo.veye.test", first="Ember")
     today = date(2026, 9, 21).isoformat()
     e2e.put("/api/v1/members/me/mood", params={"today": today}, json={"entry_date": today, "mood": "happy"})
-    e2e.post("/api/v1/members/me/requests", json={"kind": "join_beta"})
+    held_join_beta("e2e.mubb7gjx@demo.veye.test")
     e2e.post("/api/v1/members/me/photo", files={"file": ("me.png", io.BytesIO(PNG_1PX), "image/png")})
     real = _second_member(email="someone.real@example.com", first="Real")  # not the synthetic domain
     before = admin_client.get("/api/v1/admin/overview").json()["members_total"]
@@ -280,3 +288,24 @@ def test_qa_cleanup_removes_only_stamped_synthetic_members(admin_client):
     assert admin_sign_in(other_admin, "priya.ops@demo.veye.test", "PriyaOps!2026-local").status_code == 200
     assert other_admin.get("/api/v1/admin/requests").status_code == 200
     assert other_admin.get("/api/v1/auth/me").json()["admin"]["member_access"] is False
+
+
+def test_an_empty_sprout_conversation_is_not_listed_in_the_console(member_client, admin_client):
+    """Opening Sprout starts an empty conversation. The Conversations screen
+    does not list it, so Member 360 and the Home activity feed must not either:
+    their Open link used to land on a conversation nobody could see."""
+    assert member_client.get("/api/v1/companion/session").status_code == 200
+    member_id = member_client.account["member_id"]
+    empty = admin_client.get(f"/api/v1/admin/members/{member_id}").json()
+    assert empty["conversations"] == []
+    feed = admin_client.get("/api/v1/admin/overview").json()["recent_activity"]
+    assert not [row for row in feed if row["kind"] == "companion" and row["member_id"] == member_id]
+
+    verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
+    assert member_client.post("/api/v1/companion/messages", json={"message": "What is inflammation?"}).status_code == 201
+    spoken = admin_client.get(f"/api/v1/admin/members/{member_id}").json()["conversations"]
+    assert len(spoken) == 1 and spoken[0]["message_count"] >= 2
+    listed = admin_client.get("/api/v1/admin/companion/conversations", params={"filter": "all"}).json()
+    assert spoken[0]["id"] in [row["id"] for row in listed]
+    feed = admin_client.get("/api/v1/admin/overview").json()["recent_activity"]
+    assert [row for row in feed if row["kind"] == "companion" and row["member_id"] == member_id]

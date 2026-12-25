@@ -299,9 +299,15 @@
 }
 
 @media (max-width: 900px) {
-  /* Three selects and a search field in one row is a crowded strip on a phone.
-     They move into a drawer with room to read them. */
-  .findbar__filters { display: none; }
+  /* Three selects and a search field in one row is a crowded strip on a phone,
+     and the intention was to move them into a drawer with room to read them.
+     That drawer was never built: `.findbar__drawerbtn` is rendered nowhere, so
+     `display: none` here left the member directory with no status, onboarding
+     or activity filter at all below 900px — three of the four widths this
+     project accepts — and nothing to open in their place.
+     They wrap onto their own line instead, which `.findbar` already allows.
+     A crowded strip is worse than a clean one; it is much better than none. */
+  .findbar__filters { display: contents; }
   .findbar__drawerbtn { display: inline-flex; }
   .table-wrap--sticky { overflow-x: auto; }
   .table-wrap--sticky thead th { position: static; box-shadow: none; }
@@ -587,6 +593,18 @@
   /* A 44px target, which is the whole point of the close control on a phone. */
   .toast [data-x] { width: 44px !important; height: 44px !important; flex: 0 0 auto; }
 }
+
+/* =========================================================================
+   LISTS AND WAITING (owner, 25 Nov 2026)
+   A row that arrives fades in; one that was already there does not move. A
+   list that answers at once is never preceded by a flash of "Loading...".
+   ========================================================================= */
+.table tbody tr, .rows > .rowitem { animation: veye-row-in 160ms var(--ease-out); }
+@keyframes veye-row-in { from { opacity: 0; } }
+.loading-row { opacity: 0; animation: veye-wait-in 160ms ease 140ms forwards; }
+@keyframes veye-wait-in { to { opacity: 1; } }
+.errorbar { animation: veye-msg-in 160ms var(--ease-out); }
+.disclose[open] > :not(summary) { animation: veye-row-in 160ms ease; }
 
 /* =========================================================================
    REDUCED MOTION

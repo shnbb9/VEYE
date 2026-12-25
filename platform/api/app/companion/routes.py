@@ -1,7 +1,8 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth.dependencies import get_notification_service
 from app.auth.principal import CurrentPrincipal, require_member
@@ -14,8 +15,10 @@ from app.companion.schemas import (
     FeedbackOut,
     FeedbackRequest,
     MessageOut,
+    MessagePageOut,
     QuickPromptOut,
     SourceOut,
+    SuggestedActionOut,
 )
 from datetime import datetime
 
@@ -24,9 +27,10 @@ from pydantic import BaseModel
 from app.core.idempotency import Idempotency, Replay
 from app.core.rate_limit import RateLimiter, client_address
 from app.companion.personal_tip import PersonalTipService
-from app.companion.service import CompanionError, CompanionService
+from app.companion.service import CompanionError, CompanionReply, CompanionService, unverified_error
+from app.core.errors import CodedHTTPException
 from app.core.runtime import Runtime, get_runtime
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.notifications.service import NotificationService
 
 router = APIRouter(prefix="/api/v1/companion", tags=["companion"])
@@ -39,23 +43,54 @@ def get_companion_service(
     return CompanionService(db, runtime, notifications)
 
 
-def message_out(message: CompanionMessage) -> MessageOut:
+def message_out(message: CompanionMessage, *, show_sources: bool = True) -> MessageOut:
     return MessageOut(
         id=message.id, role=message.role, content=message.content, outcome=message.outcome,
         sources=[SourceOut(source_id=str(s.source_id), document_id=str(s.document_id), chunk_id=str(s.chunk_id),
-                           source_version=s.source_version, score=round(s.score, 4), title=s.source_title) for s in message.sources],
+                           source_version=s.source_version, score=round(s.score, 4), title=s.source_title) for s in message.sources] if show_sources else [],
+        actions=[SuggestedActionOut(**action) for action in message.suggested_actions or []],
         feedback=FeedbackOut(rating=message.feedback.rating, reason=message.feedback.reason, comment=message.feedback.comment,
                              submitted_at=message.feedback.submitted_at) if message.feedback else None,
         created_at=message.created_at,
     )
 
 
-def conversation_out(conversation: CompanionConversation) -> ConversationOut:
+PAGE_SIZE = 50
+
+
+def message_page(db: Session, conversation_id: UUID, *, before: CompanionMessage | None = None,
+                 limit: int = PAGE_SIZE) -> tuple[list[CompanionMessage], bool]:
+    """Up to `limit` messages before `before` (the newest when None), oldest
+    first, and whether there are earlier ones. Sources and feedback come in two
+    more queries, not two per message. A conversation has no length limit, so
+    it is never loaded whole."""
+    query = (db.query(CompanionMessage)
+             .options(selectinload(CompanionMessage.sources), selectinload(CompanionMessage.feedback))
+             .populate_existing()
+             .filter(CompanionMessage.conversation_id == conversation_id))
+    if before is not None:
+        query = query.filter(or_(CompanionMessage.created_at < before.created_at,
+                                 and_(CompanionMessage.created_at == before.created_at, CompanionMessage.id < before.id)))
+    rows = query.order_by(CompanionMessage.created_at.desc(), CompanionMessage.id.desc()).limit(limit + 1).all()
+    return list(reversed(rows[:limit])), len(rows) > limit
+
+
+def loaded_for_display(db: Session, conversation_id: UUID) -> tuple[CompanionConversation, list[CompanionMessage], bool]:
+    """The conversation as it now stands, with its newest messages."""
+    conversation = db.query(CompanionConversation).populate_existing().filter(CompanionConversation.id == conversation_id).one()
+    messages, earlier = message_page(db, conversation_id)
+    return conversation, messages, earlier
+
+
+def conversation_out(loaded: tuple[CompanionConversation, list[CompanionMessage], bool], *, show_sources: bool = True) -> ConversationOut:
+    conversation, messages, earlier = loaded
     return ConversationOut(id=conversation.id, started_at=conversation.started_at, message_count=conversation.message_count,
-                           flagged=conversation.flagged, messages=[message_out(m) for m in conversation.messages])
+                           flagged=conversation.flagged, messages=[message_out(m, show_sources=show_sources) for m in messages], has_earlier=earlier)
 
 
 def _raise(exc: CompanionError):
+    if exc.code:
+        raise CodedHTTPException(exc.status_code, exc.detail, exc.code) from exc
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
@@ -66,25 +101,65 @@ def session(principal: CurrentPrincipal = Depends(require_member), db: Session =
     returning = conversation.message_count > 0 or service.has_previous_conversations(principal)
     settings = service.settings
     db.commit()
-    db.refresh(conversation)
+    loaded = loaded_for_display(db, conversation.id)
     return CompanionSessionOut(
         enabled=settings.enabled, name=settings.name,
         welcome=settings.returning_welcome if returning else settings.welcome,
         quick_prompts=[QuickPromptOut(id=p["id"], label=p["label"], prompt=p["prompt"]) for p in settings.quick_prompts if p.get("active", True)],
-        conversation=conversation_out(conversation),
+        conversation=conversation_out(loaded, show_sources=service.options["show_sources"]),
         provider=service.llm.name, model=getattr(service.llm, "model", None),
+        email_verified=principal.email_verified,
+    )
+
+
+def admit(db: Session, request: Request, principal: CurrentPrincipal, service: CompanionService, message: str) -> None:
+    """May this message be taken? Decided before the service is asked, so a
+    refused one costs no retrieval, no prompt assembly and no model call. Keyed
+    on the member rather than the conversation: a new conversation is not a new
+    allowance.
+
+    Somebody who may not be safe is answered however many messages they have
+    sent: from fixed words, so it costs no model call. Past a much wider limit
+    the refusal itself carries the words."""
+    limiter = RateLimiter(db)
+    subject, address = str(principal.member_id or principal.user_id), client_address(request)
+    if limiter.check("companion_message", subject=subject, address=address) is not None:
+        assessment = service.assess(principal, " ".join(message.split()))
+        if assessment.urgent:
+            refusal = limiter.check("companion_safety", subject=subject)
+            if refusal is not None:
+                raise HTTPException(status_code=429, detail=service.words_for(assessment),
+                                    headers={"Retry-After": str(refusal.retry_after)})
+            limiter.record("companion_safety", subject=subject)
+            return
+    limiter.enforce("companion_message", subject=subject, address=address)
+
+
+def deliver(outbox_ids: list[UUID]) -> None:
+    """After the member has their answer. Anything not sent here is picked up
+    by the scheduled delivery."""
+    with SessionLocal() as db:
+        service = NotificationService(db, get_runtime().email)
+        for outbox_id in outbox_ids:
+            service.dispatch(outbox_id)
+
+
+def ask_response(reply: CompanionReply) -> AskResponse:
+    return AskResponse(
+        conversation_id=reply.conversation_id, member_message_id=reply.member_message_id, reply_message_id=reply.reply_message_id,
+        reply=reply.reply, outcome=reply.outcome, policy_outcome=reply.policy_outcome, policy_category=reply.policy_category,
+        sources=[SourceOut(**s) for s in reply.sources] if reply.show_sources else [], actions=[SuggestedActionOut(**a) for a in reply.actions], context_scopes=reply.context_scopes, provider=reply.provider,
+        model=reply.model, safety_result=reply.safety_result, trace_id=reply.trace_id, personalized=reply.personalized,
+        health_context=reply.health_context, safety_level=reply.safety_level,
     )
 
 
 @router.post("/messages", response_model=AskResponse, status_code=201)
-def ask(payload: AskRequest, request: Request, principal: CurrentPrincipal = Depends(require_member),
-        db: Session = Depends(get_db),
+def ask(payload: AskRequest, request: Request, background: BackgroundTasks,
+        principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
         service: CompanionService = Depends(get_companion_service)) -> AskResponse:
-    # Enforced before the service is touched, so a refused message costs no
-    # retrieval, no prompt assembly and no model call. Keyed on the member
-    # rather than the conversation: a new conversation is not a new allowance.
+    admit(db, request, principal, service, payload.message)
     subject = str(principal.member_id or principal.user_id)
-    RateLimiter(db).enforce("companion_message", subject=subject, address=client_address(request))
 
     idempotency = Idempotency(db)
     try:
@@ -97,17 +172,23 @@ def ask(payload: AskRequest, request: Request, principal: CurrentPrincipal = Dep
 
     try:
         reply = service.ask(principal, payload.message, conversation_id=payload.conversation_id)
-    except CompanionError as exc:
+    except Exception as exc:
         db.rollback()
-        _raise(exc)
+        # The claim was committed before the work; a failed attempt gives it
+        # back, or every retry with this key would be refused for two days.
+        try:
+            idempotency.release("companion_message", payload.idempotency_key)
+            db.commit()
+        except Exception:  # pragma: no cover - the original error is the one to report
+            db.rollback()
+        if isinstance(exc, CompanionError):
+            _raise(exc)
+        raise
     idempotency.complete("companion_message", payload.idempotency_key, str(reply.reply_message_id))
     db.commit()
-    return AskResponse(
-        conversation_id=reply.conversation_id, member_message_id=reply.member_message_id, reply_message_id=reply.reply_message_id,
-        reply=reply.reply, outcome=reply.outcome, policy_outcome=reply.policy_outcome, policy_category=reply.policy_category,
-        sources=[SourceOut(**s) for s in reply.sources], context_scopes=reply.context_scopes, provider=reply.provider,
-        model=reply.model, safety_result=reply.safety_result, trace_id=reply.trace_id, personalized=reply.personalized,
-    )
+    if reply.outbox_ids:
+        background.add_task(deliver, reply.outbox_ids)
+    return ask_response(reply)
 
 
 @router.post("/messages/{message_id}/feedback", response_model=FeedbackOut)
@@ -122,13 +203,31 @@ def feedback(message_id: UUID, payload: FeedbackRequest, principal: CurrentPrinc
     return FeedbackOut(rating=row.rating, reason=row.reason, comment=row.comment, submitted_at=row.submitted_at)
 
 
+@router.get("/conversations/{conversation_id}/messages", response_model=MessagePageOut)
+def earlier_messages(conversation_id: UUID, before: UUID = Query(..., description="the id of the oldest message already shown"),
+                     limit: int = Query(default=PAGE_SIZE, ge=1, le=PAGE_SIZE),
+                     principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+                     service: CompanionService = Depends(get_companion_service)) -> MessagePageOut:
+    """The messages before one already shown, in the member's own
+    conversation only (another member's, or a message from another
+    conversation, is "not found")."""
+    try:
+        conversation = service.conversation_for_member(principal, conversation_id)
+    except CompanionError as exc:
+        _raise(exc)
+    cursor = db.get(CompanionMessage, before)
+    if cursor is None or cursor.conversation_id != conversation.id:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    messages, earlier = message_page(db, conversation.id, before=cursor, limit=limit)
+    return MessagePageOut(messages=[message_out(m, show_sources=service.options["show_sources"]) for m in messages], has_earlier=earlier)
+
+
 @router.post("/conversations/clear", response_model=ConversationOut)
 def clear(principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
           service: CompanionService = Depends(get_companion_service)) -> ConversationOut:
     conversation = service.clear_conversation(principal)
     db.commit()
-    db.refresh(conversation)
-    return conversation_out(conversation)
+    return conversation_out(loaded_for_display(db, conversation.id), show_sources=service.options["show_sources"])
 
 
 class PersonalTipOut(BaseModel):
@@ -148,6 +247,8 @@ def personal_tip(principal: CurrentPrincipal = Depends(require_member), db: Sess
                  runtime: Runtime = Depends(get_runtime)) -> PersonalTipOut:
     """Cached per member and regenerated only when their own summaries move or
     the tip gets old — a dashboard refresh never costs a model call."""
+    if not principal.email_verified:
+        _raise(unverified_error())
     # A cached tip is free, so the limit is only spent when one would be
     # written: this guards the regeneration path, not the read.
     tip = PersonalTipService(db, runtime.llm, limiter=RateLimiter(db),
@@ -177,7 +278,8 @@ def _answered_earlier(db: Session, principal: CurrentPrincipal, reply_message_id
         # The policy decision belongs to the attempt, not to the message row;
         # a replay reports the answer it is handing back, not a fresh ruling.
         policy_outcome="allow", policy_category=None,
-        sources=[], context_scopes=list(message.context_scopes or []),
+        sources=[], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], context_scopes=list(message.context_scopes or []),
         provider=message.provider or "", model=message.model or "",
         safety_result=message.safety_result or "ok", trace_id=message.trace_id, personalized=False,
+        health_context="used" if message.personal else "none",
     )

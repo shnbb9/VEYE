@@ -15,6 +15,14 @@ from typing import Iterable
 
 ESTIMATE_VERSION = "fdx-prototype-1"
 
+# Off (owner, 22 Dec 2026; server side 24 Dec 2026): the table is a fixed
+# keyword list, not the food entered ("a glass of water" came out at 297 kcal).
+# While it is off nothing is calculated, stored, returned or exported, and the
+# screen's SHOW_ESTIMATES hides the chips. Figures stored before stay in the
+# database untouched and are never sent. The rules below stay, contract-tested,
+# for the day a real nutrition source is chosen.
+ESTIMATES_ON = False
+
 # JavaScript regular expressions without the `u` flag: \b and case folding are
 # ASCII-only, which re.ASCII reproduces.
 _FLAGS = re.IGNORECASE | re.ASCII
@@ -88,7 +96,10 @@ def day_feedback(meals: list[tuple[MacroEstimate, list[str]]]) -> str:
     f = sum(m.fat_g for m, _ in meals)
     k = sum(m.kcal for m, _ in meals)
     count = len(meals)
-    bits = [f"You logged {count} meal{'' if count == 1 else 's'} — roughly {p}g protein, {c}g carbs and {f}g fat ({k} kcal)."]
+    # The macro estimate is not shown to members (owner, 22 Dec 2026: it is a
+    # fixed table, not the food entered), so the feedback does not quote it.
+    del p, c, f, k
+    bits = [f"You logged {count} meal{'' if count == 1 else 's'} for this day."]
     feelings = [feeling for _, chosen in meals for feeling in chosen]
     if feelings:
         counts: dict[str, int] = {}

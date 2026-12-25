@@ -3,13 +3,22 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { ask } from "@/components/confirm-dialog";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
+import { TrendCell } from "@/components/admin/member-cells";
+import { ApiError } from "@/lib/api";
 import {
   REQUEST_STATUS_LABELS,
+  archiveMember,
+  getHealthPermission,
   getMember360,
   memberAccountAction,
+  memberMealPhotoUrl,
   memberPhotoUrl,
   requestHealthPermission,
+  resendHealthPermissionEmail,
+  restoreMember,
+  type HealthPermission,
   type Member360,
   type MemberAccountAction,
 } from "@/lib/admin-console-api";
@@ -40,15 +49,26 @@ function hnTone(value: number | null): string {
 /* Health Data Sharing Permission, from the console's side. The API withholds
    every health record until the member shares, so this banner explains an
    empty Member 360 rather than letting it read as an inactive member. Asking
-   is the only thing the console can do here. */
+   is the only thing the console can do here — and since V2 the ask is also
+   emailed, so the banner says what actually happened to that email. */
+const DELIVERY_LABELS: Record<string, string> = {
+  sent: "Email delivered to the mail server", queued: "Email queued", sending: "Email being sent",
+  retry: "Email refused — will be retried", failed: "Email failed", skipped: "Email not sent",
+};
+
 function SharingBanner({ member, memberId, onAsked }: { member: Member360; memberId: string; onAsked: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [asked, setAsked] = useState(false);
+  const [permission, setPermission] = useState<HealthPermission | null>(null);
+  const [reason, setReason] = useState("");
+
+  useEffect(() => {
+    getHealthPermission(memberId).then(setPermission).catch(() => setPermission(null));
+  }, [memberId, member.sharing_state]);
 
   if (member.shares_health_data) {
     return (
-      <div className="notice notice--quiet" data-testid="sharing-banner">
+      <div className="notice notice--quiet" id="sharingBanner" data-testid="sharing-banner">
         <Icon name="shield" size={18} />
         <div>
           <strong>{member.sharing_label}.</strong> This member has chosen to share their saved results with the
@@ -58,7 +78,6 @@ function SharingBanner({ member, memberId, onAsked }: { member: Member360; membe
     );
   }
 
-  const alreadyAsked = member.sharing_state === "requested" || asked;
   const explanation = {
     not_requested: "This member has not been asked to share their health records yet.",
     requested: "This member has been asked and has not answered yet.",
@@ -66,28 +85,63 @@ function SharingBanner({ member, memberId, onAsked }: { member: Member360; membe
     revoked: "This member shared before and has since stopped.",
     granted: "",
   }[member.sharing_state];
+  const delivery = permission?.delivery ?? null;
+  const needsReason = Boolean(permission?.requires_reason);
+
+  async function ask() {
+    setBusy(true); setError("");
+    try {
+      const outcome = await requestHealthPermission(memberId, needsReason ? reason.trim() : undefined);
+      setPermission(outcome); setReason(""); onAsked();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "That request could not be sent.");
+    } finally { setBusy(false); }
+  }
+
+  async function resend() {
+    setBusy(true); setError("");
+    try { setPermission(await resendHealthPermissionEmail(memberId)); } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The email could not be sent again.");
+    } finally { setBusy(false); }
+  }
 
   return (
-    <div className="notice" data-testid="sharing-banner">
+    <div className="notice" id="sharingBanner" data-testid="sharing-banner">
       <Icon name="shield" size={18} />
       <div style={{ minWidth: 0 }}>
         <strong>Health records are not shared.</strong> {explanation}{" "}
-        Their Health Number, body composition, blood markers, questionnaires, moods and food diary are not sent to
-        this console — the tabs below are empty for that reason, not because nothing was recorded. Name, email and
-        their messages to Veye are not covered by sharing and stay visible so the team can answer them.
-        {error && <p className="t-support" style={{ color: "#A8402D", marginTop: 6 }}>{error}</p>}
-        <div style={{ marginTop: 10 }}>
-          <button className="btn btn--secondary btn--sm" type="button" disabled={busy || alreadyAsked}
-                  data-testid="sharing-ask"
-                  onClick={() => {
-                    setBusy(true); setError("");
-                    requestHealthPermission(memberId)
-                      .then(() => { setAsked(true); onAsked(); })
-                      .catch((reason) => setError(reason instanceof Error ? reason.message : "That request could not be sent."))
-                      .finally(() => setBusy(false));
-                  }}>
-            {busy ? "Asking…" : alreadyAsked ? "Already asked — waiting for their answer" : "Ask this member to share"}
+        Their Health Number, body composition, blood markers, questionnaires and moods are not sent to this
+        console — those tabs are empty for that reason, not because nothing was recorded. Name, email, their food
+        diary and their messages to Veye are not covered by sharing and stay visible so the team can help them.
+        {delivery && member.sharing_state === "requested" && (
+          <p className="t-support" style={{ marginTop: 6 }} data-testid="sharing-delivery">
+            {DELIVERY_LABELS[delivery.status] ?? delivery.status}
+            {delivery.sent_at ? ` · ${fmtDate(delivery.sent_at)}` : ""} · to {delivery.to_email}
+            {delivery.last_error && delivery.status !== "sent" ? ` · ${delivery.last_error}` : ""}
+          </p>
+        )}
+        {error && <p className="t-support" style={{ color: "#A8402D", marginTop: 6 }} role="alert">{error}</p>}
+        {permission && !permission.can_request && permission.cannot_request_reason && (
+          <p className="t-support" style={{ marginTop: 6 }} data-testid="sharing-cannot-ask">{permission.cannot_request_reason}</p>
+        )}
+        {needsReason && permission?.can_request && (
+          <div className="field" style={{ marginTop: 10 }}>
+            <label className="field__label" htmlFor="askReason">They said no before. Why ask again? (kept with the request)</label>
+            <input className="input" id="askReason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)}
+                   placeholder="e.g. They asked for help reviewing their blood markers" data-testid="sharing-ask-reason" />
+          </div>
+        )}
+        <div className="row gap-2 wrap" style={{ marginTop: 10 }}>
+          <button className="btn btn--secondary btn--sm" type="button" data-testid="sharing-ask"
+                  disabled={busy || !permission?.can_request || (needsReason && reason.trim().length < 10)}
+                  onClick={() => void ask()}>
+            {busy ? "Asking…" : member.sharing_state === "requested" ? "Ask again" : "Ask this member to share"}
           </button>
+          {delivery && member.sharing_state === "requested" && ["retry", "failed"].includes(delivery.status) && (
+            <button className="btn btn--ghost btn--sm" type="button" disabled={busy} onClick={() => void resend()} data-testid="sharing-resend">
+              Try sending the email again
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -105,20 +159,35 @@ function Member360View() {
   const memberId = params.memberId;
   const tab: Tab = (TABS.find((t) => t.key === search.get("tab"))?.key ?? "overview");
   const [member, setMember] = useState<Member360 | null>(null);
-  const [error, setError] = useState("");
+  // "Not found" only when the API says so: 404, or 422 for an id that is not
+  // an id at all. A timeout or a server fault is said as itself, with a retry,
+  // rather than telling the administrator a member does not exist.
+  const [failure, setFailure] = useState<{ notFound: boolean; message: string } | null>(null);
 
   const reload = useCallback(() => {
+    setFailure(null);
     getMember360(memberId).then(setMember)
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "That member could not be loaded."));
+      .catch((reason) => setFailure({
+        notFound: reason instanceof ApiError && (reason.status === 404 || reason.status === 422),
+        message: reason instanceof Error ? reason.message : "That member could not be loaded.",
+      }));
   }, [memberId]);
 
   useEffect(() => { reload(); }, [reload]);
 
-  if (error) {
+  if (failure?.notFound) {
     return (
       <div className="page">
-        <PageHead title="That member was not found" crumbs={[{ label: "Home", href: "/admin" }, { label: "Members", href: "/admin/members" }, { label: "Not found" }]} desc={error} />
+        <PageHead title="That member was not found" crumbs={[{ label: "Home", href: "/admin" }, { label: "Members", href: "/admin/members" }, { label: "Not found" }]} desc={failure.message} />
         <div className="card"><div className="card__body"><div className="state"><span className="state__icon"><Icon name="users" /></span><div className="state__title">Try the directory</div><p className="state__msg">The directory has a search across names, email addresses and member ids.</p><Link className="btn btn--primary" href="/admin/members">Go to the member directory</Link></div></div></div>
+      </div>
+    );
+  }
+  if (failure) {
+    return (
+      <div className="page">
+        <PageHead title="This member could not be loaded" crumbs={[{ label: "Home", href: "/admin" }, { label: "Members", href: "/admin/members" }, { label: "Not loaded" }]} />
+        <div className="card"><div className="card__body"><div className="state" role="alert" data-testid="member-load-failed"><span className="state__icon"><Icon name="users" /></span><div className="state__title">Nothing has changed for this member</div><p className="state__msg">{failure.message}</p><button className="btn btn--primary" type="button" onClick={reload}>Try again</button></div></div></div>
       </div>
     );
   }
@@ -148,7 +217,9 @@ function Member360View() {
             <div style={{ minWidth: 0 }}>
               <div className="m360__id">{profile.email} · joined {fmtDate(profile.joined_at)}</div>
               <div className="row gap-2 wrap" style={{ marginTop: 6 }}>
-                <Chip label={profile.is_active ? "Active" : "Inactive"} tone={profile.is_active ? "live" : "archived"} />
+                {profile.archived_at
+                  ? <Chip label="Archived" tone="archived" />
+                  : <Chip label={profile.is_active ? "Active" : "Inactive"} tone={profile.is_active ? "live" : "archived"} />}
                 <span className="tag">{profile.email_verified ? "Email verified" : "Email unverified"}</span>
                 {profile.is_synthetic && <span className="tag">Synthetic demo account</span>}
                 {profile.admin_access && <span className="tag">Also has admin access</span>}
@@ -181,6 +252,7 @@ function Member360View() {
                 {member.shares_health_data ? (profile.health_number_status ?? "Not completed") : "Not shared"}
               </div>
               <p className="t-support" style={{ marginTop: 4 }}>A lower number is better on this scale.</p>
+              {member.shares_health_data && profile.trend.state !== "none" && <p style={{ marginTop: 6 }} data-testid="m360-trend"><TrendCell trend={profile.trend} /></p>}
               <p className="t-support">
                 {!member.shares_health_data
                   ? "Withheld until this member shares their records."
@@ -191,7 +263,13 @@ function Member360View() {
         </div>
       </section>
 
-      <SharingBanner member={member} memberId={memberId} onAsked={reload} />
+      {profile.archived_at && (
+        <div className="notice" data-testid="archived-banner"><Icon name="lock" size={18} /><div>
+          <strong>Archived</strong> {fmtDate(profile.archived_at)}{profile.archived_by ? ` by ${profile.archived_by}` : ""}.{profile.archive_reason ? ` ${profile.archive_reason}.` : ""} They cannot open the
+          member application and are left out of the directory and every total. Nothing is deleted. Their health records stay closed until they are restored.
+        </div></div>
+      )}
+      {!profile.archived_at && <SharingBanner member={member} memberId={memberId} onAsked={reload} />}
 
       <Subnav items={TABS.map((t) => ({ key: t.key, label: t.label, href: `/admin/members/${memberId}?tab=${t.key}` }))} active={tab} />
 
@@ -203,7 +281,7 @@ function Member360View() {
               <div className="card__body">
                 <div className="minirow">
                   <div className="mini"><span className="mini__n">{profile.onboarding}</span><span className="mini__l">Onboarding</span></div>
-                  <div className="mini"><span className="mini__n">{profile.trackers_completed} of 5</span><span className="mini__l">Trackers with results</span></div>
+                  <div className="mini"><span className="mini__n">{profile.trackers_completed === null ? "Not shared" : `${profile.trackers_completed} of 5`}</span><span className="mini__l">Trackers with results</span></div>
                   <div className="mini"><span className="mini__n">{member.guided_sessions.length}</span><span className="mini__l">Guided sessions</span></div>
                   <div className="mini"><span className="mini__n">{member.conversations.length}</span><span className="mini__l">Sprout conversations</span></div>
                 </div>
@@ -222,7 +300,7 @@ function Member360View() {
                       </div>
                     ))}
                   </div>
-                ) : <p className="t-support">No Health Number saved yet.</p>}
+                ) : <p className="t-support">{member.shares_health_data ? "No Health Number saved yet." : "Not shared."}</p>}
               </div>
             </div>
           </div>
@@ -231,7 +309,7 @@ function Member360View() {
               <div className="card__head"><div><h2 className="card__title">Progress trackers</h2><p className="t-support">Results saved, and the latest date.</p></div></div>
               <div className="card__body">
                 <dl className="kv">
-                  {trackers.map((t) => <span key={t.label} style={{ display: "contents" }}><dt>{t.label}</dt><dd>{t.count ? `${t.count} · latest ${fmtDate(t.latest)}` : <span className="t-muted">Not started</span>}</dd></span>)}
+                  {trackers.map((t) => <span key={t.label} style={{ display: "contents" }}><dt>{t.label}</dt><dd>{t.count ? `${t.count} · latest ${fmtDate(t.latest)}` : <span className="t-muted">{member.shares_health_data ? "Not started" : "Not shared"}</span>}</dd></span>)}
                 </dl>
               </div>
               <div className="card__foot"><Link className="btn btn--secondary btn--sm" href={`/admin/members/${memberId}?tab=assessments`}>Open Assessments</Link><Link className="btn btn--ghost btn--sm" href={`/admin/members/${memberId}?tab=journal`}>Mood & Diary</Link></div>
@@ -240,7 +318,7 @@ function Member360View() {
               <div className="card__head"><div><h2 className="card__title">Journal & requests</h2><p className="t-support">Non-clinical entries and messages from this member.</p></div></div>
               <div className="card__body">
                 <dl className="kv">
-                  <dt>Mood entries</dt><dd>{member.mood_entries.length ? `${member.mood_entries.length} · latest ${member.mood_entries[0].entry_date} (${member.mood_entries[0].mood_label})` : <span className="t-muted">Not started</span>}</dd>
+                  <dt>Mood entries</dt><dd>{member.mood_entries.length ? `${member.mood_entries.length} · latest ${member.mood_entries[0].entry_date} (${member.mood_entries[0].mood_label})` : <span className="t-muted">{member.shares_health_data ? "Not started" : "Not shared"}</span>}</dd>
                   <dt>Food Diary</dt><dd>{member.food_diary_days ? `${member.food_diary_days} day${member.food_diary_days === 1 ? "" : "s"} · latest ${member.food_diary[0]?.entry_date ?? ""}` : <span className="t-muted">Not started</span>}</dd>
                   <dt>Requests</dt><dd>{member.requests.length ? `${member.requests.length} · ${member.requests.filter((r) => r.status !== "resolved").length} open` : <span className="t-muted">None</span>}</dd>
                 </dl>
@@ -271,7 +349,7 @@ function Member360View() {
                   <thead><tr><th scope="col">Day</th><th scope="col">Mood</th><th scope="col">Note</th></tr></thead>
                   <tbody>{member.mood_entries.slice(0, 31).map((m) => <tr key={m.id}><td>{m.entry_date}</td><td>{m.mood_label}</td><td className="t-support">{m.note || "—"}</td></tr>)}</tbody>
                 </table></div>
-              ) : <p className="t-support" style={{ padding: 20 }}>No mood logged yet.</p>}
+              ) : <p className="t-support" style={{ padding: 20 }}>{member.shares_health_data ? "No mood logged yet." : "Not shared."}</p>}
             </div>
           </div>
           <div className="card">
@@ -280,7 +358,7 @@ function Member360View() {
               {member.food_diary.length ? (
                 <div className="table-wrap"><table className="table table--compact">
                   <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">Meal</th><th scope="col">Felt before</th></tr></thead>
-                  <tbody>{member.food_diary.map((m) => <tr key={m.id}><td className="t-nowrap">{m.entry_date}</td><td className="t-nowrap">{m.meal_time}</td><td>{m.description}{m.notes ? <div className="cell-sub">{m.notes}</div> : null}</td><td className="t-support">{m.feelings.join(", ") || "—"}</td></tr>)}</tbody>
+                  <tbody>{member.food_diary.map((m) => <tr key={m.id}><td className="t-nowrap">{m.entry_date}</td><td className="t-nowrap">{m.meal_time}</td><td>{m.photo_version && <a className="meal-thumb" href={memberMealPhotoUrl(profile.member_id, m.id, m.photo_version, "full")} target="_blank" rel="noopener noreferrer" aria-label={`Open the photo of ${m.description}`}><img src={memberMealPhotoUrl(profile.member_id, m.id, m.photo_version)} alt="" crossOrigin="use-credentials" /></a>} {m.description}{m.notes ? <div className="cell-sub">{m.notes}</div> : null}</td><td className="t-support">{m.feelings.join(", ") || "—"}</td></tr>)}</tbody>
                 </table></div>
               ) : <p className="t-support" style={{ padding: 20 }}>No diary entry yet.</p>}
             </div>
@@ -360,9 +438,50 @@ function Member360View() {
               </dl>
             </div>
           </div>
+          <ArchiveCard member={member} onChanged={reload} />
           <AccountActions member={member} onChanged={reload} />
         </div>
       )}
+    </div>
+  );
+}
+
+/* Archiving is the ordinary "they have left": reversible, nothing deleted, and
+   it never touches a console access the same person may hold. */
+function ArchiveCard({ member, onChanged }: { member: Member360; onChanged: () => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const { profile } = member;
+
+  async function run(action: () => Promise<{ message: string }>) {
+    setBusy(true); setError(""); setNotice("");
+    try { setNotice((await action()).message); setReason(""); onChanged(); } catch (why) {
+      setError(why instanceof Error ? why.message : "That could not be done.");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="card" data-testid="m360-archive">
+      <div className="card__head"><div><h2 className="card__title">{profile.archived_at ? "Restore member" : "Archive member"}</h2>
+        <p className="t-support">{profile.archived_at
+          ? "They can open the member application again, with the password they had. Their own decision about sharing applies again exactly as they left it."
+          : `Takes them out of the active directory and closes the member application to them. Nothing is deleted and you can restore them at any time.${profile.admin_access ? " Their console access is not affected." : ""}`}</p></div></div>
+      <div className="card__body stack gap-4">
+        {error && <p className="errorbar" role="alert">{error}</p>}
+        {notice && <p className="t-support" role="status" data-testid="archive-notice">{notice}</p>}
+        {profile.archived_at ? (
+          <div><button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => void run(() => restoreMember(profile.member_id))} data-testid="member-restore">{busy ? "Working…" : "Restore member"}</button></div>
+        ) : (
+          <>
+            <div className="field"><label htmlFor="archiveReason">Reason <span className="t-muted">(optional, kept with the record)</span></label>
+              <input className="input" id="archiveReason" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></div>
+            <div><button className="btn btn--danger-quiet btn--sm" type="button" disabled={busy} data-testid="member-archive"
+                         onClick={() => void ask({ title: `Archive ${profile.name}?`, text: "They are signed out of the member application and leave the directory. You can restore them later.", confirm: "Archive", danger: true }).then((yes) => { if (yes) void run(() => archiveMember(profile.member_id, reason.trim())); })}>{busy ? "Working…" : "Archive member"}</button></div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -379,7 +498,7 @@ function AccountActions({ member, onChanged }: { member: Member360; onChanged: (
   const name = member.profile.name;
 
   async function run(action: MemberAccountAction, confirmText?: string) {
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !(await ask({ title: confirmText.split("? ")[0] + "?", text: confirmText.split("? ").slice(1).join("? "), confirm: "Continue", danger: true }))) return;
     setBusy(action); setNotice(""); setError("");
     try {
       const result = await memberAccountAction(member.profile.member_id, action);

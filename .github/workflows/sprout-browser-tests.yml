@@ -1,0 +1,132 @@
+name: Sprout browser tests
+
+# The Playwright suite, clicked through in real browsers, for the Sprout branch
+# (25 Dec 2026, asked for by the owner). Merged: started by hand only, like
+# CI itself (9 Nov 2026): gh workflow run "Sprout browser tests" --ref <branch>
+#
+# Everything here is made up: seeded demo accounts, the built-in stand-in model
+# and a throwaway database. There is no secret in it and nothing reaches Google.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sprout-browser-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each part has a stack of its own, so they cannot disturb each other.
+        include:
+          - { name: "Chromium 1 of 4", browser: chromium, args: "--project=chromium --shard=1/4" }
+          - { name: "Chromium 2 of 4", browser: chromium, args: "--project=chromium --shard=2/4" }
+          - { name: "Chromium 3 of 4", browser: chromium, args: "--project=chromium --shard=3/4" }
+          - { name: "Chromium 4 of 4", browser: chromium, args: "--project=chromium --shard=4/4" }
+          - { name: "iPhone (WebKit)", browser: webkit, args: "--project=webkit-phone" }
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_DB: veye
+          POSTGRES_USER: veye_ci
+          POSTGRES_PASSWORD: veye_ci_only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U veye_ci -d veye"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mail:
+        image: axllent/mailpit:v1.31.1
+        ports: ["8025:8025", "1025:1025"]
+    env:
+      # As compose.local.yaml has it: a local stack, with its made-up documents
+      # and its scaled limits (one address signs up every member here).
+      VEYE_ENVIRONMENT: local-docker
+      VEYE_QA_SYNTHETIC_FIXTURES: "true"
+      VEYE_RATE_LIMIT_SCALE: "50"
+      VEYE_REMOTE_IMAGE_TRUSTED_HOSTS: web:3000
+      NO_GCE_CHECK: "true"
+      VEYE_DATABASE_URL: postgresql+psycopg://veye_ci:veye_ci_only@127.0.0.1:5432/veye
+      VEYE_CORS_ORIGINS: http://localhost:3013,http://127.0.0.1:3013
+      VEYE_WEB_BASE_URL: http://localhost:3013
+      VEYE_EMAIL_PROVIDER: local-smtp
+      VEYE_SMTP_HOST: 127.0.0.1
+      VEYE_SMTP_PORT: "1025"
+      VEYE_LLM_PROVIDER: mock
+      VEYE_EMBEDDING_PROVIDER: hashing
+      VEYE_TELEMETRY_PSEUDONYM_KEY: ci-only-pseudonym-key
+      VEYE_MEDIA_OBJECT_ROOT: var/media-objects
+      VEYE_KNOWLEDGE_OBJECT_ROOT: var/knowledge-objects
+      E2E_API_URL: http://localhost:8001
+      E2E_MAILPIT_URL: http://localhost:8025
+      E2E_SCREENSHOTS: "1"
+      E2E_WEBKIT: "1"
+      NEXT_PUBLIC_API_URL: http://localhost:8001
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: platform/api/requirements/dev.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
+      - name: Install the API
+        working-directory: platform/api
+        run: pip install --require-hashes -r requirements/dev.lock
+      - name: Migrate, seed and start the API
+        working-directory: platform/api
+        run: |
+          alembic upgrade head
+          python -m app.seed
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8001 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8001/health > /dev/null && exit 0
+            sleep 1
+          done
+          echo "the API never became healthy:"; cat "$RUNNER_TEMP/api.log"; exit 1
+      - name: Install the web application
+        working-directory: platform/web
+        run: npm ci
+      - name: Install the browser
+        working-directory: platform/web
+        # A download that stalls is started again rather than waited for.
+        run: |
+          for try in 1 2 3; do
+            timeout 300 npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+            echo "try $try did not finish"
+          done
+          exit 1
+      - name: Stand in for the Docker web service
+        # One test has the API fetch a picture from http://web:3000, the name
+        # the web container has in compose.local.yaml.
+        run: |
+          echo "127.0.0.1 web" | sudo tee -a /etc/hosts > /dev/null
+          nohup python -m http.server 3000 --directory platform/web/public > /dev/null 2>&1 &
+      - name: Playwright
+        working-directory: platform/web
+        run: npm run e2e -- ${{ matrix.args }}
+      - name: Keep the report, the pictures and the traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ strategy.job-index }}
+          path: |
+            platform/web/test-output/playwright-report
+            platform/web/test-output/playwright-results
+          retention-days: 14
+      - name: What the API refused or failed at
+        if: failure()
+        run: grep -nE "ERROR|Traceback|\" 5[0-9][0-9] " "$RUNNER_TEMP/api.log" | tail -80 || true

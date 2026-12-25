@@ -1,0 +1,88 @@
+# Scheduled maintenance as a Cloud Run Job — TEMPLATE, never applied here.
+#
+# `python -m app.jobs run all`: the prospect retention purge, outbox retries,
+# pending erasures and housekeeping (rate-limit, idempotency, sign-in attempt,
+# dead session and spent token rows). Every job is idempotent, so an overlapping or repeated
+# execution does the work once. Exit status is non-zero when any job failed,
+# which marks the execution failed for alerting. Cloud Scheduler triggers it:
+#   gcloud scheduler jobs create http veye-maintenance --schedule="*/15 * * * *" \
+#     --uri="https://${REGION}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${PROJECT_ID}/jobs/veye-maintenance:run" \
+#     --http-method=POST --oauth-service-account-email=veye-scheduler@${PROJECT_ID}.iam.gserviceaccount.com
+#
+# After ANY database restore, run the erasure ledger replay before traffic:
+#   gcloud run jobs execute veye-maintenance --args="run,replay-erasures" --wait
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: veye-maintenance
+  labels: {app: veye, env: "${ENV}"}
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/cloudsql-instances: ${PROJECT_ID}:${REGION}:veye-${ENV}
+        # Cloud SQL has a private IP only: the job needs the same Direct VPC
+        # egress as the service, or it cannot reach the database at all.
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: private-ranges-only
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          maxRetries: 1
+          timeoutSeconds: 900
+          serviceAccountName: veye-api@${PROJECT_ID}.iam.gserviceaccount.com
+          containers:
+            - image: ${REGION}-docker.pkg.dev/${PROJECT_ID}/veye/api:${IMAGE_SHA}
+              command: ["python", "-m", "app.jobs"]
+              args: ["run", "all"]
+              env:
+                - name: VEYE_ENVIRONMENT
+                  value: production
+                # Everything below is the API service's own value (api.service.yaml).
+                # Without it the job starts with the laptop defaults: a local
+                # folder it may not write, a mail server on 127.0.0.1, and links
+                # to localhost in the emails it retries. The job refuses to run
+                # that way, and tests/test_entry_points.py keeps the two in step.
+                - name: VEYE_WEB_BASE_URL
+                  value: https://${WEB_HOST}
+                - name: VEYE_EMAIL_PROVIDER
+                  value: smtp
+                - name: VEYE_SMTP_HOST
+                  value: smtp-relay.gmail.com
+                - name: VEYE_SMTP_PORT
+                  value: "587"
+                - name: VEYE_EMAIL_FROM
+                  value: "Veye <no-reply@${MAIL_DOMAIN}>"
+                - name: VEYE_EMAIL_REPLY_TO
+                  value: ${MONITORED_REPLY_TO}
+                - name: VEYE_MEDIA_OBJECT_STORE
+                  value: gcs
+                - name: VEYE_MEDIA_BUCKET
+                  value: veye-${ENV}-member-media
+                - name: VEYE_KNOWLEDGE_OBJECT_STORE
+                  value: gcs
+                - name: VEYE_KNOWLEDGE_BUCKET
+                  value: veye-${ENV}-knowledge
+                - name: VEYE_GCP_PROJECT
+                  value: ${PROJECT_ID}
+                # For run,reindex-knowledge, before the service is moved to
+                # another embedding provider: give the JOB the new one first,
+                # run it, then change the service. The service answers from the
+                # index it has all the while.
+                - name: VEYE_GEMINI_BACKEND
+                  value: vertex
+                - name: VEYE_EMBEDDING_PROVIDER
+                  value: hashing
+                - name: VEYE_EMBEDDING_LOCATION
+                  value: us-central1
+                - name: VEYE_DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: veye-database-url, key: latest}}
+                - name: VEYE_SMTP_USERNAME
+                  valueFrom: {secretKeyRef: {name: veye-smtp-username, key: latest}}
+                - name: VEYE_SMTP_PASSWORD
+                  valueFrom: {secretKeyRef: {name: veye-smtp-password, key: latest}}
+                - name: VEYE_TELEMETRY_PSEUDONYM_KEY
+                  valueFrom: {secretKeyRef: {name: veye-telemetry-pseudonym-key, key: latest}}
+                - name: VEYE_PROSPECT_ENCRYPTION_KEYS
+                  valueFrom: {secretKeyRef: {name: veye-prospect-encryption-keys, key: latest}}

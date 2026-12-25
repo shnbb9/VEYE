@@ -189,6 +189,15 @@ body.site {
 .video__play:hover { background: rgba(255,255,255,.2); transform: translate(-50%,-50%) scale(1.05); }
 .video__play::after { content: ""; margin-left: 6px; border-style: solid; border-width: 14px 0 14px 24px; border-color: transparent transparent transparent #fff; }
 .video.is-playing .video__play, .video.is-playing .video__label, .video.is-playing .video__poster { opacity: 0; pointer-events: none; }
+/* The cover image is light, and the white play button and caption all but
+   vanished on it (UAT 22 Dec 2026). A soft wash under them, and a filled
+   button, until the video plays; the video itself is untouched. */
+.video__frame::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; transition: opacity .2s;
+  background: linear-gradient(180deg, rgba(20,28,12,.42) 0%, rgba(20,28,12,.16) 42%, rgba(20,28,12,.28) 100%); }
+.video.is-playing .video__frame::before { opacity: 0; }
+.video__play { background: rgba(20,28,12,.38); box-shadow: 0 2px 16px rgba(0,0,0,.28); }
+.video__play:hover { background: rgba(20,28,12,.5); }
+.video__label { text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 1px 12px rgba(0,0,0,.4); }
 
 /* ---------------- As seen in ---------------- */
 .press { background: var(--w-bg); padding: 24px 0; overflow: hidden; }
@@ -398,12 +407,22 @@ body.site {
   .feature__text { left: 0; max-width: none; }
 }
 
+/* Tablet widths (761-920px): the five desktop links no longer fit one row and
+   wrapped onto two or three lines ("HOW / IT / WORKS"). Use the phone's
+   compact menu here too, before the row would wrap. (Owner decision 14 Nov
+   2026: fixed in the prototype and the app alike.) */
+@media (min-width: 761px) and (max-width: 920px) {
+  .nav__links, .nav__cta > span:not(.nav__cta-box) { display: none; }
+  .nav__burger { display: flex; }
+  .nav__links { position: fixed; top: 66px; left: 0; right: 0; background: var(--w-bg); flex-direction: column; gap: 0; padding: 12px 24px; box-shadow: 0 20px 30px rgba(0,0,0,.08); transform: translateY(-120%); transition: transform .25s; margin: 0; }
+  .nav__links.open { transform: translateY(0); display: flex; }
+  .nav__links li { padding: 12px 0; border-bottom: 1px solid rgba(0,0,0,.05); }
+}
+
 @media (max-width: 760px) {
-  /* `.nav__cta span` hid BOTH spans — the "Get Started" label and the arrow
-     glyph that was meant to stay in its place. The result, measured at 920px
-     and every width below it, was a 34x16 bordered pill with nothing at all
-     inside it: the only call to action on the public site, with no label, no
-     glyph and no accessible name. Hide the label, keep the arrow. */
+  /* `.nav__cta span` hid BOTH spans: the "Get Started" label and the arrow
+     glyph meant to stay in its place, leaving an empty bordered pill with no
+     label and no accessible name. Hide the label, keep the arrow. */
   .nav__links, .nav__cta > span:not(.nav__cta-box) { display: none; }
   .nav__burger { display: flex; }
   .nav__links { position: fixed; top: 66px; left: 0; right: 0; background: var(--w-bg); flex-direction: column; gap: 0; padding: 12px 24px; box-shadow: 0 20px 30px rgba(0,0,0,.08); transform: translateY(-120%); transition: transform .25s; margin: 0; }
@@ -431,4 +450,44 @@ body.site {
   .conditions__track span { font-size: 28px; }
   .features__sub { font-size: 17px; margin-top: -20px; }
   .footer__top { grid-template-columns: 1fr; }
+}
+
+/* Phone and tablet sweep (24 Dec 2026). See
+   artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - Between 761 and 1024px the hero copy flows below the photograph, but the
+     "Nutrition Reimagined" line stayed pinned to the bottom of the whole hero,
+     so it sat on top of the "10x" card (768px: card 726-852, line at 858-ish).
+     It goes back onto the photograph, 5% above its lower edge as on desktop
+     (the photograph is 674/1439 of the width tall). Phones already hide it.
+   - The menu button (30x22), the sign-in circle (34x34) and the arrow-only
+     Get Started pill (60x26) were small targets on a phone; each gets an
+     invisible larger hit area, the drawing is unchanged. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  .hero__tagline { bottom: auto; top: calc(46.84vw * .948 - 30px); }
+}
+@media (max-width: 920px) {
+  .nav__burger, .nav__user, .nav__cta { position: relative; }
+  .nav__burger::before { content: ""; position: absolute; inset: -11px -7px; }
+  .nav__user::before { content: ""; position: absolute; inset: -5px; }
+  .nav__cta::before { content: ""; position: absolute; inset: -8px -4px; }
+}
+/* - Key Features (phone and tablet): the block's top padding (60px phone, 70px
+     tablet) was shorter than the icon above the title (top 4-8px + 75px), so
+     the icon sat on the title ("Bio-A[icon]tics"). The title starts below the
+     icon; the circles and numbers are unchanged. */
+@media (max-width: 1024px) { .feature { padding-top: 96px; } }
+@media (max-width: 620px) { .feature { padding-top: 92px; } }
+/* The per-feature icon offsets (`.feature:nth-child(n) .feature__icon`, top
+   50-60px) outrank the tablet/phone `.feature__icon { top }` rules, so the
+   stacked layout never got its icon position and the icon covered the title.
+   Same specificity, later: the stacked rules apply. */
+@media (max-width: 1024px) { .features .feature .feature__icon { top: 8px; } }
+@media (max-width: 620px) {
+  .features .feature .feature__icon { top: 4px; }
+  .features .feature .feature__weekdays { width: calc(100% - 140px); max-width: 190px; height: auto; }
+}
+
+/* Hero stat captions no smaller than 12px on phones (owner, 24 Dec 2026). */
+@media (max-width: 620px) {
+  .hero-stat span { font-size: 12px; line-height: 15px; }
 }

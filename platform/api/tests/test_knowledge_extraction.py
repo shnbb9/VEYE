@@ -89,6 +89,8 @@ def make_pdf(pages: list[str]) -> bytes:
     # Browsers and operating systems disagree about Office types often enough
     # that the extension has to count as well as the header.
     ("Cara.docx", "application/octet-stream", "docx"),
+    ("Cara.docx", "text/plain", "docx"),        # the name is believed before the header
+    ("broken.pdf", "text/markdown", "pdf"),
     ("Cara.pdf", "", "pdf"),
     ("photo.png", "image/png", None),
 ])
@@ -177,6 +179,28 @@ def test_something_that_is_not_a_zip_is_refused_as_not_a_docx():
     assert "zip archive" in refused.value.detail
 
 
+@pytest.mark.parametrize("body", [
+    # Billion laughs: a few hundred bytes that expand to gigabytes.
+    '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">'
+    '<!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>'
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&c;</w:t></w:r></w:p></w:body></w:document>',
+    # An external entity pointing at the server's own files.
+    '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>',
+])
+def test_a_document_body_with_entities_is_refused_not_expanded(body):
+    """The body is parsed with defusedxml (bandit B314): a DTD declaring
+    entities has no place in a Word body, so it is refused like malformed XML
+    rather than expanded."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("word/document.xml", body)
+    with pytest.raises(ExtractionError) as refused:
+        extract.extract("Hostile.docx", DOCX_TYPE, buffer.getvalue())
+    assert refused.value.status_code == 422
+    assert "could not be parsed" in refused.value.detail
+
+
 def test_a_zip_without_a_document_body_is_refused():
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
@@ -252,3 +276,10 @@ def test_a_type_with_no_reader_is_refused_and_lists_what_works():
     detail = refused.value.detail
     for works in (".docx", ".pdf", ".md", ".txt"):
         assert works in detail
+
+
+@pytest.mark.parametrize("data", [b"%PDF-1.4\n1 0 obj", b"PK\x03\x04 word/document.xml", b"MZ\x90\x00\x03"])
+def test_a_file_that_only_calls_itself_text_is_not_read_as_words(data):
+    with pytest.raises(extract.ExtractionError) as refused:
+        extract.extract("notes.txt", "text/plain", data)
+    assert refused.value.status_code == 422

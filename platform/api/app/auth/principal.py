@@ -104,6 +104,20 @@ def require_member(principal: CurrentPrincipal | None = Depends(get_member_princ
     return principal
 
 
+EMAIL_NOT_VERIFIED = ("Verify your email address first. We sent you a link when you signed up, and you can "
+                      "send it again from Settings.")
+
+
+def require_verified_member(principal: CurrentPrincipal = Depends(require_member)) -> CurrentPrincipal:
+    """`require_member`, and the account's address proven. `email_verified`
+    is read from the account on every request (the session provider builds the
+    principal from the row), so verifying takes effect on the next request.
+    Refused with 403 and wording that says what to do."""
+    if not principal.email_verified:
+        raise HTTPException(status_code=403, detail=EMAIL_NOT_VERIFIED)
+    return principal
+
+
 def require_admin(principal: CurrentPrincipal | None = Depends(get_admin_principal)) -> CurrentPrincipal:
     if principal is None:
         raise HTTPException(status_code=401, detail="Please sign in to the admin console to continue.")

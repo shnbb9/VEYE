@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useToast } from "@/components/member/member-chrome";
+import { CardsSkeleton } from "@/components/skeleton";
 import {
   MEAL_TYPES, assignPlanDay, copySampleDay, createPlanDay, deletePlanDay, duplicatePlanDay, getPlanDays, getSampleDays,
   localDateKey, updatePlanDay, type PlanDay, type PlanDayInput, type PlanMeal, type SampleDay,
@@ -141,6 +142,9 @@ export default function MealPlanningPage() {
   const toast = useToast();
   const dialogs = useVeyeDialogs();
   const [days, setDays] = useState<PlanDay[] | null>(null);
+  // Not knowing is never shown as "no days yet": a failed load is said, with a retry.
+  const [loadError, setLoadError] = useState("");
+  const loadTurn = useRef(0);
   const [samples, setSamples] = useState<SampleDay[]>([]);
 
   // Create / Edit Day dialog
@@ -162,14 +166,19 @@ export default function MealPlanningPage() {
 
   const busy = useRef(false);
 
+  const loadDays = useCallback(() => {
+    const turn = ++loadTurn.current;
+    setLoadError("");
+    getPlanDays().then((result) => { if (turn === loadTurn.current) setDays(result.days); })
+      .catch((reason) => { if (turn === loadTurn.current) setLoadError(reason instanceof Error ? reason.message : "Your days could not be loaded."); });
+  }, []);
+
   useEffect(() => {
     let live = true;
-    getPlanDays().then((result) => { if (live) setDays(result.days); })
-      .catch((reason) => { if (live) toast.flash(reason instanceof Error ? reason.message : "Your days could not be loaded."); });
+    loadDays();
     getSampleDays().then((result) => { if (live) setSamples(result); }).catch(() => { /* the sample dialog stays empty */ });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => { live = false; loadTurn.current++; };
+  }, [loadDays]);
 
   async function run<T>(action: () => Promise<T>): Promise<T | null> {
     if (busy.current) return null;
@@ -297,6 +306,17 @@ export default function MealPlanningPage() {
           <button className="btn-ghost" id="daysBotBtn" type="button" onClick={() => toast.flash(COMPANION_SOON)}><span className="bot-i">&#129302;</span> Plan with Veye Companion</button>
         </div>
       </header>
+
+      {!loaded && !loadError && <CardsSkeleton count={3} label="Loading your days…" />}
+      {!loaded && loadError && (
+        <div className="days-empty" role="alert" data-testid="days-load-failed">
+          <h2 className="days-empty-title">Your days could not be loaded</h2>
+          <p className="days-empty-sub">{loadError} Nothing you saved has been lost.</p>
+          <div className="days-empty-actions">
+            <button className="btn-primary" type="button" onClick={loadDays}>Try again</button>
+          </div>
+        </div>
+      )}
 
       <h3 className="days-list-title" id="daysListTitle" hidden={!hasDays}>Saved days</h3>
       <div className="days-grid" id="daysGrid" data-testid="days-grid">

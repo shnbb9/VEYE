@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   getBloodMarkersHistory, getBodyCompositionHistory, getHealthAssessmentHistory, getHealthNumberHistory, getSimpleQuizHistory,
-  type BloodMarkersHistory, type BodyCompositionHistory, type HealthAssessmentHistory, type HealthNumberHistoryItem, type SimpleQuizHistory,
+  type BloodMarkersHistory, type BodyCompositionHistory, type HealthAssessmentHistory, type HealthNumberHistory, type HealthNumberHistoryItem, type SimpleQuizHistory,
 } from "@/lib/api";
 import { FIRST_TIME_FLOW, PROGRESS_GUIDE_FLOW, getGuidedOverview, skipFlow, type GuidedOverview } from "@/lib/guided-flows-api";
-import { getMood, getPersonalTip, getPublishedContent, getSupportDetails, myRequests, sendMemberRequest, type MemberRequest, type MoodOverview, type PersonalTip, type SupportDetails } from "@/lib/member-api";
+import { getMood, getPersonalTip, getPublishedContent, getSupportDetails, myRequests, type MemberRequest, type MoodOverview, type PersonalTip, type SupportDetails } from "@/lib/member-api";
 import { displayHealthNumber, prefersReducedMotion } from "@/lib/member-format";
 import { useToast } from "@/components/member/member-chrome";
 import { ContactUsDialog } from "@/components/member/contact-us-dialog";
-import { TrackerGraph } from "@/components/member/tracker-graph";
+import { TrackerCards } from "@/components/member/tracker-cards";
 import { useSession } from "@/components/session";
 
 /* The approved Dashboard (build/dashboard.html, #view-dashboard): three fixed
@@ -31,6 +31,7 @@ const SCALE_SENTENCE_PREFIX = "On a scale of 1 to 10, where 1 is very healthy an
 export default function MemberDashboard() {
   const router = useRouter();
   const [health, setHealth] = useState<HealthState>({ kind: "loading" });
+  const [history, setHistory] = useState<HealthNumberHistory | null>(null);
   const [modulesDone, setModulesDone] = useState<number | null>(null);
   const [body, setBody] = useState<BodyCompositionHistory | null>(null);
   const [blood, setBlood] = useState<BloodMarkersHistory | null>(null);
@@ -44,8 +45,13 @@ export default function MemberDashboard() {
   const [personalTip, setPersonalTip] = useState<PersonalTip | null | undefined>(undefined);
   const [support, setSupport] = useState<SupportDetails | null>(null);
   const [requests, setRequests] = useState<MemberRequest[] | null>(null);
+  // Not knowing is never shown as "none": a load that failed is said as such,
+  // apart from a load that came back empty.
+  const [progressFailed, setProgressFailed] = useState(false);
+  const [moodFailed, setMoodFailed] = useState(false);
+  const [tipFailed, setTipFailed] = useState(false);
+  const [requestsFailed, setRequestsFailed] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
-  const [betaBusy, setBetaBusy] = useState(false);
   const toast = useToast();
   const firstName = useSession().member?.first_name ?? "";
 
@@ -54,6 +60,7 @@ export default function MemberDashboard() {
     Promise.allSettled([getHealthNumberHistory(), getBodyCompositionHistory(), getBloodMarkersHistory(), getHealthAssessmentHistory(), getSimpleQuizHistory()]).then(([hn, bc, bm, ha, sq]) => {
       if (cancelled) return;
       if (hn.status === "fulfilled") {
+        setHistory(hn.value);
         setHealth(hn.value.latest ? { kind: "taken", latest: hn.value.latest } : { kind: "untaken" });
       } else {
         setHealth({ kind: "error", message: (hn.reason as Error).message });
@@ -66,34 +73,26 @@ export default function MemberDashboard() {
       // result — all five are connected to the application now.
       const done = [hn, bc, bm, ha, sq].filter((r) => r.status === "fulfilled" && r.value.latest).length;
       setModulesDone(done);
+      // A module that could not be read is not a module without a result.
+      setProgressFailed([hn, bc, bm, ha, sq].some((r) => r.status === "rejected"));
     });
     getGuidedOverview().then((data) => { if (!cancelled) setGuided(data); }).catch(() => { /* Sprout offer simply stays generic */ });
     // The rest of the member's state: today's mood, the published daily tip,
     // the support address the console maintains, and the member's own requests.
-    getMood().then((data) => { if (!cancelled) setMood(data); }).catch(() => { /* the Mood card rests */ });
+    getMood().then((data) => { if (!cancelled) setMood(data); }).catch(() => { if (!cancelled) setMoodFailed(true); });
     getPublishedContent("member_copy").then((entries) => {
       if (!cancelled) setDailyTip(entries.find((entry) => entry.key === "daily_health_tip")?.body ?? null);
-    }).catch(() => { if (!cancelled) setDailyTip(null); });
+    }).catch(() => { if (!cancelled) setTipFailed(true); });
     getSupportDetails().then((data) => { if (!cancelled) setSupport(data); }).catch(() => { /* the card keeps its approved address */ });
     getPersonalTip().then((tip) => { if (!cancelled) setPersonalTip(tip); }).catch(() => { if (!cancelled) setPersonalTip(null); });
-    myRequests().then((rows) => { if (!cancelled) setRequests(rows); }).catch(() => { if (!cancelled) setRequests([]); });
+    // Left null on failure, so Veye's replies are not hidden as "none".
+    myRequests().then((rows) => { if (!cancelled) setRequests(rows); }).catch(() => { if (!cancelled) setRequestsFailed(true); });
     return () => { cancelled = true; };
   }, []);
 
-  const betaRequest = requests?.find((r) => r.kind === "join_beta") ?? null;
   // Veye's answers arrive by email; the card says one is waiting so the member
   // does not have to open the dialog to find out.
   const replyCount = (requests ?? []).reduce((total, request) => total + request.replies.length, 0);
-  async function joinBeta() {
-    setBetaBusy(true);
-    try {
-      const sent = await sendMemberRequest({ kind: "join_beta", page: "/app" });
-      setRequests(await myRequests());
-      toast.flash(sent.already_open ? "Your Beta request is already with us" : "Thank you — your Beta request has been sent");
-    } catch (reason) {
-      toast.flash(reason instanceof Error ? reason.message : "The request could not be sent");
-    } finally { setBetaBusy(false); }
-  }
 
   // Cara: a new member is offered the guide once ("Guide me" / "Explore on my own");
   // either answer settles it and Sprout stays available for both guided flows later.
@@ -127,8 +126,8 @@ export default function MemberDashboard() {
             </div>
 
             <div className="hn-anchor-body">
-              <Link href="/onboarding" className="health-badge-block health-badge-block--xl" aria-label="Open the Health Number assessment">
-                <div className="health-badge health-badge--xl"><span className="health-num"><CountUp value={number} /></span></div>
+              <Link href="/app/progress/health-number?from=dashboard" className="health-badge-block health-badge-block--xl" aria-label="Open the Health Number assessment">
+                <div className="health-badge health-badge--xl"><span className="health-num"><HealthValue value={number} /></span></div>
               </Link>
               <div className="hn-anchor-text">
                 {taken && <p className="hn-anchor-scale">{SCALE_SENTENCE_PREFIX}<strong>{number}</strong>.</p>}
@@ -138,7 +137,7 @@ export default function MemberDashboard() {
                   {health.kind === "untaken" && "Complete the Health Number assessment to see your result."}
                   {taken && health.latest.interpretation}
                 </p>
-                <Link className="hn-anchor-cta" href="/onboarding">
+                <Link className="hn-anchor-cta" href="/app/progress/health-number?from=dashboard&start=1">
                   {taken ? "Retake the assessment " : "Take the assessment "}
                   <span className="arrow arrow--ring" aria-hidden="true">
                     <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><circle cx="14" cy="14" r="13"/><path d="M6.5 14h14.2M16.6 9.9L20.8 14l-4.2 4.1"/></svg>
@@ -155,22 +154,15 @@ export default function MemberDashboard() {
             <h2 className="beta-card__title"><img className="beta-card__icon" src="/assets/web/img/ic-beta.svg" alt="" />Join the Beta Test</h2>
             <img className="beta-card__art" src="/assets/web/img/dash-rocket.png" alt="People launching the Veye beta" />
             <p>When you Join the Veye Beta Test, you can experience our innovative platform, and take proactive measures in managing your health through a tailored nutrition program that goes beyond mere weight loss.</p>
-            <div className="beta-card__actions">
-              {betaRequest ? (
-                <p className="beta-card__status" data-testid="beta-status">
-                  {betaRequest.status === "resolved" ? "Your Beta request has been handled." : `Beta request sent ${new Date(betaRequest.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })} · ${betaRequest.status_label}`}
-                </p>
-              ) : (
-                <button className="beta-card__btn" type="button" disabled={betaBusy} onClick={() => void joinBeta()} data-testid="beta-join">
-                  {betaBusy ? "Sending…" : "Join the Beta Test"}
-                </button>
-              )}
-            </div>
+            {/* No button: exactly the approved card (owner decision, 14 Nov 2026;
+                a button added on 22 Dec was removed again on 24 Dec). Signing
+                up is the Beta Site, so there is nothing to ask for. Members no
+                longer send Join Beta requests; the console keeps any it holds. */}
           </article>
 
           <article className="card dash-companion-card fade-in d3">
             <h2 className="dash-companion-card__title">
-              <img className="dash-companion-card__icon" src="/mascot.png" alt="" />
+              <img className="dash-companion-card__icon" src="/mascot-icon.png" alt="" />
               Veye Companion
             </h2>
             <p>
@@ -201,9 +193,10 @@ export default function MemberDashboard() {
           <div className="card tip-card fade-in d3" data-testid="daily-tip">
             <div className="tip-icon-wrap"><img src="/assets/web/img/ic-daily.png" alt="" /></div>
             <h3>Daily Health tip</h3>
-            {dailyTip === undefined && <p>&nbsp;</p>}
+            {dailyTip === undefined && !tipFailed && <p>&nbsp;</p>}
+            {dailyTip === undefined && tipFailed && <p className="tip-muted">The daily tip could not be loaded just now.</p>}
             {dailyTip && <TypedTip index={0}>{dailyTip}</TypedTip>}
-            {dailyTip === null && <p className="tip-muted">Veye has not published a daily tip yet. Tips are written and published in the Veye console and appear here the moment one goes live.</p>}
+            {dailyTip === null && <p className="tip-muted">There is no daily tip yet. When the Veye team shares one, it appears here.</p>}
           </div>
 
           <div className="card tip-card fade-in d4" data-testid="personal-tip">
@@ -256,63 +249,43 @@ export default function MemberDashboard() {
         <div className="activity-card activity-card--run activity-card--split" role="group" aria-label="Overall progress and mood">
           <Link className="activity-half" href="/app/progress" aria-label="Open My Progress">
             <div className="lbl">Overall Progress</div>
-            <div className="val">{modulesDone === null ? "—" : `${modulesDone}/5`}</div>
-            <div className="sub">{modulesDone === null ? "modules updated" : modulesDone === 0 ? "no modules updated yet" : "modules with saved results"}</div>
+            <div className="val">{modulesDone === null || progressFailed ? "—" : `${modulesDone}/5`}</div>
+            <div className="sub">{progressFailed ? "couldn't load" : modulesDone === null ? "modules updated" : modulesDone === 0 ? "no modules updated yet" : "modules with saved results"}</div>
             <span className="activity-progress-graph" aria-label="Progress tracker completion graph">
-              {[0, 1, 2, 3, 4].map((i) => <i key={i} data-graph-bar={i} className={modulesDone !== null && i < modulesDone ? "is-done" : undefined} />)}
+              {[0, 1, 2, 3, 4].map((i) => <i key={i} data-graph-bar={i} className={modulesDone !== null && !progressFailed && i < modulesDone ? "is-done" : undefined} />)}
             </span>
           </Link>
           <span className="activity-split-divider" aria-hidden="true" />
           <Link className="activity-half" href="/app/mood" aria-label="Open the Mood Tracker" data-testid="mood-card">
             <div className="lbl">Mood</div>
             <div className="val">{mood?.latest ? `${MOOD_EMOJI[mood.latest.mood]} ${mood.latest.mood_label}` : "—"}</div>
-            <div className="sub">{mood?.latest ? `last logged ${mood.latest.entry_date.slice(5).replace("-", "/")}` : "not logged yet"}</div>
+            <div className="sub">{mood?.latest ? `last logged ${mood.latest.entry_date.slice(5).replace("-", "/")}` : moodFailed ? "couldn't load" : mood ? "not logged yet" : "\u00a0"}</div>
           </Link>
         </div>
       </div>
 
-      {/* Progress Trackers line graph (Cara, Progress Trackers Decision Tree): real
-          dated results per tracker; unused or unconnected trackers stay at rest. */}
-      <section className="card tracker-card fade-in" aria-labelledby="trackerGraphTitle">
-        <div className="tracker-card__head">
-          <h2 id="trackerGraphTitle" className="activity-title tracker-card__title">Progress Trackers</h2>
-          <Link className="tracker-card__link" href={`/app/companion?flow=${PROGRESS_GUIDE_FLOW}`}>Let Sprout guide you</Link>
+      {/* Progress Trackers (concept A, owner 25 Nov 2026): each instrument on its
+          own true scale; unused ones stay at rest (Cara's decision tree). */}
+      <section className="tracker-section fade-in" aria-labelledby="trackerGraphTitle">
+        <div className="tracker-section__head">
+          <h2 id="trackerGraphTitle" className="activity-title tracker-section__title">Progress Trackers</h2>
+          <Link className="tracker-section__link" href={`/app/companion?flow=${PROGRESS_GUIDE_FLOW}`}>Let Sprout guide you</Link>
         </div>
-        <TrackerGraph blood={blood} body={body} assessment={assessment} quiz={quiz} />
+        <TrackerCards loading={modulesDone === null} health={history} body={body} blood={blood} assessment={assessment} quiz={quiz} />
       </section>
 
-      <ContactUsDialog open={contactOpen} supportEmail={support?.support_email ?? "contact@veye.co"} supportPhone={support?.support_phone ?? ""} requests={requests}
-                       onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); void myRequests().then(setRequests).catch(() => undefined); toast.flash("Thank you — your message has been sent to Veye"); }} />
+      <ContactUsDialog open={contactOpen} supportEmail={support?.support_email ?? "contact@veye.co"} supportPhone={support?.support_phone ?? ""} requests={requests} requestsFailed={requestsFailed}
+                       onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); void myRequests().then((rows) => { setRequests(rows); setRequestsFailed(false); }).catch(() => undefined); toast.flash("Thank you — your message has been sent to Veye"); }} />
     </>
   );
 }
 
 const MOOD_EMOJI: Record<string, string> = { happy: "😊", excited: "🤩", calm: "😌", neutral: "😐", tired: "😴", stressed: "😫", sad: "😔", angry: "😡" };
 
-/** Counts the badge up to its value once, exactly as the prototype does; the
- *  final one-decimal value is always written, instantly under reduced motion. */
-function CountUp({ value }: { value: string | null }) {
-  const [shown, setShown] = useState<string>(value ?? "—");
-  const counted = useRef<string | null>(null);
-  useEffect(() => {
-    if (value === null) { setShown("—"); return; }
-    if (counted.current === value) { setShown(value); return; }
-    counted.current = value;
-    const target = parseFloat(value);
-    if (Number.isNaN(target) || prefersReducedMotion()) { setShown(value); return; }
-    const duration = 650;
-    const t0 = performance.now();
-    let frame = 0;
-    const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / duration);
-      const eased = 1 - Math.pow(1 - k, 3);
-      setShown((target * eased).toFixed(1));
-      if (k < 1) frame = requestAnimationFrame(step); else setShown(value);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-  return <strong>{shown}</strong>;
+/* A health value is never shown on its way to itself: it used to count up from
+   nought, and for most of a second the card said something that was not so. */
+function HealthValue({ value }: { value: string | null }) {
+  return <strong key={value ?? "none"} className="hn-value">{value ?? "—"}</strong>;
 }
 
 /** The tip copy "types in" as the dashboard opens (client request). The text

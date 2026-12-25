@@ -8,8 +8,6 @@ client."""
 
 from __future__ import annotations
 
-import logging
-
 import hashlib
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -20,10 +18,16 @@ from sqlalchemy.orm import Session
 
 from app.assessments.models import HealthNumberAttempt
 from app.auth.models import AuthSession, AuthToken, UserAccount
-from app.companion.models import CompanionConversation, CompanionFeedback, CompanionMessage, CompanionMessageSource
+from app.companion.models import (CompanionConversation, CompanionFeedback, CompanionMessage, CompanionMessageSource,
+                                  MemberPersonalTip)
+from app.food import estimate as food_estimates
 from app.food.models import FoodDiaryDay, FoodDiaryEntry
+from app.food_choices.models import MemberFoodSelection, MemberHowToPlan
 from app.guided_flows.models import MemberGuidedFlowSession
+from app.health_permission.models import MemberHealthPermission, MemberHealthPermissionEvent
 from app.meal_plans.models import MealPlanDay
+from app.members.activity import MemberActivityDay
+from app.members.invitations import MemberInvitation
 from app.members.models import Member
 from app.mood.models import MoodEntry
 from app.notifications.models import Notification, NotificationPreference
@@ -31,10 +35,12 @@ from app.progress.blood_markers.models import BloodMarkerAttempt
 from app.progress.body_composition.models import BodyCompositionAttempt
 from app.progress.health_assessment.models import HealthAssessmentAttempt
 from app.progress.simple_quiz.models import SimpleQuizAttempt
+from app.progress.starts import AssessmentStart
 from app.requests.models import MemberRequest
+from app.sprout_permission.models import MemberSproutPermission, MemberSproutPermissionEvent
+from app.storage.images import Crop, ImageRejected, original_key, prepare_picture, recut_picture, thumb_key
+from app.storage.media_changes import MediaChanges, sweep_prefix
 from app.storage.object_storage import ObjectNotFound, ObjectStorage
-
-log = logging.getLogger("veye.members")
 
 # Accepted photo types, checked by magic bytes — the browser's declared type is
 # never trusted on its own.
@@ -57,6 +63,13 @@ def sniff_photo_type(data: bytes) -> str | None:
     return None
 
 
+def utc_instant(at: datetime) -> str:
+    """The same text for the same instant, however the database hands it
+    back (SQLite drops the zone; a PostgreSQL session may use another). A
+    photo's version is a cache key now, so it must not change on re-reading."""
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
 def photo_version(user: UserAccount) -> str | None:
     if not user.photo_object_key or not user.photo_updated_at:
         return None
@@ -65,15 +78,33 @@ def photo_version(user: UserAccount) -> str | None:
     # explicit and so this keeps working where SHA-1 is disabled for security
     # use (FIPS mode), which it otherwise would not.
     return hashlib.sha1(
-        f"{user.photo_object_key}:{user.photo_updated_at.isoformat()}".encode(),
+        f"{user.photo_object_key}:{utc_instant(user.photo_updated_at)}".encode(),
         usedforsecurity=False,
     ).hexdigest()[:12]
 
 
+def photo_crop(user: UserAccount) -> dict[str, int] | None:
+    """What the crop editor needs to reopen where the person left it: the
+    upright original's size and the chosen square. None when the picture
+    cannot be re-cropped (no picture, or one saved before cropping)."""
+    if not user.photo_object_key or not user.photo_original_key or None in (
+            user.photo_original_width, user.photo_original_height, user.photo_crop_x, user.photo_crop_y, user.photo_crop_size):
+        return None
+    return {"width": user.photo_original_width, "height": user.photo_original_height,
+            "x": user.photo_crop_x, "y": user.photo_crop_y, "size": user.photo_crop_size}
+
+
+def clear_photo_crop(user: UserAccount) -> None:
+    user.photo_original_key = None
+    user.photo_original_width = user.photo_original_height = None
+    user.photo_crop_x = user.photo_crop_y = user.photo_crop_size = None
+
+
 class MemberProfileService:
-    def __init__(self, db: Session, media: ObjectStorage, *, photo_max_bytes: int = 2_000_000) -> None:
+    def __init__(self, db: Session, media: ObjectStorage, *, photo_max_bytes: int = 10_000_000) -> None:
         self.db = db
         self.media = media
+        self.changes = MediaChanges(media)  # settled by the route, after its commit
         self.photo_max_bytes = photo_max_bytes
 
     # ---- profile -----------------------------------------------------------------
@@ -94,54 +125,98 @@ class MemberProfileService:
         return user
 
     # ---- photo -------------------------------------------------------------------
-    def set_photo(self, user: UserAccount, data: bytes, declared_type: str | None) -> UserAccount:
-        if not data:
-            raise ProfileError(422, "Choose an image file.")
-        if len(data) > self.photo_max_bytes:
-            raise ProfileError(413, f"The photo is too large. Please use an image under {self.photo_max_bytes // 1_000_000} MB.")
-        content_type = sniff_photo_type(data)
-        if content_type is None or (declared_type and declared_type.split(";")[0].strip() not in PHOTO_TYPES):
+    # One picture per sign-in account. A person who holds both a member profile
+    # and administrator access has ONE avatar, shown in both portals; either
+    # portal may change it, and each portal changes only its own signed-in
+    # account's picture (architecture V2 §5.3).
+    def set_photo(self, user: UserAccount, data: bytes, declared_type: str | None, crop: Crop | None = None) -> UserAccount:
+        """A new picture: the rebuilt original is kept, and the avatar is cut
+        from `crop` (the centred square when none was chosen)."""
+        if declared_type and declared_type.split(";")[0].strip() not in PHOTO_TYPES:
             raise ProfileError(415, "Please choose a JPG, PNG or WebP image.")
-        ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[content_type]
+        try:
+            picture = prepare_picture(data, max_bytes=self.photo_max_bytes, crop=crop)
+        except ImageRejected as exc:
+            raise ProfileError(exc.status_code, exc.detail) from exc
         now = datetime.now(timezone.utc)
-        key = f"profile-photos/{user.id}/{now.strftime('%Y%m%dT%H%M%S%f')}.{ext}"
-        old_key = user.photo_object_key
-        self.media.put(key, data, content_type)
+        key = f"profile-photos/{user.id}/{now.strftime('%Y%m%dT%H%M%S%f')}.{picture.extension}"
+        old_key, old_original = user.photo_object_key, user.photo_original_key
+        # Bytes first, the pointer last: a failure mid-way leaves the old
+        # photo in place rather than a pointer to bytes that were never written.
+        self.changes.put(original_key(key), picture.original, picture.content_type)
+        self.changes.put(thumb_key(key), picture.thumb, picture.content_type)
+        self.changes.put(key, picture.full, picture.content_type)
         user.photo_object_key = key
-        user.photo_content_type = content_type
+        user.photo_content_type = picture.content_type
         user.photo_updated_at = now
+        user.photo_original_key = original_key(key)
+        user.photo_original_width, user.photo_original_height = picture.width, picture.height
+        user.photo_crop_x, user.photo_crop_y, user.photo_crop_size = picture.crop.x, picture.crop.y, picture.crop.size
         self.db.flush()
         if old_key and old_key != key:
-            try:
-                self.media.delete(old_key)
-            except Exception as exc:
-                # The new photo is already in place, so a stale file is not an
-                # error worth failing on — but it is worth saying, or an object
-                # store quietly refusing every delete looks like nothing at all.
-                log.warning("could not remove the previous profile photo: %s: %s",
-                            type(exc).__name__, str(exc)[:200])
+            self.changes.retire(old_key, thumb_key(old_key))
+        if old_original and old_original != user.photo_original_key:
+            self.changes.retire(old_original)
+        return user
+
+    def recrop_photo(self, user: UserAccount, crop: Crop) -> UserAccount:
+        """A new square of the picture already kept — no new upload. The
+        original is untouched; only the avatar variants are cut again."""
+        if not user.photo_object_key or not user.photo_original_key or not user.photo_content_type:
+            raise ProfileError(409, "This picture was saved before cropping was available. Upload it again to crop it.")
+        try:
+            original = self.media.get(user.photo_original_key)
+        except ObjectNotFound as exc:
+            raise ProfileError(409, "The original of this picture is no longer available. Upload it again to crop it.") from exc
+        try:
+            full, thumb = recut_picture(original, crop)
+        except ImageRejected as exc:
+            raise ProfileError(exc.status_code, exc.detail) from exc
+        now = datetime.now(timezone.utc)
+        extension = user.photo_object_key.rpartition(".")[2]
+        key = f"profile-photos/{user.id}/{now.strftime('%Y%m%dT%H%M%S%f')}.{extension}"
+        old_key = user.photo_object_key
+        self.changes.put(thumb_key(key), thumb, user.photo_content_type)
+        self.changes.put(key, full, user.photo_content_type)
+        user.photo_object_key = key
+        user.photo_updated_at = now
+        user.photo_crop_x, user.photo_crop_y, user.photo_crop_size = crop.x, crop.y, crop.size
+        self.db.flush()
+        if old_key != key:
+            self.changes.retire(old_key, thumb_key(old_key))
         return user
 
     def remove_photo(self, user: UserAccount) -> UserAccount:
         if user.photo_object_key:
-            try:
-                self.media.delete(user.photo_object_key)
-            except Exception as exc:
-                log.warning("could not remove the profile photo bytes: %s: %s",
-                            type(exc).__name__, str(exc)[:200])
+            self.changes.retire(user.photo_object_key, thumb_key(user.photo_object_key))
+        self.changes.retire(user.photo_original_key)
         user.photo_object_key = None
         user.photo_content_type = None
         user.photo_updated_at = datetime.now(timezone.utc)
+        clear_photo_crop(user)
         self.db.flush()
         return user
 
-    def read_photo(self, user: UserAccount) -> tuple[bytes, str]:
+    def read_photo(self, user: UserAccount, size: str = "full") -> tuple[bytes, str]:
+        """`original` is for the owner's crop editor only; the routes that
+        serve a picture to anyone else never ask for it."""
         if not user.photo_object_key or not user.photo_content_type:
             raise ProfileError(404, "No profile photo.")
+        if size == "original":
+            if not user.photo_original_key:
+                raise ProfileError(404, "This picture has no original to crop from.")
+            try:
+                return self.media.get(user.photo_original_key), user.photo_content_type
+            except ObjectNotFound as exc:
+                raise ProfileError(404, "This picture has no original to crop from.") from exc
+        key = thumb_key(user.photo_object_key) if size == "thumb" else user.photo_object_key
         try:
-            return self.media.get(user.photo_object_key), user.photo_content_type
-        except ObjectNotFound as exc:
-            raise ProfileError(404, "No profile photo.") from exc
+            return self.media.get(key), user.photo_content_type
+        except ObjectNotFound:
+            if size == "thumb":
+                # A photo saved before variants existed has no thumbnail.
+                return self.read_photo(user, "full")
+            raise ProfileError(404, "No profile photo.")
 
     # ---- export ------------------------------------------------------------------
     def export(self, user: UserAccount) -> dict[str, Any]:
@@ -180,8 +255,11 @@ class MemberProfileService:
                                   for a in rows(HealthAssessmentAttempt, HealthAssessmentAttempt.completed_at)],
             "simple_quiz": [plain(a, attempt_fields + ("answers", "yes_count", "no_count")) for a in rows(SimpleQuizAttempt, SimpleQuizAttempt.completed_at)],
             "mood": [plain(m, ("entry_date", "mood", "note", "updated_at")) for m in rows(MoodEntry, MoodEntry.entry_date)],
-            "food_diary": [plain(m, ("entry_date", "meal_time", "description", "feelings", "notes", "protein_g", "carbs_g", "fat_g", "kcal",
-                                     "updated_at"))
+            # No macro figures while the prototype estimate is off: they were
+            # never the member's and never shown to them (UAT row 25, 24 Dec).
+            "food_diary": [plain(m, ("entry_date", "meal_time", "description", "feelings", "notes")
+                                 + (("protein_g", "carbs_g", "fat_g", "kcal") if food_estimates.ESTIMATES_ON else ())
+                                 + ("updated_at",))
                            for m in rows(FoodDiaryEntry, FoodDiaryEntry.entry_date)],
             "food_diary_saved_days": [plain(d, ("entry_date", "saved_at")) for d in rows(FoodDiaryDay, FoodDiaryDay.entry_date)],
             "meal_plans": [plain(d, ("name", "notes", "describe", "mode", "meals", "assigned_date", "created_at", "updated_at"))
@@ -197,9 +275,44 @@ class MemberProfileService:
             # Their own decisions about sharing, with the wording each was made
             # against — evidence belongs to the person who gave it.
             "health_data_sharing": self._sharing_export(member_id),
+            "sprout_personalization": self._sprout_export(member_id),
             "guided_sessions": [plain(s, ("flow_key", "flow_version", "status", "current_node", "started_at", "updated_at", "completed_at"))
                                 for s in rows(MemberGuidedFlowSession, MemberGuidedFlowSession.started_at)],
+            # UAT row 24 (24 Dec 2026): the deletion screen lists both, so the
+            # download carries both, as the member saw them.
+            "food_choices": {
+                "selections": [plain(s, ("sex", "selections", "write_ins", "checklist", "created_at", "updated_at"))
+                               for s in rows(MemberFoodSelection, MemberFoodSelection.created_at)],
+                "how_to_plans": [plain(p, ("state", "created_at", "updated_at", "completed_at"))
+                                 for p in rows(MemberHowToPlan, MemberHowToPlan.created_at)],
+            },
+            "sprout_conversations": self._sprout_conversations_export(member_id),
         }
+
+    def _sprout_conversations_export(self, member_id: UUID | None) -> list[dict[str, Any]]:
+        """Each conversation as the member saw it: who spoke, what was said and
+        when, and their own rating of a reply. Nothing the console adds (flags,
+        reviews, priority, the model, timings, safety results) is theirs to
+        receive, so none of it is here. A stored message is already in the
+        words the member read: the name is filled in before it is saved."""
+        if member_id is None:
+            return []
+        conversations = (self.db.query(CompanionConversation).filter(CompanionConversation.member_id == member_id)
+                         .order_by(CompanionConversation.started_at).all())
+        out = []
+        for conversation in conversations:
+            messages = sorted(conversation.messages, key=lambda m: m.created_at)
+            if not messages:
+                continue
+            out.append({
+                "started_at": conversation.started_at.isoformat(),
+                "messages": [{"from": "you" if m.role == "member" else "Sprout", "text": m.content,
+                              "at": m.created_at.isoformat(),
+                              **({"your_rating": {"rating": m.feedback.rating, "reason": m.feedback.reason, "comment": m.feedback.comment}}
+                                 if m.feedback is not None else {})}
+                             for m in messages],
+            })
+        return out
 
     def _sharing_export(self, member_id: UUID | None) -> dict[str, Any]:
         if member_id is None:
@@ -217,6 +330,24 @@ class MemberProfileService:
                         for e in row.events],
         }
 
+    def _sprout_export(self, member_id: UUID | None) -> dict[str, Any]:
+        if member_id is None:
+            return {}
+        from app.sprout_permission.models import STATE_OFF
+        from app.sprout_permission.service import SproutPermissionService
+
+        row = SproutPermissionService(self.db).current(member_id)
+        if row is None:
+            return {"state": STATE_OFF, "history": []}
+        return {
+            "state": row.state,
+            "policy_version": row.policy_version,
+            "authorized_at": row.authorized_at.isoformat() if row.authorized_at else None,
+            "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
+            "history": [{"to_state": e.to_state, "policy_version": e.policy_version, "created_at": e.created_at.isoformat()}
+                        for e in row.events],
+        }
+
     # ---- deletion ---------------------------------------------------------------------
     def delete_member_account(self, user: UserAccount) -> None:
         """Removes the account and every row the member owns. Explicit deletes
@@ -224,12 +355,9 @@ class MemberProfileService:
         requests are detached rather than deleted so the inbox history stays
         readable. The photo bytes go too."""
         member_id = user.member_id
-        if user.photo_object_key:
-            try:
-                self.media.delete(user.photo_object_key)
-            except Exception:
-                pass
+        sweep_prefix(self.media, f"profile-photos/{user.id}/")
         if member_id is not None:
+            sweep_prefix(self.media, f"meal-photos/{member_id}/")
             conversation_ids = [cid for (cid,) in self.db.query(CompanionConversation.id).filter(CompanionConversation.member_id == member_id).all()]
             if conversation_ids:
                 message_ids = [mid for (mid,) in self.db.query(CompanionMessage.id).filter(CompanionMessage.conversation_id.in_(conversation_ids)).all()]
@@ -239,8 +367,11 @@ class MemberProfileService:
                 self.db.query(CompanionMessage).filter(CompanionMessage.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
                 self.db.query(CompanionConversation).filter(CompanionConversation.id.in_(conversation_ids)).delete(synchronize_session=False)
             for model in (HealthNumberAttempt, BodyCompositionAttempt, BloodMarkerAttempt, HealthAssessmentAttempt, SimpleQuizAttempt,
-                          MoodEntry, FoodDiaryEntry, FoodDiaryDay, MealPlanDay, MemberGuidedFlowSession):
+                          MoodEntry, FoodDiaryEntry, FoodDiaryDay, MealPlanDay, MemberGuidedFlowSession, MemberActivityDay,
+                          AssessmentStart, MemberPersonalTip, MemberHealthPermissionEvent, MemberHealthPermission,
+                          MemberSproutPermissionEvent, MemberSproutPermission):
                 self.db.query(model).filter(model.member_id == member_id).delete(synchronize_session=False)
+            self.db.query(MemberInvitation).filter(MemberInvitation.member_id == member_id).delete(synchronize_session=False)
             self.db.query(MemberRequest).filter(MemberRequest.member_id == member_id).update({"member_id": None}, synchronize_session=False)
         for model in (AuthSession, AuthToken, Notification, NotificationPreference):
             self.db.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)

@@ -12,12 +12,13 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.guided_flows.definitions.first_time_user import DEFINITION as FIRST_TIME_USER
+from app.guided_flows.definitions.first_time_user_v2 import DEFINITION as FIRST_TIME_USER_V2
 from app.guided_flows.definitions.progress_tracker_guide import DEFINITION as PROGRESS_TRACKER_GUIDE
 from app.guided_flows.engine import GuidedFlowDefinition
 from app.guided_flows.models import STATUS_ACTIVE, STATUS_DRAFT, GuidedFlow
 
-BUILTIN_DEFINITIONS: tuple[dict, ...] = (FIRST_TIME_USER, PROGRESS_TRACKER_GUIDE)
-BUILTIN_KEYS: tuple[str, ...] = tuple(d["key"] for d in BUILTIN_DEFINITIONS)
+BUILTIN_DEFINITIONS: tuple[dict, ...] = (FIRST_TIME_USER, FIRST_TIME_USER_V2, PROGRESS_TRACKER_GUIDE)
+BUILTIN_KEYS: tuple[str, ...] = tuple(dict.fromkeys(d["key"] for d in BUILTIN_DEFINITIONS))
 
 
 def validate_all() -> list[GuidedFlowDefinition]:
@@ -40,6 +41,7 @@ def ensure_builtin_flows(db: Session) -> dict[str, str]:
                              published_at=datetime.now(timezone.utc) if status == STATUS_ACTIVE else None,
                              published_by="seed" if status == STATUS_ACTIVE else None)
             db.add(row)
+            db.flush()      # so that the next version of the same guide finds this one Active
             outcome[f"{definition.key} v{definition.version}"] = f"created ({status})"
         elif row.status == STATUS_DRAFT and row.definition != definition.data:
             row.definition = definition.data

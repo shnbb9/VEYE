@@ -1,5 +1,6 @@
 import type { FullConfig } from "@playwright/test";
 import { API_URL, MAILPIT_URL } from "./fixtures/accounts";
+import { seasonalOn } from "./fixtures/seasonal-run";
 
 /* Before any test: confirm the stack is up (web, API, Mailpit) and warm every
    route the suite visits. Against the default production build on 3013 this
@@ -46,4 +47,6 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
       console.warn(`[e2e] warm-up of ${route} did not complete: ${String(reason)}`);
     }
   }
+  // E2E_SEASONAL=snow|garden|day: the whole run with that look on everywhere.
+  await seasonalOn();
 }

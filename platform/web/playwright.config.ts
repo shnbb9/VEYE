@@ -22,6 +22,9 @@ const apiURL = process.env.E2E_API_URL ?? "http://localhost:8001";
 
 export default defineConfig({
   testDir: "./e2e",
+  // With a look on for the whole run (E2E_SEASONAL), the spec that switches it
+  // off and on would pull it out from under the others.
+  testIgnore: process.env.E2E_SEASONAL ? /seasonal-look\.spec\.ts/ : undefined,
   globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
   fullyParallel: false,
@@ -44,7 +47,16 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // E2E_COLOR_SCHEME=dark: the visitor's device set to dark. Veye has no dark
+    // mode of its own; this proves a dark device changes nothing (25 Dec 2026).
+    colorScheme: process.env.E2E_COLOR_SCHEME === "dark" ? "dark" : "light",
     video: "off",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Safari's engine, on a phone, for the Companion's own screens. Asked for
+    // (E2E_WEBKIT=1, after `npx playwright install webkit`), so that a machine
+    // with Chromium alone still runs the suite.
+    ...(process.env.E2E_WEBKIT === "1" ? [{ name: "webkit-phone", use: { ...devices["iPhone 13"] }, testMatch: /sprout-(responsive|actions)\.spec\.ts/ }] : []),
+  ],
 });

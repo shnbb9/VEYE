@@ -31,18 +31,7 @@ a.module-cta--ghost { color: #446514; }
   .fade-in { opacity: 1; transform: none; }
 }
 
-/* ---- Modules without a production vertical slice yet -------------------- */
-/* Same card language as the prototype's development sections (.mind-card,
-   .dev-note, .dev-more), so a not-yet-connected screen reads as part of the
-   product rather than a generic placeholder. */
-.hold-card { max-width: 620px; }
-.hold-card .dev-note { margin: 18px 0 0; text-align: left; }
-.hold-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 22px; }
 
-/* Health Number history screen: the prototype renders it inside the retake
-   result card; here it is its own route, so the card needs its own top margin. */
-.hn-history-page { max-width: 720px; }
-.hn-history-page .wizard-result-card { margin-top: 0; }
 
 /* ---- Session-aware chrome ------------------------------------------------- */
 /* Log out is a real action (it ends the API session), so it is a <button>
@@ -81,13 +70,21 @@ a.settings-outline { text-decoration:none; box-sizing:border-box; }
 .settings-save:disabled, .settings-outline:disabled { opacity:.6; cursor:progress; }
 
 /* ---- Dashboard: real member state on the approved cards ---------------------- */
-.beta-card__actions { margin-top: 12px; }
-.beta-card__btn { border: 0; border-radius: 999px; min-height: 40px; padding: 8px 18px; background: #446514; color: #fff;
-  font: 600 14px 'Teachers', sans-serif; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease; }
-.beta-card__btn:hover { transform: translateY(-1px); box-shadow: 0 7px 16px rgba(56,76,12,.16); }
-.beta-card__btn:disabled { opacity: .6; cursor: progress; }
-.beta-card__status { margin: 0; font: 600 13.5px 'Teachers', sans-serif; color: #446514; }
 .tip-muted { color: var(--body-text-light); }
+
+/* Dashboard (UI review 24 Dec 2026). On a phone "Welcome back Aditya" wraps and
+   its 24px line-height (for 30px type) drew the two lines into each other; the
+   Overall Progress tile is 92px tall and clipped its own label and caption; the
+   placeholder heartbeat line ran under "In Development"; the Contact Us and
+   Help captions were 10px. The desktop tiles keep their 92px WordPress height. */
+.mini-card-sub { font-size: 12px; }
+@media (max-width: 760px) {
+  .welcome h1 { line-height: 1.15; }
+  .activity-card--split { height: auto; min-height: 92px; }
+  .activity-half { padding: 12px 14px; }
+  .activity-half .sub { font-size: 12px; }
+}
+@media (max-width: 500px) { .activity-card:has(.val--indev) .activity-spark { display: none; } }
 button.mini-card { border: 0; font: inherit; text-align: center; cursor: pointer; color: inherit; }
 button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 .contact-card { text-align: left; }
@@ -128,8 +125,12 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 
 /* ---- Companion: states the static prototype could not have ---------------- */
 .msg-note { margin: 6px 0 0; font-family: 'Nunito Sans', sans-serif; font-size: 11.5px; color: var(--body-text-light); font-style: italic; }
+.msg-note a { color: #446514; text-decoration: underline; }
 .chat-error { margin: 8px 0; font-family: 'Nunito Sans', sans-serif; font-size: 13px; color: var(--notify-red); }
 /* Provenance stays collapsed: one small "Sources · N" control, no inline citations. */
+/* Buttons under a reply: the parts of Veye it is about. They wrap, and are a thumb high. */
+.msg-suggested { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.msg-suggested .qr-btn { min-height: 40px; }
 .msg-sources { margin-top: 6px; }
 .msg-sources__toggle { padding-left: 0; }
 .msg-sources__list { list-style: none; margin: 4px 0 0; padding: 8px 12px; background: #fff; border: 1px solid var(--border-soft);
@@ -153,24 +154,107 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 .qr-btn--guided:hover { background: #384C0C; }
 .qr-btn:disabled { opacity: .6; cursor: progress; }
 
-/* ---- Progress Trackers line graph (dashboard) ------------------------------ */
-.tracker-card { margin-top: 26px; padding: 22px 26px 20px; }
-.tracker-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.tracker-card__title { margin: 0; }
-.tracker-card__link { font-family: 'Teachers', sans-serif; font-size: 12.5px; letter-spacing: .6px; text-transform: uppercase; color: #446514;
+/* ---- Companion readability (UI review 24 Dec 2026) ---------------------------
+   Presentation only: same layout, same controls, same behaviour.
+   - Replies keep the line breaks they were written with (lists, paragraphs);
+     before this a numbered list arrived as one run-on paragraph.
+   - A reading measure: a reply line stops at ~85 characters (was ~140 at 1440).
+   - Nothing a member reads here is under 12px; notes are no longer italic.
+   - The error line meets AA (the brand red #E55C3A is 3.55:1 on white).
+   - Arrivals follow the motion rule (120-220 ms, a few pixels): the prototype's
+     message entrance was 400 ms and 10px, the + button turned 90 degrees.
+   - On a phone the suggestion chips scroll sideways in one row instead of
+     taking the conversation's height (the thread was 152px tall on a 390px
+     screen), the guide's choices stack full width, and the message box is
+     16px so iOS does not zoom the page when it is focused. */
+@keyframes msgIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.msg-row { max-width: min(85%, 760px); animation-duration: .2s; }
+.msg-bubble { font-size: 15px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.msg-time { font-size: 12px; letter-spacing: .2px; }
+.msg-action { font-size: 13px; padding: 6px 10px; min-height: 32px; }
+.msg-feedback button { font-size: 13px; min-height: 32px; }
+.msg-note { font-size: 13px; line-height: 1.45; font-style: normal; }
+.msg-sources__list { font-size: 13px; }
+.qr-label { font-size: 12px; letter-spacing: 1px; }
+.qr-btn { font-size: 13.5px; min-height: 36px; transition: background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.chat-clear { font-size: 12px; }
+.chat-attach:hover { transform: none; }
+.chat-send:hover { transform: translateY(-1px); }
+.chat-error { color: #A3361E; background: #FDF1EC; border: 1px solid #F3D3C8; border-radius: 12px; padding: 10px 14px; line-height: 1.45; }
+#chatInput { font-size: 16px; }
+@media (max-width: 760px) {
+  #quickReplies, #guidedOffer { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent); }
+  #quickReplies::-webkit-scrollbar, #guidedOffer::-webkit-scrollbar { display: none; }
+  #quickReplies .qr-label, #quickReplies .qr-btn, #guidedOffer .qr-label, #guidedOffer .qr-btn { flex: none; white-space: nowrap; }
+  .qr-btn { min-height: 40px; }
+  .guided-choices { flex-direction: column; align-items: stretch; }
+  .chat-thread { min-height: 320px; }
+  .msg-row { max-width: 94%; }
+  .chat-input { gap: 6px; padding: 10px 12px 12px; }
+  #chatInput { padding: 10px 14px; }
+  .msg-action { min-height: 40px; }
+}
+
+/* ---- Progress Trackers (dashboard, concept A) -------------------------------
+   Five cards, each instrument on its own scale. */
+.tracker-section { margin-top: 34px; }
+.tracker-section__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.tracker-section__title { margin: 0; }
+.tracker-section__link { font-family: 'Teachers', sans-serif; font-size: 12.5px; letter-spacing: .6px; text-transform: uppercase; color: #446514;
   text-decoration: none; border-bottom: 1px solid rgba(68,101,20,.35); }
-.tracker-card__link:hover { color: #384C0C; border-bottom-color: currentColor; }
-.tracker-graph__svg { width: 100%; height: auto; display: block; }
-.tracker-graph__axis { stroke: #DDE5D1; stroke-width: 1; }
-.tracker-graph__tick, .tracker-graph__empty { font-family: 'Nunito Sans', sans-serif; font-size: 11px; fill: var(--body-text-light); }
-.tracker-graph__empty { font-size: 13px; }
-.tracker-graph__legend { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 18px; }
-.tracker-graph__legend li { display: flex; align-items: center; gap: 8px; font-family: 'Nunito Sans', sans-serif; font-size: 12.5px; color: var(--body-text); min-width: 0; }
-.tracker-graph__swatch { width: 14px; height: 4px; border-radius: 2px; flex: none; }
-.tracker-graph__name { font-weight: 700; color: var(--olive-heading); flex: none; }
-.tracker-graph__value { color: var(--body-text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tracker-graph--compact .tracker-graph__legend { grid-template-columns: 1fr 1fr; }
-@media (max-width: 600px) { .tracker-card { padding: 18px 16px 16px; } .tracker-graph__legend { grid-template-columns: 1fr; } }
+.tracker-section__link:hover { color: #384C0C; border-bottom-color: currentColor; }
+.tracker-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.tracker-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 22px 24px; background: #FFFCF4;
+  border: 1px solid #E7EBDD; border-top: 3px solid; border-radius: 14px; }
+.tracker-card--rest { border-top-style: dotted; }
+.tracker-card__name { margin: 0; font-family: 'Teachers', sans-serif; font-weight: 600; font-size: 16px; color: var(--olive-heading); }
+.tracker-card__headline { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font-family: 'Teachers', sans-serif; font-weight: 600; font-size: 34px; line-height: 1.1; color: var(--olive-heading); }
+.tracker-card__headline small { font-size: 16px; font-weight: 500; color: var(--body-text); }
+.tracker-card__chip { align-self: center; padding: 4px 12px; border-radius: 999px; background: #F1F6E4; font-size: 14px; color: #384C0C; }
+.tracker-card__change, .tracker-card__rest { margin: 0; font-size: 15px; line-height: 1.5; color: var(--body-text); }
+.tracker-card__rest { padding: 18px 0; }
+.tracker-plot { width: 100%; min-width: 0; }
+.tracker-plot svg { display: block; width: 100%; height: auto; }
+.tracker-plot__rule { stroke: rgba(105,124,61,.28); stroke-width: 1; }
+.tracker-plot__tick { font-family: 'Kumbh Sans', sans-serif; font-size: 13px; fill: #4C5940; }
+.tracker-plot__value { font-family: 'Kumbh Sans', sans-serif; font-size: 14px; font-weight: 600; fill: #2F3B26; }
+.tracker-key { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: #4C5940; }
+.tracker-key li { display: inline-flex; align-items: center; gap: 6px; }
+.tracker-key span { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(47,59,38,.25); }
+.tracker-note { margin: 0; font-size: 13.5px; line-height: 1.5; color: #4C5940; }
+.tracker-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #CFD6C0; background: #fff;
+  font: 600 14px 'Kumbh Sans', sans-serif; color: #384C0C; text-decoration: none; cursor: pointer; }
+.tracker-btn--main { background: #446514; border-color: #446514; color: #fff; }
+.tracker-btn--main:hover { background: #384C0C; }
+.tracker-btn:focus-visible, .tracker-switch button:focus-visible { outline: 3px solid #8DC412; outline-offset: 2px; }
+.tracker-card__foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 10px; }
+.tracker-table { width: 100%; overflow-x: auto; }
+.tracker-table[hidden] { display: none; }
+.tracker-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tracker-table th, .tracker-table td { padding: 8px 10px 8px 0; text-align: left; border-bottom: 1px solid #E7EBDD; font-weight: 400; white-space: nowrap; }
+.tracker-table thead th { font-weight: 600; color: var(--olive-heading); }
+.tracker-switch { display: inline-flex; gap: 6px; }
+.tracker-switch button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1.5px solid #CFD6C0; background: #fff; font: 600 14px 'Kumbh Sans', sans-serif; color: #384C0C; cursor: pointer; }
+.tracker-switch button[aria-pressed="true"] { background: #E9F1DB; border-color: #446514; }
+.marker-list { list-style: none; margin: 6px 0 0; padding: 0; width: 100%; display: grid; gap: 14px; }
+.marker-list li { display: grid; grid-template-columns: 116px minmax(0, 1fr) 118px; align-items: center; gap: 14px; }
+.marker-list__name { display: flex; flex-direction: column; font-size: 15px; color: var(--olive-heading); }
+.marker-list__name small { font-size: 13px; color: #4C5940; }
+.marker-list__track { position: relative; height: 10px; border-radius: 999px; background: #E9ECDF; }
+.marker-list__goal { position: absolute; top: 0; bottom: 0; background: #BBD79B; border-radius: 999px; }
+.marker-list__was { position: absolute; top: -6px; width: 2px; height: 22px; margin-left: -1px; background: #7B8670; }
+.marker-list__now { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid #2F3B26; background: #FFFCF4; }
+.marker-list__now.is-in { background: #2F3B26; }
+.marker-list__value { font-size: 14px; text-align: right; color: var(--body-text); }
+.marker-list__none { color: #4C5940; }
+.tracker-cards__error { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 900px) { .tracker-cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .tracker-card { padding: 18px 16px; }
+  .marker-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .marker-list__track { grid-column: 1 / -1; grid-row: 2; }
+}
 
 /* Security card: the member's own sessions and the inline password / email
    forms. Same ink, spacing and rhythm as the approved Settings cards. */
@@ -185,3 +269,574 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 .settings-note button.settings-link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
   color: #446514; text-decoration: underline; }
 .settings-session-more { background: none; padding: 2px 2px 0; color: #7A8A66; font-size: 13px; }
+
+/* Settings -> Sign-in details: the "this device" tag stretched across the whole
+   session row (a grid item), and the "Last used" line was 3.4:1. */
+.settings-session-list li { grid-template-columns: auto 1fr; align-items: center; }
+.settings-session-list li small { grid-column: 1 / -1; color: #5E6F49; }
+.settings-session-tag { justify-self: start; white-space: nowrap; }
+
+/* The consent screen (architecture V2 §4.4). The two choices are the same
+   size, weight and colour on purpose: neither is the "default" one.
+   24 Dec 2026: one reading column, the ask on top, the four facts as rows,
+   and the choice in its own panel at the end. */
+.consent-page { max-width: 780px; }
+.consent { max-width: 780px; padding: 30px 32px 24px; }
+.consent__ask { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; align-items: start;
+  padding: 0 0 20px; border-bottom: 1px solid #E6EDD9; }
+.consent__ask-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px;
+  background: #EEF5DF; color: #446514; }
+.consent__title { margin: 2px 0 8px; font: 600 21px/1.3 'Teachers', sans-serif; color: #2E4A1A; }
+.consent__heading { margin: 22px 0 8px; font: 600 16px/1.3 'Teachers', sans-serif; color: #2E4A1A; }
+.consent__heading:first-child { margin-top: 0; }
+.consent__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+  margin: 0; padding: 0; list-style: none; color: #384C0C; font-size: 15px; line-height: 1.55; }
+.consent__list li { position: relative; padding-left: 28px; }
+/* Centred on the first line: 15px x 1.55 = 23.25px, so (23.25 - 18) / 2. */
+.consent__list li::before { content: ""; position: absolute; left: 0; top: 2.6px; width: 18px; height: 18px; border-radius: 50%;
+  background: #EEF5DF url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.2 2.2 4.8-4.8' fill='none' stroke='%23446514' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat; }
+.consent__aside { margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: #F7F5EE; color: #5E6E4A; font-size: 14px; line-height: 1.5; }
+.consent__facts { margin: 6px 0 0; padding: 0; }
+.consent__facts > div { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; padding: 16px 0;
+  border-bottom: 1px solid #E6EDD9; }
+.consent__facts dt.consent__heading { margin: 0; font-size: 15px; line-height: 1.55; }
+.consent__facts dd { margin: 0; color: #384C0C; font-size: 15px; line-height: 1.55; }
+.consent__rich { color: #384C0C; font-size: 15px; line-height: 1.55; }
+.consent__rich p { margin: 0 0 8px; }
+.consent__rich p:last-child { margin-bottom: 0; }
+.consent__rich h2, .consent__rich h3 { margin: 14px 0 6px; font-family: 'Teachers', sans-serif; color: #2E4A1A; }
+.consent__rich ul, .consent__rich ol { margin: 0 0 10px 20px; padding: 0; }
+.consent__rich blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid #C9D8B4; }
+.consent__rich a { color: #446514; text-decoration: underline; }
+.consent__details { margin: 16px 0 0; }
+.consent__details summary { cursor: pointer; color: #446514; font-weight: 600; }
+.consent__details[open] > div { margin-top: 10px; }
+.consent__decide { margin-top: 22px; padding: 20px 22px; border-radius: 14px; background: #F7FAEE; border: 1px solid #E2EBD0; }
+.consent__decide .consent__heading { margin-top: 0; }
+.consent__choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.consent__decide .consent__heading + .consent__choices { margin-top: 0; }
+.consent__choice { min-height: 48px; padding: 12px 16px; border-radius: 999px; border: 1.5px solid #446514;
+  background: #fff; color: #2E4A1A; font: 600 15px 'Teachers', sans-serif; cursor: pointer; }
+.consent__choice:hover { background: #F4F8EC; }
+.consent__choice:focus-visible { outline: 3px solid #446514; outline-offset: 2px; }
+.consent__choice:disabled { opacity: .6; cursor: progress; }
+.consent__status { display: flex; gap: 10px; align-items: baseline; margin: 0; color: #384C0C; font-size: 15px; line-height: 1.55; }
+.consent__status a { color: #446514; text-decoration: underline; }
+.consent__dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: #B9BFAF; transform: translateY(-1px); }
+.consent__dot.is-on { background: #7FA73C; }
+.consent__foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 18px; margin-top: 16px; }
+.consent__meta { margin: 0; color: #7A8A66; font-size: 13px; }
+.consent__meta a { color: #446514; }
+.consent__foot .settings-link { background: none; border: 0; padding: 0; font: 600 14px 'Teachers', sans-serif; color: #446514; cursor: pointer; text-decoration: underline; }
+.consent--closed .consent__status { margin: 14px 0 0; padding: 12px 14px; border-radius: 10px; background: #F7FAEE; }
+.consent__links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.consent__links a { display: inline-flex; align-items: center; width: auto; min-height: 44px; margin: 0; padding: 0 20px;
+  border-radius: 999px; text-decoration: none; }
+@media (max-width: 700px) {
+  .consent { padding: 22px 18px 20px; }
+  .consent__facts > div { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (max-width: 560px) {
+  .consent__choices { grid-template-columns: 1fr; }
+  .consent__ask { grid-template-columns: 1fr; gap: 10px; }
+  .consent__decide { padding: 16px; }
+}
+
+/* Delete my member profile (architecture V2 §6). The destructive action is
+   visually distinct from every other Settings action, and the dialog scrolls
+   on short screens instead of pushing its buttons off the bottom. */
+.settings-outline--danger { color: #9C3A24; border-color: #E9C9BF; }
+.settings-outline--danger:hover { background: #FBF1EE; }
+.delete-card { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.delete-card__label { margin: 12px 0 2px; font-weight: 600; color: #2E4A1A; }
+.delete-card__field { display: block; margin: 14px 0 6px; font-size: 14px; color: #2E4A1A; }
+.delete-card__input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #DDE6C8; border-radius: 10px; font: inherit; }
+.delete-card__input:focus { outline: 2px solid #446514; outline-offset: 1px; }
+.delete-card__submit { background: #9C3A24 !important; }
+
+/* ---- Moved from dashboard.css (14 Nov 2026) -------------------------------
+   dashboard.css is now the prototype's stylesheet verbatim. These rules
+   style application screens the prototype draws differently or not at
+   all: the mood/contact note fields, the Resources card heading level,
+   and Meal Planning's hidden guard. (Food Choices is the prototype's own
+   screen again since 14 Nov 2026 and needs nothing here.) */
+.note-input-wrap textarea {
+    width: 100%;
+    border: 1.5px solid var(--border-soft);
+    border-radius: 14px;
+    padding: 14px 16px;
+    font-family: 'Nunito Sans', sans-serif;
+    font-size: 14px;
+    color: var(--body-text);
+    line-height: 1.6;
+    resize: vertical;
+    min-height: 90px;
+    background: var(--cream-soft);
+    transition: border-color 0.25s ease, background 0.25s ease;
+  }
+.note-input-wrap textarea:focus {
+    outline: none;
+    border-color: var(--olive-medium);
+    background: white;
+    box-shadow: 0 0 0 4px rgba(77,122,46,0.12);
+  }
+.days-continue-wrap[hidden] { display: none; }
+.res-card h2 { font-family:'Teachers',sans-serif; font-weight:500; font-size:27px;
+    line-height:1.15; letter-spacing:.2px; color:#384C0C; margin:0 0 16px; }
+/* Food Choices: the prototype's card titles are h3 under the page's h1; the
+   application uses h2 so no heading level is skipped. The rules are the
+   prototype's .fc-card-tile h3 (dashboard.css), copied unchanged. */
+.fc-card-tile h2 {
+    font-family: 'Teachers', sans-serif;
+    font-size: 22px;
+    line-height: 22px;
+    font-weight: 400;
+    color: #384C0C;
+    letter-spacing: .44px;
+    margin-bottom: 14px;
+  }
+@media (min-width: 981px) and (max-width: 1180px) {
+    .fc-card-tile h2 { margin-bottom: 12px; }
+  }
+
+/* ---- Motion (owner, 25 Nov 2026) --------------------------------------------
+   Short, and a little: 120 to 220 ms, opacity and at most a few pixels, nothing
+   that moves what is around it, and nothing at all for a reader who has asked
+   for less (dashboard.css turns every animation and transition off for them).
+   The page's own entrance kept its shape and lost two thirds of its length. */
+.fade-in { animation-duration: .2s; }
+.fade-in.d1 { animation-delay: .02s; }
+.fade-in.d2 { animation-delay: .04s; }
+.fade-in.d3 { animation-delay: .06s; }
+.fade-in.d4 { animation-delay: .08s; }
+.fade-in.d5 { animation-delay: .1s; }
+.fade-in.d6 { animation-delay: .12s; }
+.view.active { animation-duration: .2s; }
+.reveal-in { transition: opacity .22s ease, transform .22s cubic-bezier(.2, .8, .2, 1); }
+.hn-value { animation: fdxArrive .2s ease; }
+.btn-primary, .btn-ghost, .consent__choice, .settings-save, .settings-outline { transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, transform .12s ease; }
+.btn-primary:active, .btn-ghost:active, .consent__choice:active, .settings-save:active, .settings-outline:active { transform: translateY(1px); }
+.choice__panel { transition: opacity .18s ease, transform .18s ease, display .18s allow-discrete; }
+.choice__panel[hidden] { opacity: 0; transform: translateY(-4px); }
+@starting-style { .choice__panel:not([hidden]) { opacity: 0; transform: translateY(-4px); } }
+.choice__history[open] > ul, .consent__details[open] > div { animation: fdxArrive .18s ease; }
+.settings-session-list li { animation: fdxArrive .18s ease; }
+
+/* ---- Settings: the two privacy choices (25 Nov 2026) ----------------------- */
+.settings-card--choices { grid-column: 1 / -1; }
+.choice-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
+.choice { min-width: 0; padding: 20px 22px; border: 1px solid #E4EBD6; border-radius: 14px; background: #FDFDF9; }
+.choice__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.choice__head h3 { margin: 0; font: 600 17px/1.35 'Teachers', sans-serif; color: #2E4A1A; }
+.choice__state { flex: none; padding: 3px 12px; border-radius: 999px; background: #EEF1E6; color: #55694A; font: 600 12.5px/1.5 'Teachers', sans-serif; transition: background .18s ease, color .18s ease; }
+.choice__state--on { background: #DDEFC4; color: #2E4A1A; }
+.choice .settings-help { margin: 10px 0 0; font-size: 14.5px; }
+.choice__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.choice__actions .settings-save, .choice__actions .settings-outline { width: auto; margin: 0; border-radius: 999px; text-align: center; text-decoration: none; }
+.choice__actions .settings-save:focus-visible, .choice__actions .settings-outline:focus-visible { outline: 3px solid #8DC412; outline-offset: 2px; }
+.choice__panel { margin-top: 16px; padding-top: 14px; border-top: 1px solid #E4EBD6; color: #384C0C; font-size: 14.5px; line-height: 1.55; }
+.choice__panel[hidden] { display: none; }
+.choice__panel h4 { margin: 14px 0 4px; font: 600 14.5px/1.4 'Teachers', sans-serif; color: #2E4A1A; }
+.choice__panel h4:first-child { margin-top: 0; }
+.choice__panel p { margin: 0 0 6px; }
+.choice__panel ul { margin: 4px 0 8px 20px; padding: 0; }
+.choice__panel .consent__choices { margin-top: 16px; }
+.choice__meta { font-size: 12.5px; color: #71805E; }
+.choice__history { margin-top: 16px; font-size: 14px; color: #55694A; }
+.choice__history summary { cursor: pointer; font-weight: 600; color: #446514; }
+.choice__history .settings-session-list { margin-top: 10px; }
+.choice__loading { display: grid; gap: 10px; padding: 14px 0 4px; min-height: 150px; align-content: start; }
+.choice__loading .skel { height: 16px; }
+.settings-help a.settings-inline { color: #446514; text-decoration: underline; }
+@media (max-width: 980px) { .choice-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .choice { padding: 16px 14px; } .choice__actions > * { width: 100%; } }
+
+/* ---- Food Diary: the open day, and History as a list or a month (25 Nov 2026) --- */
+.fdx-daybody { position: relative; }
+.fdx-wait { display: grid; gap: 12px; padding-top: 18px; opacity: 0; animation: fdxWait .16s ease .14s forwards; }
+.fdx-wait .skel { height: 92px; border-radius: 12px; }
+@keyframes fdxWait { to { opacity: 1; } }
+.fdx-loaderr { margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: #FBEDEA; color: #8A2E26; font-size: 14px; }
+.fdx-loaderr p { margin: 0 0 12px; }
+.fdx-meal { transition: border-color .16s ease, background .16s ease; animation: fdxArrive .18s ease; }
+.fdx-meal.is-editing { border-color: #8DC412; background: #F8FBEF; }
+.fdx-empty:not([hidden]) { animation: fdxArrive .18s ease; }
+@keyframes fdxArrive { from { opacity: 0; transform: translateY(4px); } }
+.fdx-meal-btn:disabled, .fdx-action:disabled { opacity: .55; cursor: progress; }
+.fdx-target { margin: 14px 0 -8px; font-size: 12.5px; }
+.fdx-history { transition: opacity .18s ease, transform .18s ease, display .18s allow-discrete; }
+.fdx-history[hidden] { display: none; opacity: 0; transform: translateY(-4px); }
+@starting-style { .fdx-history:not([hidden]) { opacity: 0; transform: translateY(-4px); } }
+.fdx-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.fdx-history .fdx-history-head h3 { margin: 0; }
+.fdx-views { display: inline-flex; padding: 3px; border-radius: 999px; background: #F1F3E8; }
+.fdx-view { display: grid; place-items: center; width: 36px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #7A8468; cursor: pointer; transition: background .16s ease, color .16s ease; }
+.fdx-view svg { width: 18px; height: 18px; }
+.fdx-view:hover { color: var(--olive-heading); }
+.fdx-view[aria-pressed="true"] { background: #fff; color: var(--olive-heading); box-shadow: 0 1px 4px rgba(46, 74, 26, .14); }
+.fdx-view:focus-visible { outline: 2px solid #446514; outline-offset: 2px; }
+.fdx-history-days[hidden] { display: none; }
+.fdx-history-days { animation: fdxArrive .18s ease; }
+.fdx-hist-row { transition: background .14s ease; }
+.fdx-hist-row.is-open { background: #F3F8E6; border-radius: 8px; }
+
+/* The month, as a page of somebody's own diary: paper, a ruled line, and one
+   handwritten thing on it. The hand is whichever the device already has; the
+   numbers and the words stay in the app's own type. */
+.fdxcal { max-width: 372px; margin: 2px auto 0; padding: 14px 16px 12px; border: 1px solid #EDE7D3; border-radius: 16px; box-shadow: 0 2px 10px rgba(46, 74, 26, .05); background: #FFFEF8; animation: fdxArrive .18s ease; }
+.fdxcal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fdx-history .fdxcal-month { margin: 0; font-family: "Segoe Print", "Bradley Hand", "Noteworthy", "Chalkboard SE", "Comic Neue", cursive; font-size: 17px; font-weight: 600; line-height: 1.5; color: var(--olive-heading); text-align: center; }
+.fdxcal-turn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; font-size: 22px; line-height: 1; color: var(--olive-heading); cursor: pointer; transition: background .14s ease; }
+.fdxcal-turn:hover { background: #EEF4DD; }
+.fdxcal-turn:focus-visible, .fdxcal-today:focus-visible { outline: 2px solid #446514; outline-offset: 1px; }
+.fdxcal-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.fdxcal-row--head { margin-top: 6px; }
+.fdxcal-row { border-bottom: 1px solid #F3EDDA; }
+.fdxcal-weeks .fdxcal-row:last-child { border-bottom-color: transparent; }
+.fdxcal-weekday { font-size: 11px; line-height: 20px; text-align: center; color: #7A8468; }
+.fdxcal-weeks { animation: fdxTurn .16s ease; }
+@keyframes fdxTurn { from { opacity: 0; } }
+.fdxcal-row > span { min-width: 0; height: 40px; }
+.fdxcal-row--head > span { height: 26px; }
+/* The whole square is the target; the circle inside it is what shows. */
+.fdxcal-cell { position: relative; display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 10px; background: none; font: inherit; font-size: 13.5px; color: var(--body-text); cursor: pointer; }
+.fdxcal-num { display: grid; place-items: center; width: min(35px, 100%); aspect-ratio: 1; padding-bottom: 4px; box-sizing: border-box; border-radius: 50%; transition: background .14s ease, color .14s ease, box-shadow .14s ease; }
+.fdxcal-cell:hover .fdxcal-num { background: #EEF4DD; }
+.fdxcal-cell:focus-visible { outline: 2px solid #446514; outline-offset: -2px; }
+.fdxcal-cell.is-ahead { color: #A9AF9D; }
+.fdxcal-cell.has-meals .fdxcal-num { background: #F0F7DF; color: var(--olive-heading); font-weight: 600; }
+.fdxcal-cell.is-saved .fdxcal-num { background: #E1F0C2; color: var(--olive-heading); font-weight: 600; }
+.fdxcal-cell.is-today .fdxcal-num { box-shadow: inset 0 0 0 1.5px #8DC412; }
+.fdxcal-cell.is-open .fdxcal-num { background: var(--olive-heading); color: #fff; box-shadow: none; }
+.fdxcal-mark { position: absolute; left: 50%; bottom: 6px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: transparent; pointer-events: none; }
+.fdxcal-cell.has-meals .fdxcal-mark { background: #6FA32B; }
+.fdxcal-cell.is-saved .fdxcal-mark, .fdxcal-mark--saved { width: 9px; height: 5px; margin-left: -4.5px; border: solid #446514; border-width: 0 0 1.8px 1.8px; border-radius: 0; background: transparent; transform: rotate(-45deg) scale(.8); }
+.fdxcal-cell.is-open.has-meals .fdxcal-mark { background: #fff; }
+.fdxcal-cell.is-open.is-saved .fdxcal-mark { border-color: #fff; background: transparent; }
+.fdxcal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; margin-top: 4px; }
+.fdxcal-legend { display: flex; gap: 14px; margin: 0; font-size: 12px; color: #71805E; }
+.fdxcal-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.fdxcal-legend .fdxcal-mark { position: static; margin: 0; }
+.fdxcal-mark--logged { background: #6FA32B; }
+.fdxcal-today { padding: 5px 12px; border: 1px solid #DDE6C8; border-radius: 999px; background: #fff; font: inherit; font-size: 12px; color: #446514; cursor: pointer; transition: background .14s ease; }
+.fdxcal-today:hover { background: #F1F6E4; }
+.fdxcal-day { margin: 6px 0 2px; padding-top: 8px; border-top: 1px dashed #DDD6BE; font-size: 13px; line-height: 1.5; color: var(--body-text); }
+.fdxcal-day b { font-family: 'Teachers', sans-serif; font-weight: 600; color: var(--olive-heading); }
+@media (max-width: 480px) { .fdxcal { padding: 10px 8px; } .fdx-history .fdxcal-month { font-size: 15px; white-space: nowrap; } .fdxcal-turn { width: 32px; } }
+@media (forced-colors: active) { .fdxcal-cell.is-open { outline: 2px solid Highlight; } .fdxcal-cell.has-meals .fdxcal-mark { background: CanvasText; } }
+
+/* My Progress: the prototype's guide control is a <button>; here it is a link
+   to the guided flow. A button does not inherit line-height, so the link takes
+   the button's to keep the hero's geometry identical. */
+a.progress-hero__guide { line-height: normal; }
+
+/* My Progress: the "UPD: 12/24/26" chip was 8px type (Figma dash-2a). It keeps
+   its place, overhanging the card's right edge, and grows to fit 11px words. */
+.module-upd { width: auto; min-width: 68px; height: 20px; padding: 0 9px; font-size: 11px; letter-spacing: .2px;
+  text-transform: none; color: #3B4A26; white-space: nowrap; }
+.module-upd--none { color: #5E6B4E; }
+
+/* ---- Fitness library (15 Nov 2026): the prototype's preview frame made real.
+   A video player needs 16:9 where the static banner was a wide crop; cards are
+   buttons that play in the big player; more than nine videos page. ---------- */
+.fit-hero--video .fit-hero__image { height: auto; aspect-ratio: 16 / 9; }
+.fit-hero--video .fit-hero__image iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.fit-hero__play { position: absolute; inset: 0; display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: #1f2a14; cursor: pointer; }
+.fit-hero__play img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: none; margin: 0; }
+.fit-hero__play svg { position: relative; width: 84px; height: 84px; transition: transform .2s ease; }
+.fit-hero__play:hover svg { transform: scale(1.06); }
+.fit-hero__play:focus-visible { outline: 3px solid #8DC412; outline-offset: -3px; }
+.fit-thumb--video { display: block; width: 100%; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.fit-thumb--video .fit-thumb__image { display: block; aspect-ratio: 16 / 9; }
+.fit-thumb--video .fit-thumb__image img { width: 100%; height: 100%; object-fit: cover; transform: none; }
+.fit-thumb--video .fit-thumb__cap { display: flex; flex-direction: column; gap: 2px; }
+.fit-thumb.is-playing { border-color: #8DC412; box-shadow: 0 0 0 2px rgba(141, 196, 18, 0.45); }
+.fit-thumb__playing { position: absolute; top: 9px; left: 10px; padding: 3px 9px; border-radius: 999px; background: rgba(23, 31, 12, 0.72); color: #fff; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.fit-empty { margin: 8px 0 0; padding: 28px 18px; text-align: center; border: 1.5px dashed #D8DCC9; border-radius: 12px; color: var(--body-text-light); }
+.fit-pages { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
+.fit-pages button { min-width: 38px; height: 38px; padding: 0 12px; border-radius: 999px; border: 1.5px solid #E2E6D8; background: #fff; color: var(--olive-heading); font: inherit; font-size: 13px; cursor: pointer; }
+.fit-pages button[aria-current="page"] { background: var(--olive-medium); border-color: var(--olive-medium); color: #fff; }
+.fit-pages button:disabled { opacity: .45; cursor: default; }
+.fit-pages button:focus-visible { outline: 2px solid #446514; outline-offset: 2px; }
+@media (max-width: 760px) { .fit-thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .fit-thumbs { grid-template-columns: minmax(0, 1fr); } }
+
+/* Body Composition. In Safari a share of that box is sometimes no limit at all:
+   the figure came out half as tall again and lay over the Woman / Man buttons,
+   which could not be pressed. The box's own heights, as numbers. */
+.bmi-figure-img { max-height: 460px; }
+@media (max-width: 880px) { .bmi-figure-img { max-height: 240px; } }
+
+/* On a phone the longest of a guide's choices ran past the edge of the panel.
+   It takes a second line instead; a choice that fits is as it was. */
+.qr-btn { max-width: 100%; white-space: normal; text-align: left; }
+/* The line under a reply (time, Copy, Helpful, Feedback) is wider than a 320px
+   phone leaves it, and pushed the whole conversation past the edge. */
+.msg-content { min-width: 0; }
+.msg-meta, .msg-actions { flex-wrap: wrap; }
+/* There the head of the conversation keeps the bin and drops the word "Clear",
+   which was cut in half; the button's name is still "Clear chat". */
+@media (max-width: 340px) {
+  .chat-panel-head { padding: 10px 14px; }
+  .chat-panel-title { letter-spacing: .6px; }
+  .chat-clear { font-size: 0; gap: 0; padding: 0; width: 40px; height: 40px; justify-content: center; }
+  .chat-clear svg { width: 15px; height: 15px; }
+}
+
+
+/* Simple Quiz (UAT, 24 Dec 2026). On My Progress the latest result is two
+   counts side by side, each kept on one line; on the result card the saved
+   line sits inside the card's own padding. */
+.sq-card-viz { width: 100%; margin: 18px 0 14px; }
+.sq-card-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 220px; }
+.sq-card-count { display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 12px 10px;
+  border-radius: 12px; background: #F4F8E9; white-space: nowrap; }
+.sq-card-count strong { font: 700 26px/1 'Teachers', sans-serif; color: #384C0C; }
+.sq-card-count span { font: 600 13px/1 'Teachers', sans-serif; color: #71805E; }
+.sq-card-viz .assess-card-caption { margin-top: 10px; }
+
+/* My Progress cards (UI review 24 Dec 2026): "14 / 33" broke onto two lines in
+   its 90px box on a phone, the captions were 11-11.5px at 4.2:1, and the
+   Health Assessment caption touched the ENTER/EDIT button under it. */
+.assess-card-viz { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 14px; }
+.assess-card-latest { min-width: 90px; }
+.assess-card-latest strong { white-space: nowrap; }
+.assess-card-latest span, .assess-card-caption { font-size: 13px; color: #55673F; }
+.sq-card-count span { color: #55673F; }
+.bmi-card-legend, .bmi-card-trend small { font-size: 12px; }
+.bmi-card-trend strong { font-size: 13px; }
+/* Result screens on a phone: "Re-take quiz" broke over three lines and
+   "BACK TO PROGRESS" over two in a 390px card; the two actions stack instead. */
+@media (max-width: 500px) {
+  .result-actions { flex-direction: column-reverse; align-items: stretch; }
+  .result-actions .btn-primary, .result-actions .btn-ghost { width: 100%; text-align: center; justify-content: center; }
+}
+.sq-saved { margin: 0; padding: 10px 32px 0; font-size: 12px; color: #7A8A66; }
+@media (max-width: 640px) { .sq-saved { padding-left: 20px; padding-right: 20px; } }
+.quiz-result-card .sq-latest-count { white-space: nowrap; }
+
+/* Secondary text that fell under AA 4.5:1 (UI review 24 Dec 2026), darkened in
+   the same olive family; sizes under 12px raised to 12px. */
+.settings-help { color: #5E6F49; }
+.settings-eyebrow, .settings-kicker { color: #5D7A2A; }
+.settings-photo-hint, .contact-label small, .settings-fields label small, .sq-saved, .settings-toggle small,
+.settings-session-more, .settings-hero p { color: #5E6F49; }
+.contact-label small, .settings-fields label small { font-size: 12px; }
+.history-hint, .history-caret { color: #5E6B45; }
+.hn-trend-tag { color: #5E6B45; font-size: 12px; }
+.rec-disclaimer { color: #5E6B45; }
+.rec-disclaimer.dev-disclaimer { font-size: 12px; }
+.res-card__status { color: #4F6338; font-size: 12px; }
+.assess-bar-date { font-size: 12px; }
+
+/* ---- Sprout: a still top, a conversation that scrolls (owner, 24 Dec 2026) ----
+   Only on /app/companion (`main--chat`, set by the member chrome). The page no
+   longer scrolls as a whole: the bar, the heading and the message box stay
+   where they are and only the conversation moves. The top is compact here:
+   the bar's 60px WordPress top margin and the 80px avatar were 140px before
+   the first word of the conversation; the heading and the status share one
+   line. Other pages share the compact bar but scroll as a page. */
+.main--chat { overflow: hidden; }
+/* The compact bar is on every member page (owner, 24 Dec 2026), with a
+   background so what scrolls under it does not show through. */
+.main > .topbar { padding-top: 14px; padding-bottom: 10px; background: var(--cream-warm); }
+.topbar .avatar { width: 52px; height: 52px; right: -6px; }
+.topbar .avatar--initial { font-size: 22px; }
+.main--chat > .content { padding-top: 2px; padding-bottom: 16px; }
+.main--chat .bot-hero { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 12px; }
+.main--chat .bot-hero-text { flex: 0 1 auto; }
+.main--chat .bot-hero h1 { margin: 0; }
+.main--chat .bot-status { padding: 6px 12px; font-size: 11.5px; box-shadow: none; }
+.main--chat .chat-thread { max-height: none; }
+@supports (height: 100dvh) {
+  /* A phone's address bar is not part of the page: the message box stays on screen. */
+  .app:has(.main--chat) { height: calc(100dvh - 5px); }
+}
+@media (max-width: 880px) {
+  .main > .topbar { padding: 8px 12px 6px; gap: 10px; }
+  .topbar .avatar { width: 40px; height: 40px; right: -4px; }
+  .topbar .avatar--initial { font-size: 17px; }
+  .main--chat > .content { padding: 4px 12px 10px; }
+  .main--chat .bot-hero h1 { font-size: 18px; line-height: 1.25; }
+}
+@media (max-width: 760px) {
+  /* The thread takes what is left, rather than a fixed 320px that pushed the
+     message box below the screen once the page stopped scrolling. */
+  .main--chat .chat-thread { min-height: 0; }
+  /* One line for the heading on a phone: the status keeps its dot, and its
+     word is still read out by a screen reader. */
+  .main--chat .bot-hero { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 8px; padding: 0; }
+  .main--chat .bot-hero h1 { font-size: 15px; line-height: 1.3; letter-spacing: .2px; }
+  .main--chat .bot-status { padding: 4px; border: 0; background: none; }
+  .main--chat .bot-status .status-label { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* ---- Phone and tablet sweep (24 Dec 2026) -------------------------------------
+   Measured with Playwright at 360x740, 390x844 and 768x1024; desktop (>=1100px)
+   is untouched. See artifacts/ui-review-2026-12-24/phone-sweep/report.md.
+   - A single-column grid track declared as `1fr` takes its content's minimum
+     width: at 360px the dashboard column was 291px in a 252px track and the Food
+     Diary panels 276px in 270px, so every card ran past the screen and the page
+     slid sideways. `minmax(0, 1fr)` lets the track be the screen's width. */
+@media (max-width: 880px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .fdx-layout { grid-template-columns: minmax(0, 1fr); } }
+/* - The collapsed rail shrank the wordmark to 20px wide (unreadable); it keeps
+     the rail's width and shows the logo at 52px. */
+@media (max-width: 880px) { .sidebar-logo { padding: 18px 10px; } }
+@media (max-width: 760px) {
+  /* - Sprout: the time + Copy / Helpful / Feedback row could not wrap, so on a
+       360px screen every reply was wider than its row and cut off at the right. */
+  .msg-content { min-width: 0; }
+  .msg-meta, .msg-actions { flex-wrap: wrap; }
+  /* - Settings: a notification row whose hint wraps to three lines touched the
+       divider lines above and below it. */
+  .settings-toggle { padding-block: 10px; }
+  /* - iOS Safari zooms the page into any text field under 16px when it is
+       focused (Food Diary, Contact Us, the mood note). */
+  .fdx-input, .note-input-wrap textarea { font-size: 16px; }
+}
+@media (max-width: 560px) {
+  /* - Blood Markers summary: the 130px range line left ~40px for the marker's
+       name, value and goal ("HOMA-/IR", "goal 4.9-/5.1%"). The line sits above
+       its words instead. */
+  .range-line-row { flex-wrap: wrap; row-gap: 6px; }
+  .range-line { width: 100%; }
+  .range-line-label { width: 100%; }
+}
+@media (max-width: 480px) {
+  /* - Food Choices: the uppercase label broke onto two lines inside a fixed
+       32px pill. The pill grows with its label. */
+  .fc-tile-cta { height: auto; min-height: 40px; padding: 6px 6px 6px 16px; line-height: 1.25; letter-spacing: 1px; text-align: left; }
+  /* - Mood: the month title broke into "December / 2026" between the arrows. */
+  .mood-cal-card { padding: 20px 14px 22px; }
+  .cal-head { gap: 6px; }
+  .cal-head h2 { font-size: 19px; white-space: nowrap; }
+  /* - Food Diary: the date arrows were squeezed from 38px to 26px wide. */
+  .fdx-date-arrow { flex: none; }
+  .fdx-date { min-width: 0; }
+  /* - Contact Us / mood dialogs: "SEND MESSAGE" broke onto two lines at 360px. */
+  .modal-card { padding: 26px 20px 22px; }
+  .modal-actions > button { white-space: nowrap; }
+}
+@media (max-width: 400px) {
+  /* - Dashboard at 360px: "Help & FAQs" kept its card at its text's width and
+       the pair ran 5px past the column. */
+  .help-pair .mini-card { min-width: 0; padding-inline: 10px; }
+  .mini-card-label { font-size: 19px; }
+}
+
+/* - The frame was 100vh tall. On Android Chrome 100vh is the height with the
+     address bar hidden, so while the bar showed, the frame was taller than the
+     screen: the page under it scrolled by the bar's height, the bottom of the
+     sidebar and of every page sat under the browser's toolbar, and things
+     jumped as the bar came and went. The frame is the visible height (100dvh,
+     less the green strip: see the rule at the end of this file). */
+
+/* ---- Phones: the sidebar is a drawer (owner, 24 Dec 2026) ----------------------
+   Below 600px the 72px icon rail cost a fifth of the screen and its icons had
+   no words. The rail is gone; the bar's menu button opens the full labelled
+   sidebar over the page (every destination, Settings and Log out), and the
+   scrim, Escape or any navigation closes it. Above 600px nothing changes. */
+.nav-toggle, .nav-scrim { display: none; }
+@media (max-width: 600px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 248px; max-width: 84vw; z-index: 210;
+    transform: translateX(-100%); visibility: hidden; box-shadow: 0 18px 48px rgba(23, 31, 12, .24);
+    transition: transform .2s ease, visibility 0s linear .2s; }
+  .app.is-nav-open .sidebar { transform: none; visibility: visible; transition: transform .2s ease; }
+  .sidebar .nav-link span { display: inline; }
+  .sidebar .nav-link { justify-content: flex-start; padding: 11px 10px 11px 24px; }
+  .sidebar .nav-link.active::before { left: 0; }
+  .sidebar-logo { padding: 20px 24px; }
+  .sidebar-logo-img { max-width: none; height: 30px; width: auto; }
+  .nav-scrim { display: block; position: fixed; inset: 0; z-index: 200; border: 0; padding: 0;
+    background: rgba(23, 31, 12, .38); cursor: pointer; }
+  .main > .topbar { justify-content: space-between; }
+  .nav-toggle { display: flex; flex: none; width: 42px; height: 42px; background: #fff; color: #446514;
+    box-shadow: 0 2px 10px rgba(46, 74, 26, .08); }
+  .nav-toggle svg { width: 22px; height: 22px; }
+}
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+  .sidebar, .app.is-nav-open .sidebar { transition: none; }
+}
+
+/* - Settings: the arrow after "Sign out everywhere else" and "Email me a change
+     link" dropped onto a line of its own, and on a phone the Privacy / Terms
+     boxes were centred while every other row starts at the left with an arrow.
+     The arrow stays with its words, and the two links read like the rows above. */
+.settings-outline { display: flex; align-items: center; gap: 12px; }
+.settings-outline > span { margin-left: 0; flex: none; }
+@media (max-width: 760px) {
+  .settings-link-row .settings-link { justify-content: flex-start; padding: 10px 18px; }
+  .settings-link-row .settings-link::after { content: "\2192"; margin-left: 12px; font-size: 17px; }
+}
+
+/* - Mood: picking a day put Edit text / Change mood / Remove on one line that
+     could not wrap, and the `1fr` column grew to it: at 360px the calendar and
+     the day card ran to x=403 and the page slid sideways. */
+@media (max-width: 1180px) { .mood-grid { grid-template-columns: minmax(0, 1fr); } }
+.day-detail .detail-actions { flex-wrap: wrap; }
+
+/* - The 22px green strip sits above a frame that was sized as if the strip
+     were 5px (the prototype's), so every member page was 17px taller than the
+     window and the whole frame scrolled under the browser's bar. Same bug on
+     desktop (an outer 17px scrollbar); the frame is now exactly the window. */
+.app, .app:has(.main--chat) { height: calc(100vh - 22px); }
+@supports (height: 100dvh) { .app, .app:has(.main--chat) { height: calc(100dvh - 22px); } }
+
+/* Approved by the owner, 24 Dec 2026 (phone sweep).
+   Mood on phones: a day square shows its mood colour and its date only (the
+   emoji covered half the number in a 39px square); the emoji stays in the
+   button's accessible name and in the day detail. The four stat cards sit two
+   by two so the calendar comes up sooner. */
+@media (max-width: 600px) {
+  .mood-stats-row { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mood-stat-card { padding: 14px 14px 14px 16px; min-width: 0; }
+  .mood-stat-card .stat-num { font-size: 26px; }
+  .cal-day.has-mood .day-emoji {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
+
+/* Labels no smaller than 12px on phones and tablets (owner, 24 Dec 2026). */
+@media (max-width: 880px) {
+  .activity-half .lbl, .module-upd, .module-cta, .result-eyebrow,
+  .main table th, .cal-weekdays span, .modal-eyebrow, .mood-stat-card .stat-label,
+  .mood-legend h4, .sq-latest-label, .sq-latest-date, .history-caret, .history-hint,
+  .range-src, .ranges-title, .lab-calc-badge, .emoji-btn .lbl, .fc-tile-cta,
+  .bot-status .status-label, .assess-chart-note, .fit-rec__kicker {
+    font-size: 12px;
+  }
+}
+
+/* Buttons at least 40px tall (owner, 24 Dec 2026): the Food Diary feeling chips. */
+.fdx-feel { min-height: 40px; }
+
+/* Food Diary intro: left/right only where the panels sit side by side (owner, 24 Dec 2026). */
+.fdx-blurb--narrow { display: none; }
+@media (max-width: 1100px) {
+  .fdx-blurb--wide { display: none; }
+  .fdx-blurb--narrow { display: inline; }
+}
+
+/* ---- Sprout while the email address is not verified (owner, 24 Dec 2026) -- */
+/* The conversation rests, greyed and closed to input; a calm note says why and
+   offers the link again. Safety words Sprout has already said stay legible. */
+.sprout-verify { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid #DCE6C8; border-radius: 12px; background: #F6F9EE; color: #384C0C; font: 15px/1.45 'Teachers', sans-serif; }
+.sprout-verify p { margin: 0; flex: 1 1 260px; }
+.sprout-verify button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--olive-medium); color: #fff; font: 600 14px 'Teachers', sans-serif; cursor: pointer; }
+.sprout-verify button:disabled { opacity: .6; cursor: default; }
+.sprout-verify__done { color: #446514; font-weight: 600; flex: 0 1 auto; }
+.sprout-verify__error { flex-basis: 100%; color: var(--notify-red); font-size: 13px; }
+.chat-panel.is-locked .chat-thread > :not(.is-safety),
+.chat-panel.is-locked .quick-replies,
+.chat-panel.is-locked .chat-input { opacity: .5; }
+.chat-panel.is-locked .chat-input input:disabled { cursor: not-allowed; }
+
+/* ---- Sprout: earlier messages, loaded on request above the latest 50 ----- */
+.chat-earlier { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0 0 12px; }
+.chat-earlier__btn { min-height: 40px; padding: 0 16px; border: 1px solid #DCE6C8; border-radius: 999px; background: #fff; color: #446514; font: 600 13px 'Teachers', sans-serif; cursor: pointer; }
+.chat-earlier__btn:hover:not(:disabled) { background: #F6F9EE; }
+.chat-earlier__btn:disabled { opacity: .6; cursor: default; }
