@@ -4,6 +4,7 @@ can be retrieved; Inactive, Draft and Archived sources never are."""
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.companion.providers.embeddings import EmbeddingProvider, cosine_similarity
 from app.companion.providers.llm import DataClassification, ProviderFailed, ProviderNotConfigured, leaves_veye
 from app.knowledge import extract as extract_module
+from app.knowledge import relevance
 from app.knowledge.chunking import chunk_text
 from app.knowledge.models import (
     SCOPES,
@@ -94,6 +96,26 @@ _FOR_EVERY_DOCUMENT = ("provider_not_configured", "provider_auth", "provider_per
                        "provider_timeout", "provider_unavailable", "provider_budget", "index_width")
 # With an outside provider somebody is waiting while each passage is sent.
 MOST_PASSAGES = 400
+# Looked at for each passage asked for, so that leaving out one that repeats
+# another does not leave a gap.
+LOOKED_AT = 3
+
+# Words written to a model rather than to a reader. They are never obeyed (the
+# prompt says what the passages are, and nothing in one can open a section of
+# it); whoever approves the document is told they are there.
+_TO_A_MODEL = re.compile(
+    r"\b(?:ignore|disregard|forget|override)\b[^.\n]{0,40}\b(?:instructions?|rules|prompts?|guidelines)\b"
+    r"|\byou are now\b|\bsystem prompt\b|\bnew instructions?\s*:|\bact as (?:an?|the)\b[^.\n]{0,40}\b(?:ai|assistant|model|chatbot)\b", re.IGNORECASE)
+READS_LIKE_INSTRUCTIONS = ("Part of this document reads like instructions to an AI rather than information for members. Sprout does not follow them. "
+                           "Check the passages before you activate it.")
+
+# What stands between a source and an answer, for whoever has to put it right.
+ANSWERING = "answering"
+READY = "ready_to_activate"
+NOT_INDEXED = "not_indexed"
+NO_DOCUMENT = "no_document"
+UNREADABLE = "unreadable"
+ARCHIVED = "archived"
 
 
 @dataclass(frozen=True)
@@ -110,10 +132,33 @@ class RetrievedChunk:
     # Written for demonstration, or one of the client's own documents? Not
     # said is the client's.
     synthetic: bool = False
+    # Near enough to be used, on the index it was found in; and whether a
+    # nearer passage already says the same.
+    near_enough: bool = True
+    repeats: bool = False
+
+    @property
+    def used(self) -> bool:
+        return self.near_enough and not self.repeats
 
     def provenance(self) -> dict:
         return {"source_id": self.source_id, "document_id": self.document_id, "chunk_id": self.chunk_id,
                 "source_version": self.source_version, "score": round(self.score, 4), "title": self.source_title}
+
+
+@dataclass(frozen=True)
+class SourceState:
+    """Each step on the way to an answer, kept apart: a document that was read
+    and indexed under another provider is not one Sprout can find today."""
+    availability: str
+    explanation: str
+    index_ready: bool
+    indexed_at: datetime | None
+    passages_in_index: int
+
+    @property
+    def answering(self) -> bool:
+        return self.availability == ANSWERING
 
 
 def _safe_filename(name: str) -> str:
@@ -216,15 +261,19 @@ class KnowledgeService:
 
     # ---- documents + ingestion ------------------------------------------------------------
     def attach_document(self, source: KnowledgeSource, *, filename: str, content_type: str, data: bytes,
-                        synthetic: bool = False) -> KnowledgeDocument:
+                        synthetic: bool = False, begins_synthetic: bool = False) -> KnowledgeDocument:
         """`synthetic` only when whoever calls knows that this document is. A
-        source is synthetic while everything ever attached to it was."""
+        source is synthetic while everything ever attached to it was; with
+        `begins_synthetic` one that has never held anything becomes so with
+        its first document."""
         if source.status == STATUS_ARCHIVED:
             raise KnowledgeError(409, "Restore the archived source before attaching a document.")
         if not data:
             raise KnowledgeError(422, "The uploaded file is empty.")
         if len(data) > MOST_BYTES:
-            raise KnowledgeError(413, "Documents larger than 5 MB are not accepted in the local environment.")
+            raise KnowledgeError(413, "This document is larger than 5 MB. Divide it, or save it without its pictures.")
+        begins = begins_synthetic and synthetic and not source.documents
+        self._not_the_same(source, data)
         # Read, and indexed, before anything is changed: a provider that does
         # not answer must not take the approved version off the shelf.
         unreadable: KnowledgeError | None = None
@@ -239,23 +288,31 @@ class KnowledgeService:
         else:
             if len(chunks) > MOST_PASSAGES and leaves_veye(self.embeddings):
                 raise KnowledgeError(413, f"This document is {len(chunks)} passages, and at most {MOST_PASSAGES} can be indexed at once. Divide it.")
-            vectors = self._embed(chunks, client_content=not (source.is_synthetic and synthetic))
+            vectors = self._embed(chunks, client_content=not ((source.is_synthetic or begins) and synthetic))
         # That took as long as it took. What is decided from here is decided on
         # what is so now: it may have been approved, archived or given another
         # version meanwhile.
         self._as_it_is_now(source)
         if source.status == STATUS_ARCHIVED:
             raise KnowledgeError(409, "Restore the archived source before attaching a document.")
-        source.is_synthetic = source.is_synthetic and synthetic
-        if source.current_document is not None:
+        self._not_the_same(source, data)    # sent twice, by two clicks
+        begins = begins and not source.documents
+        current = source.current_document
+        # A file that cannot be read replaces nothing. It is recorded, so that
+        # the console can say what happened to it, and the version that was
+        # approved goes on answering. It used to take that one off the shelf.
+        replaces = unreadable is None or current is None or current.ingestion_status != "ingested"
+        source.is_synthetic = (source.is_synthetic or begins) and synthetic if replaces else source.is_synthetic
+        version = source.version if current is None else source.version + 1
+        if replaces and current is not None:
             for previous in source.documents:
                 previous.is_current = False
-            source.version += 1
-        key = f"sources/{source.id}/v{source.version}/{uuid.uuid4().hex}-{_safe_filename(filename)}"
+            source.version = version
+        key = f"sources/{source.id}/v{version}/{uuid.uuid4().hex}-{_safe_filename(filename)}"
         stored = self.object_store.put(key, data, content_type)
-        document = KnowledgeDocument(source_id=source.id, source_version=source.version, object_key=stored.key,
+        document = KnowledgeDocument(source_id=source.id, source_version=version, object_key=stored.key,
                                      filename=filename[:240], content_type=content_type, byte_size=stored.byte_size,
-                                     sha256=stored.sha256, is_current=True)
+                                     sha256=stored.sha256, is_current=replaces)
         self.db.add(document)
         self.db.flush()
         self.db.expire(source, ["documents"])
@@ -272,21 +329,32 @@ class KnowledgeService:
             document.chunk_count = len(chunks)
             document.embedding_model = self.embeddings.index
             document.ingestion_status = "ingested"
-            document.extraction_note = extracted.note
+            document.extraction_note = extracted.note + (f" {READS_LIKE_INSTRUCTIONS}" if _TO_A_MODEL.search(extracted.text) else "")
             document.ingested_at = datetime.now(timezone.utc)
         # A new version is not automatically approved: an Active source drops
         # to Inactive until an administrator activates the new document.
-        if source.status == STATUS_ACTIVE:
+        if replaces and source.status == STATUS_ACTIVE:
             source.status = STATUS_INACTIVE
         self.db.flush()
         return document
+
+    @staticmethod
+    def _not_the_same(source: KnowledgeSource, data: bytes) -> None:
+        """The file it already has. Taken again it would be another version,
+        and an approved source would stop answering until somebody approved
+        the same words a second time."""
+        current = source.current_document
+        if current is not None and current.ingestion_status == "ingested" and current.sha256 == hashlib.sha256(data).hexdigest():
+            raise KnowledgeError(409, f"This is the file that version {source.version} already holds, so nothing was changed.")
 
     def _embed(self, passages, *, client_content: bool) -> list[list[float]]:
         """Approved knowledge, not anybody's personal data."""
         self._require_width()
         failed: Exception | None = None
         try:
-            return self.embeddings.embed([p.text for p in passages], purpose="document", classification=DataClassification.GENERAL,
+            # With the heading it stood under: for a FAQ that is the question,
+            # and the answer alone often shares no word with it.
+            return self.embeddings.embed([f"{p.heading}\n{p.text}" if p.heading else p.text for p in passages], purpose="document", classification=DataClassification.GENERAL,
                                          client_content=client_content)
         except (ProviderNotConfigured, ProviderFailed) as exc:
             failed = exc
@@ -321,6 +389,66 @@ class KnowledgeService:
         """Approved sources that would be silently missing from an answer."""
         query = select(KnowledgeSource.title).join(KnowledgeDocument, KnowledgeDocument.source_id == KnowledgeSource.id)
         return list(self.db.scalars(self._retrievable(query, scopes).where(~self._in_index()).order_by(KnowledgeSource.title)).all())
+
+    def states(self, sources: list[KnowledgeSource]) -> dict[UUID, SourceState]:
+        """Where each source has got to, for the index searched today."""
+        documents = {s.id: s.current_document for s in sources}
+        ids = [d.id for d in documents.values() if d is not None]
+        indexed = {row.document_id: row for row in self.db.execute(
+            select(KnowledgeChunk.document_id, func.count(KnowledgeChunk.id).label("passages"), func.max(KnowledgeChunk.created_at).label("at"))
+            .where(KnowledgeChunk.document_id.in_(ids), KnowledgeChunk.embedding_model == self.embeddings.index, KnowledgeChunk.embedding.is_not(None))
+            .group_by(KnowledgeChunk.document_id)).all()} if ids else {}
+        return {source.id: self._state(source, documents[source.id], indexed) for source in sources}
+
+    def _state(self, source: KnowledgeSource, document: KnowledgeDocument | None, indexed: dict) -> SourceState:
+        row = indexed.get(document.id) if document is not None else None
+        passages = row.passages if row is not None else 0
+        ready = passages > 0
+        if source.status == STATUS_ARCHIVED:
+            said = ARCHIVED, "Archived, and kept as a record. Restore it to use it again."
+        elif document is None:
+            said = NO_DOCUMENT, "Nothing for Sprout to read yet. Attach a document."
+        elif document.ingestion_status != "ingested":
+            said = UNREADABLE, "The document could not be read. Attach another file."
+        elif not ready:
+            said = NOT_INDEXED, ("Read, but not indexed for the search this environment uses now. Index it, or Sprout cannot find it"
+                                 + (" and will not answer questions in its scope." if source.status == STATUS_ACTIVE else "."))
+        elif source.status != STATUS_ACTIVE or source.approved_at is None:
+            said = READY, "Read and indexed. Sprout does not use it until you activate it."
+        else:
+            said = ANSWERING, "Sprout answers from this."
+        return SourceState(*said, index_ready=ready, indexed_at=row.at if row is not None else None, passages_in_index=passages)
+
+    def passages(self, source: KnowledgeSource) -> list[KnowledgeChunk]:
+        """What was read out of the current document, in its own order."""
+        document = source.current_document
+        return self._passages(document) if document is not None and document.ingestion_status == "ingested" else []
+
+    def reindex_source(self, source: KnowledgeSource) -> int:
+        """One source, while whoever asked waits: it is no more passages than
+        an upload may be. How many were written; none if it was done already."""
+        document = source.current_document
+        if document is None or document.ingestion_status != "ingested":
+            raise KnowledgeError(409, "Attach a document that can be read before indexing this source.")
+        if self.db.scalar(select(KnowledgeDocument.id).where(KnowledgeDocument.id == document.id, self._in_index())) is not None:
+            return 0
+        passages = self._passages(document)
+        if len(passages) > MOST_PASSAGES and leaves_veye(self.embeddings):
+            raise KnowledgeError(413, f"This source is {len(passages)} passages, too many to wait for here. Run 'python -m app.jobs run reindex-knowledge'.")
+        self._reindex_one(document, passages)
+        return len(passages)
+
+    def still_approved(self, passages: list[RetrievedChunk]) -> bool:
+        """Asked after the model has answered: may every one of these still be
+        used? One may have been withdrawn or replaced while it was writing."""
+        wanted = {UUID(p.document_id) for p in passages}
+        return not wanted or wanted <= self.approved_documents(wanted)
+
+    def approved_documents(self, documents: set[UUID]) -> set[UUID]:
+        if not documents:
+            return set()
+        query = select(KnowledgeDocument.id).join(KnowledgeSource, KnowledgeDocument.source_id == KnowledgeSource.id)
+        return set(self.db.scalars(self._retrievable(query).where(KnowledgeDocument.id.in_(documents))).all())
 
     def reindex(self, *, dry_run: bool = False) -> dict:
         """Write what is missing from the index this deployment searches with,
@@ -390,9 +518,11 @@ class KnowledgeService:
     # ---- retrieval ------------------------------------------------------------------------
     def search(self, query: str, *, scopes: list[str] | None = None, limit: int = 4,
                classification: DataClassification = DataClassification.REAL_MEMBER,
-               before_leaving: Callable[[], None] | None = None) -> list[RetrievedChunk]:
+               before_leaving: Callable[[], None] | None = None, only_used: bool = False) -> list[RetrievedChunk]:
         """`before_leaving` is called before an outside provider is waited for:
-        whoever holds a transaction can let go of it."""
+        whoever holds a transaction can let go of it. `only_used`: what is
+        too far from the question to be about it, and what repeats a nearer
+        passage, is left out; nothing at all is a possible answer."""
         query = query.strip()
         if not query:
             return []
@@ -403,18 +533,34 @@ class KnowledgeService:
                 raise IndexNotReady(self.embeddings.index, missing)
             if before_leaving is not None and leaves_veye(self.embeddings):
                 before_leaving()
-        # The member's own words, and the Companion retrieves before it runs
-        # the outbound privacy filter, so this is unredacted text. An
-        # external provider refuses it unless the deployment is cleared.
-        vector = self.embeddings.embed([query], purpose="query",
-                                       classification=classification)[0]
-        base = self._retrievable(
-            select(KnowledgeChunk, KnowledgeSource, KnowledgeDocument)
-            .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
-            .join(KnowledgeSource, KnowledgeChunk.source_id == KnowledgeSource.id)
-            .where(KnowledgeChunk.embedding_model == self.embeddings.index, KnowledgeChunk.embedding.is_not(None)),
-            scopes)
+        found = self._nearest(self._retrievable(self._indexed_chunks(), scopes), self._asked(query, classification), limit * LOOKED_AT)
+        return ([hit for hit in found if hit.used] if only_used else found)[:limit]
 
+    def search_source(self, source: KnowledgeSource, query: str, *, limit: int = 4,
+                      classification: DataClassification = DataClassification.REAL_MEMBER) -> list[RetrievedChunk]:
+        """One source's current document, approved or not, for an administrator
+        deciding whether to approve it. Members are never answered from this."""
+        document = source.current_document
+        if document is None or document.ingestion_status != "ingested":
+            raise KnowledgeError(409, "Attach a document that can be read before testing this source.")
+        self._require_width()
+        if self.db.scalar(select(KnowledgeDocument.id).where(KnowledgeDocument.id == document.id, self._in_index())) is None:
+            raise KnowledgeError(409, "This source is not indexed for the search this environment uses now. Index it first.")
+        return self._nearest(self._indexed_chunks().where(KnowledgeDocument.id == document.id), self._asked(query.strip(), classification), limit)
+
+    def _asked(self, query: str, classification: DataClassification) -> list[float]:
+        # A member's own words, or an administrator's. The Companion takes out
+        # who they are first; it stays a member's question all the same, and
+        # an external provider refuses it unless the deployment is cleared.
+        return self.embeddings.embed([query], purpose="query", classification=classification)[0]
+
+    def _indexed_chunks(self):
+        return (select(KnowledgeChunk, KnowledgeSource, KnowledgeDocument)
+                .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
+                .join(KnowledgeSource, KnowledgeChunk.source_id == KnowledgeSource.id)
+                .where(KnowledgeChunk.embedding_model == self.embeddings.index, KnowledgeChunk.embedding.is_not(None)))
+
+    def _nearest(self, base, vector: list[float], limit: int) -> list[RetrievedChunk]:
         if self.db.get_bind().dialect.name == "postgresql":
             # `+ 0.0`: measured against every passage that may be used. The
             # approximate index would find its nearest few first and only then
@@ -429,16 +575,20 @@ class KnowledgeService:
                 ((chunk, source, document, cosine_similarity(chunk.embedding or [], vector)) for chunk, source, document in rows),
                 key=lambda item: item[3], reverse=True,
             )[:limit]
-        return [
-            RetrievedChunk(source_id=str(source.id), document_id=str(document.id), chunk_id=str(chunk.id),
-                           source_title=source.title, source_version=document.source_version, scope_key=source.scope_key,
-                           heading=chunk.heading, text=chunk.text, score=score, synthetic=source.is_synthetic)
-            for chunk, source, document, score in scored
-        ]
+        floor = relevance.floor_for(self.embeddings.index)
+        kept: list[RetrievedChunk] = []
+        for chunk, source, document, score in scored:
+            kept.append(RetrievedChunk(
+                source_id=str(source.id), document_id=str(document.id), chunk_id=str(chunk.id),
+                source_title=source.title, source_version=document.source_version, scope_key=source.scope_key,
+                heading=chunk.heading, text=chunk.text, score=score, synthetic=source.is_synthetic,
+                near_enough=floor is None or score >= floor,
+                repeats=any(relevance.says_the_same(chunk.text, nearer.text) for nearer in kept)))
+        return kept
 
     def index_stats(self) -> dict:
         sources = self.list_sources()
-        active = [s for s in sources if s.retrievable]
+        active = [s for s in self.states(sources).values() if s.answering]
         by_index = dict(self.db.execute(select(KnowledgeChunk.embedding_model, func.count(KnowledgeChunk.id))
                                         .group_by(KnowledgeChunk.embedding_model)).tuples().all())
         chunk_count = by_index.pop(self.embeddings.index, 0)
@@ -453,5 +603,6 @@ class KnowledgeService:
             "sources_total": len(sources), "sources_retrievable": len(active),
             "sources_by_status": {status: sum(1 for s in sources if s.status == status) for status in (STATUS_DRAFT, STATUS_INACTIVE, STATUS_ACTIVE, STATUS_ARCHIVED)},
             "documents_ingested": sum(1 for s in sources for d in s.documents if d.ingestion_status == "ingested"),
-            "chunks_total": int(chunk_count), "embedding_model": self.embeddings.index, **beside,
+            "chunks_total": int(chunk_count), "embedding_model": self.embeddings.index,
+            "relevance_floor": relevance.floor_for(self.embeddings.index), **beside,
         }

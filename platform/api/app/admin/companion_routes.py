@@ -34,7 +34,7 @@ from app.companion.settings import get_or_create_settings
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
 from app.health_permission.service import HealthPermissionService
-from app.knowledge.models import SCOPES, KnowledgeSource
+from app.knowledge.models import SCOPES
 from app.knowledge.service import KnowledgeService
 from app.members.models import Member
 from app.observability.models import AiTraceEvent
@@ -88,14 +88,15 @@ def summary_out(db: Session, conversation: CompanionConversation, people: People
 @router.get("/overview", response_model=OverviewOut)
 def overview(db: Session = Depends(get_db), runtime: Runtime = Depends(get_runtime)) -> OverviewOut:
     week_ago = datetime.now(timezone.utc) - timedelta(days=7)
-    sources = db.query(KnowledgeSource).options(selectinload(KnowledgeSource.documents)).all()
+    knowledge = KnowledgeService(db, runtime.object_store, runtime.embeddings)
+    sources = knowledge.list_sources()
     return OverviewOut(
         conversations_total=db.query(func.count(CompanionConversation.id)).scalar() or 0,
         conversations_needing_review=db.query(func.count(CompanionConversation.id)).filter(
             CompanionConversation.flagged.is_(True), CompanionConversation.reviewed_at.is_(None)).scalar() or 0,
         feedback_total=db.query(func.count(CompanionFeedback.id)).scalar() or 0,
         feedback_unreviewed=db.query(func.count(CompanionFeedback.id)).filter(CompanionFeedback.reviewed_at.is_(None)).scalar() or 0,
-        knowledge_sources_active=sum(1 for s in sources if s.retrievable), knowledge_sources_total=len(sources),
+        knowledge_sources_active=sum(1 for s in knowledge.states(sources).values() if s.answering), knowledge_sources_total=len(sources),
         traces_last_7_days=db.query(func.count(AiTraceEvent.id)).filter(AiTraceEvent.created_at >= week_ago).scalar() or 0,
         escalations_last_7_days=db.query(func.count(CompanionPolicyDecision.id)).filter(
             CompanionPolicyDecision.outcome == "escalate", CompanionPolicyDecision.created_at >= week_ago).scalar() or 0,
