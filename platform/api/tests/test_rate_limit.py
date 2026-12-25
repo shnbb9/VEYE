@@ -272,3 +272,30 @@ def test_production_enforces_the_limits_as_written_whatever_the_scale_says(membe
         assert RateLimiter(db, local)._allowance(10) == 500
     finally:
         db.close()
+
+
+def test_one_ipv6_network_is_one_caller_however_many_addresses_it_uses():
+    """Security review (25 Dec 2026): a household or phone is given a whole
+    IPv6 /64, so counting single addresses let one caller step round every
+    per-address limit. IPv4 addresses still count one by one."""
+    from app.core.rate_limit import network_of
+
+    bucket = "companion_message"
+    _clear(bucket)
+    limit = LIMITS[bucket].per_address
+    db = SessionLocal()
+    try:
+        limiter = RateLimiter(db)
+        for n in range(limit):   # a different subject and a different address each time, all in one /64
+            assert limiter.check(bucket, subject=f"member-{n}", address=f"2001:db8:1:2::{n + 1:x}") is None
+            limiter.record(bucket, subject=f"member-{n}", address=f"2001:db8:1:2::{n + 1:x}")
+        db.commit()
+        refusal = limiter.check(bucket, subject="member-new", address="2001:db8:1:2:ffff::9")
+        assert refusal is not None and refusal.scope == "address"
+        # The next /64 over, and any IPv4 caller, are someone else.
+        assert limiter.check(bucket, subject="member-new", address="2001:db8:1:3::1") is None
+        assert limiter.check(bucket, subject="member-new", address="203.0.113.7") is None
+    finally:
+        db.close()
+        _clear(bucket)
+    assert network_of("::ffff:198.51.100.4") == "198.51.100.4"

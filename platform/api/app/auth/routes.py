@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.assessments.repository import record_health_number_attempt
 from app.auth.dependencies import clear_session_cookie, get_auth_service, get_notification_service, set_session_cookie
 from app.auth.models import UserAccount
-from app.core.rate_limit import RateLimiter, client_address
+from app.core.rate_limit import RateLimiter, client_address, network_of
 from app.auth.principal import (
     PORTAL_ADMIN,
     PORTAL_MEMBER,
@@ -73,7 +73,7 @@ def sign_up(
     the member signs in once the emailed link has proven the address."""
     # Unlimited, this endpoint is a way to post mail to strangers.
     limiter = RateLimiter(db)
-    limiter.enforce("signup", subject=f"ip:{client_address(request)}")
+    limiter.enforce("signup", subject=f"ip:{network_of(client_address(request))}")
     # Counted whatever happens next. Left in the request's transaction, a
     # refused sign-up rolled its own count back, so probing was unlimited.
     db.commit()
@@ -361,7 +361,7 @@ def _resend_signed_out(payload: ResendVerificationRequest | None, request: Reque
     if payload is None or not payload.email:
         raise HTTPException(status_code=401, detail="Please sign in to continue.")
     limiter = RateLimiter(db)
-    limiter.enforce("resend_verification", subject=f"ip:{client_address(request)}")
+    limiter.enforce("resend_verification", subject=f"ip:{network_of(client_address(request))}")
     # Per address too, hashed so the table is not a list of probed addresses.
     address_key = hashlib.sha256(normalise_email(payload.email).encode()).hexdigest()[:32]
     limiter.enforce("resend_verification", subject=f"addr:{address_key}")
@@ -382,7 +382,7 @@ def forgot_password(
     # Keyed on the caller, never on the address they typed: a table of probed
     # addresses is exactly what this must not become.
     limiter = RateLimiter(db)
-    limiter.enforce("forgot_password", subject=f"ip:{client_address(request)}")
+    limiter.enforce("forgot_password", subject=f"ip:{network_of(client_address(request))}")
     # ...and on the account, by its id, so one mailbox is not flooded from
     # many callers. Over that, the answer is the unknown-address answer.
     auth.request_password_reset(payload.email, portal=payload.portal, limiter=limiter)
