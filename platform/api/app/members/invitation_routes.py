@@ -17,7 +17,7 @@ from app.auth.models import UserAccount
 from app.auth.principal import PORTAL_MEMBER, CurrentPrincipal, require_admin
 from app.auth.schemas import AccountOut, EmailAddress
 from app.auth.service import AuthError, AuthService
-from app.core.rate_limit import RateLimiter, client_address
+from app.core.rate_limit import RateLimiter, client_address, network_of
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
 from app.members.invitations import MODE_MEMBER, STATUS_LABELS, MemberInvitation, MemberInvitationService, aware
@@ -222,7 +222,7 @@ def preview(payload: TokenIn, request: Request, db: Session = Depends(get_db), r
             auth: AuthService = Depends(get_auth_service),
             notifications: NotificationService = Depends(get_notification_service)) -> PreviewOut:
     """POST, so the capability never sits in an access log's query string."""
-    RateLimiter(db, runtime.settings).enforce("member_invitation_token", subject=f"ip:{client_address(request)}")
+    RateLimiter(db, runtime.settings).enforce("member_invitation_token", subject=f"ip:{network_of(client_address(request))}")
     service = MemberInvitationService(db, auth, notifications)
     try:
         row = service.peek(payload.token)
@@ -241,7 +241,7 @@ def accept(payload: AcceptIn, request: Request, response: Response, db: Session 
            notifications: NotificationService = Depends(get_notification_service)) -> AcceptOut:
     from app.auth.routes import account_out
 
-    RateLimiter(db, runtime.settings).enforce("member_invitation_token", subject=f"ip:{client_address(request)}")
+    RateLimiter(db, runtime.settings).enforce("member_invitation_token", subject=f"ip:{network_of(client_address(request))}")
     db.commit()  # the hit stands whatever happens next
     try:
         done = MemberInvitationService(db, auth, notifications).accept(

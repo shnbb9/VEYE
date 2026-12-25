@@ -24,6 +24,7 @@ A refused request never reaches the thing it would have cost.
 
 from __future__ import annotations
 
+import ipaddress
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -142,6 +143,22 @@ def client_address(request: Request) -> str:
     return (request.client.host if request.client else "")[:64]
 
 
+def network_of(address: str) -> str:
+    """What a limit counts by: an IPv4 address itself, an IPv6 address by its
+    /64. One household or phone is given a whole /64, so counting single IPv6
+    addresses let one caller step round every per-address limit (security
+    review, 25 Dec 2026). Only limits use this; evidence keeps the address."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if ip.version == 6:
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)
+
+
 @dataclass(frozen=True)
 class Refusal:
     retry_after: int
@@ -174,7 +191,7 @@ class RateLimiter:
             if count >= self._allowance(limit.per_subject):
                 return Refusal(self._retry_after(oldest, limit), "subject")
         if limit.per_address and address:
-            count, oldest = self._window(limit.bucket, f"ip:{address}", since)
+            count, oldest = self._window(limit.bucket, f"ip:{network_of(address)}", since)
             if count >= self._allowance(limit.per_address):
                 return Refusal(self._retry_after(oldest, limit), "address")
         return None
@@ -185,7 +202,7 @@ class RateLimiter:
         if subject:
             self.db.add(RateLimitEvent(bucket=bucket, subject=subject))
         if LIMITS[bucket].per_address and address:
-            self.db.add(RateLimitEvent(bucket=bucket, subject=f"ip:{address}"))
+            self.db.add(RateLimitEvent(bucket=bucket, subject=f"ip:{network_of(address)}"))
         self.db.flush()
 
     def enforce(self, bucket: str, *, subject: str, address: str = "") -> None:

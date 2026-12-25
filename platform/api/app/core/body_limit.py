@@ -77,6 +77,20 @@ def _declared_length(scope: Scope) -> int | None:
     return int(values[0])
 
 
+def _has_session(scope: Scope) -> bool:
+    """Whether the request carries either portal's session cookie. Presence
+    only: who it belongs to is decided by the route, as always."""
+    from app.core.config import settings
+
+    names = (settings.member_session_cookie_name, settings.admin_session_cookie_name)
+    for key, value in scope.get("headers", []):
+        if key == b"cookie":
+            text = value.decode("latin-1")
+            if any(f"{name}=" in text for name in names):
+                return True
+    return False
+
+
 class BodyLimitMiddleware:
     def __init__(self, app: ASGIApp, limit_for=limit_for) -> None:
         self.app = app
@@ -87,6 +101,12 @@ class BodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
         limit, words = self.limit_for(scope["method"], scope["path"])
+        if limit > JSON_LIMIT and not _has_session(scope):
+            # Uploads and console documents are for people signed in: a caller
+            # with no session cookie at all is held to the ordinary limit, so
+            # nobody can make the API hold megabytes per request before the
+            # route refuses them (security review, 25 Dec 2026).
+            limit, words = JSON_LIMIT, TOO_LARGE
         declared = _declared_length(scope)
         if declared is not None and declared > limit:
             await self._refuse(scope, receive, send, words)

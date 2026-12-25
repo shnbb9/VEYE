@@ -759,12 +759,20 @@ def _exists(email: str) -> bool:
         return db.query(UserAccount).filter(UserAccount.email == email).one_or_none() is not None
 
 
-def test_never_verified_accounts_are_erased_after_thirty_days_and_no_sooner(client):
+def _purge_from(monkeypatch, days_ago: int = 365) -> None:
+    """The tests age accounts into the past; let the purge reach them."""
+    from app.jobs import runner
+
+    monkeypatch.setattr(runner, "VERIFIED_SIGN_IN_SINCE", datetime.now(timezone.utc) - timedelta(days=days_ago))
+
+
+def test_never_verified_accounts_are_erased_after_thirty_days_and_no_sooner(client, monkeypatch):
     from app.erasure.models import ErasureRequest
     from app.jobs.runner import run_job
     from app.members.models import Member
     from tests.conftest import sign_up_request
 
+    _purge_from(monkeypatch)
     for email in ("old.one@demo.veye.test", "young.one@demo.veye.test", "recent.link@demo.veye.test"):
         assert sign_up_request(TestClient(app), email=email).status_code == 202
     _age("old.one@demo.veye.test", created_days=31, link_days=31)
@@ -790,6 +798,7 @@ def test_the_purge_never_touches_administrators_synthetic_or_verified_accounts(c
     from app.jobs.runner import run_job
     from tests.conftest import sign_up_request
 
+    _purge_from(monkeypatch)
     assert sign_up(TestClient(app), email="verified.old@demo.veye.test").status_code == 201
     for email in ("dual.old@demo.veye.test", "synthetic.old@demo.veye.test"):
         assert sign_up_request(TestClient(app), email=email).status_code == 202
@@ -810,3 +819,34 @@ def test_the_purge_never_touches_administrators_synthetic_or_verified_accounts(c
     monkeypatch.setattr(settings, "purge_unverified_days", 0)
     assert run_job(SessionLocal, "housekeeping", triggered_by="test").counts["unverified_purged"] == 0
     assert _exists("off.old@demo.veye.test")
+
+
+def test_the_purge_never_touches_a_member_from_before_verification_was_required_or_one_who_used_veye(client, monkeypatch):
+    """Security review M2 (25 Dec 2026): before this release sign-up signed a
+    member in, so an unverified account can hold months of records."""
+    from app.auth.models import UserAccount
+    from app.jobs import runner
+    from app.jobs.runner import run_job
+    from app.members.activity import MemberActivityDay
+    from tests.conftest import sign_up_request
+
+    for email in ("before.rule@demo.veye.test", "used.veye@demo.veye.test", "never.in@demo.veye.test"):
+        assert sign_up_request(TestClient(app), email=email).status_code == 202
+        _age(email, created_days=60, link_days=60)
+    # The rule began 45 days ago: "before.rule" was made before it.
+    monkeypatch.setattr(runner, "VERIFIED_SIGN_IN_SINCE", datetime.now(timezone.utc) - timedelta(days=45))
+    with SessionLocal() as db:
+        db.query(UserAccount).filter(UserAccount.email == "before.rule@demo.veye.test").update(
+            {"created_at": datetime.now(timezone.utc) - timedelta(days=50)})
+        for email in ("used.veye@demo.veye.test", "never.in@demo.veye.test"):
+            db.query(UserAccount).filter(UserAccount.email == email).update(
+                {"created_at": datetime.now(timezone.utc) - timedelta(days=40)})
+        used = db.query(UserAccount).filter(UserAccount.email == "used.veye@demo.veye.test").one()
+        db.add(MemberActivityDay(member_id=used.member_id, day=(datetime.now(timezone.utc) - timedelta(days=39)).date()))
+        db.commit()
+
+    run = run_job(SessionLocal, "housekeeping", triggered_by="test")
+    assert run.status == "ok", run.error
+    assert run.counts["unverified_purged"] == 1
+    assert _exists("before.rule@demo.veye.test") and _exists("used.veye@demo.veye.test")
+    assert not _exists("never.in@demo.veye.test")
