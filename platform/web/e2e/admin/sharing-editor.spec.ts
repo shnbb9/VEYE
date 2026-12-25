@@ -1,6 +1,8 @@
 import { expect, request, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, API_URL, MAILPIT_URL, freshMember } from "../fixtures/accounts";
-import { confirmDialog, adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, confirmDialog, adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* Settings → Product settings → Health sharing (architecture V2 §§4.2, 4.5),
    driven in the browser: the request email is drafted, previewed, sent to the

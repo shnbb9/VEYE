@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN, freshMember } from "../fixtures/accounts";
-import { adminSignIn, confirmDialog, expectAdminHome, open, sendAs, signUpMember } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, adminSignIn, confirmDialog, expectAdminHome, open, sendAs, signUpMember } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* The administrator's path for Sprout, on the screens: put a document in,
    look at what was read, approve it, see it answer a member, replace it,

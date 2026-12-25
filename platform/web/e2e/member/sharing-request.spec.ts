@@ -1,6 +1,8 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, submitSignUp, toPath, waitForMail } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, submitSignUp, toPath, waitForMail } from "../fixtures/helpers";
+
+closeLeftoverBrowsers(test);
 
 /* The console asks; the member is told by email; the button opens the app
    and decides nothing; the member decides on the consent screen, with every

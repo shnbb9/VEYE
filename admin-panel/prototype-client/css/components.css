@@ -268,8 +268,10 @@ th[aria-sort] .th-sort { color: var(--ink-heading); }
 /* A switch says its state three ways: the track fills, the thumb travels, and
    the word beside it changes. Colour is never the only signal, so the control
    still reads at a glance with no colour vision and with motion turned off. */
-.switch { display: inline-flex; align-items: center; gap: var(--s-3); cursor: pointer; }
-.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch { display: inline-flex; align-items: center; gap: var(--s-3); cursor: pointer; position: relative; }
+/* Hidden inside its own switch: anchored to a distant ancestor it sat off
+   screen, so focusing it scrolled the page away (found 25 Dec 2026). */
+.switch input { position: absolute; left: 0; top: 50%; opacity: 0; width: 0; height: 0; }
 .switch__track {
   width: 40px; height: 22px; border-radius: var(--r-pill);
   background: var(--line-strong); position: relative; overflow: hidden;
