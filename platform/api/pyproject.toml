@@ -18,7 +18,8 @@ dependencies = [
   "pyjwt[crypto]>=2.10,<3",
   # Reading uploaded PDFs into the knowledge base. Pure Python, no native
   # build.
-  "pypdf>=6.1,<7",
+  # 7.2: CVE-2026-150312, a crafted PDF could make cmap loading use large memory.
+  "pypdf>=7.2,<8",
   # A .docx is a zip of XML. Its body is parsed with defusedxml, which
   # refuses DTDs and entity expansion, rather than the standard library
   # parser bandit warns about (B314).

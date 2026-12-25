@@ -19,7 +19,10 @@ async function watch(page: Page) {
     const look = () => {
       const frame = document.querySelector(".app .sidebar, .app .rail, main.auth, .quiz, .public-site");
       if (frame) {
-        const missing = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href^="/"]')].filter((link) => !link.sheet);
+        // The seasonal look's own sheet is fetched only while a look is on, and
+        // nothing of the look is drawn until it has arrived (seasonal-layer.tsx).
+        const missing = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href^="/"]')]
+          .filter((link) => !link.sheet && !link.getAttribute("href")?.startsWith("/seasonal/"));
         const visible = getComputedStyle(frame).visibility === "visible" && frame.getBoundingClientRect().height > 0;
         if (missing.length && visible) seen.push(`${location.pathname} ${frame.className} ${missing.length}`);
       }
