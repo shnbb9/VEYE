@@ -1,6 +1,7 @@
 import { request } from "@playwright/test";
 import { ADMIN, API_URL, E2E_PREFIXES } from "./fixtures/accounts";
 import { csrfHeaders } from "./fixtures/helpers";
+import { seasonalBack } from "./fixtures/seasonal-run";
 
 /* After the suite: remove the members this run signed up (unique
    `<prefix>.<stamp>@demo.veye.test` addresses) so PostgreSQL does not fill with
@@ -8,6 +9,7 @@ import { csrfHeaders } from "./fixtures/helpers";
    endpoint is local-only, needs an administrator session, and never touches
    the seeded QA accounts. Failing to clean is reported, never fatal. */
 export default async function globalTeardown(): Promise<void> {
+  await seasonalBack().catch((reason) => console.warn(`[e2e] the seasonal look was not put back: ${String(reason)}`));
   const api = await request.newContext({ baseURL: API_URL });
   try {
     const signIn = await api.post("/api/v1/auth/admin/sign-in", { data: { email: ADMIN.email, password: ADMIN.password, remember: false } });

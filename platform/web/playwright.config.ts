@@ -22,6 +22,9 @@ const apiURL = process.env.E2E_API_URL ?? "http://localhost:8001";
 
 export default defineConfig({
   testDir: "./e2e",
+  // With a look on for the whole run (E2E_SEASONAL), the spec that switches it
+  // off and on would pull it out from under the others.
+  testIgnore: process.env.E2E_SEASONAL ? /seasonal-look\.spec\.ts/ : undefined,
   globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
   fullyParallel: false,
