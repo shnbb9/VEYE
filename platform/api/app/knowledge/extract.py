@@ -86,21 +86,17 @@ def extension_of(filename: str) -> str:
 
 
 def kind_of(filename: str, content_type: str) -> str | None:
-    """Which reader handles this, by declared type or by extension.
+    """Which reader handles this, by extension, or by declared type without one
+    that is known.
 
-    The extension is consulted as well as the content type because browsers
-    and operating systems disagree about Office types often enough that
-    trusting the header alone rejects real documents.
+    The name comes first because browsers and operating systems disagree about
+    types often enough that trusting the header rejects real documents, and
+    would read a broken .pdf that calls itself text as if it were words.
     """
     declared = (content_type or "").split(";")[0].strip().lower()
     extension = extension_of(filename)
-    if declared in TEXT_CONTENT_TYPES or extension in TEXT_EXTENSIONS:
-        return "text"
-    if declared in DOCX_CONTENT_TYPES or extension in DOCX_EXTENSIONS:
-        return "docx"
-    if declared in PDF_CONTENT_TYPES or extension in PDF_EXTENSIONS:
-        return "pdf"
-    return None
+    kinds = (("text", TEXT_EXTENSIONS, TEXT_CONTENT_TYPES), ("docx", DOCX_EXTENSIONS, DOCX_CONTENT_TYPES), ("pdf", PDF_EXTENSIONS, PDF_CONTENT_TYPES))
+    return next((kind for kind, extensions, _ in kinds if extension in extensions), None) or next((kind for kind, _, types in kinds if declared in types), None)
 
 
 def extract(filename: str, content_type: str, data: bytes) -> Extracted:
@@ -123,6 +119,8 @@ def extract(filename: str, content_type: str, data: bytes) -> Extracted:
 # ---- text -------------------------------------------------------------------
 
 def _extract_text(data: bytes) -> Extracted:
+    if data.startswith((b"%PDF-", b"PK\x03\x04")) or b"\x00" in data:
+        raise ExtractionError(422, "This is not a plain text file, whatever its name says. Upload the original document.")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:

@@ -211,6 +211,8 @@ def test_an_unknown_bucket_is_not_silently_unlimited():
         "member_request",
         # 21 Dec 2026: changing one's email mails a confirmation link to the address typed.
         "email_change",
+        # 25 Dec 2026: an administrator's connection test and Sprout Preview, which can call a paid model.
+        "provider_test", "sprout_preview",
     }
     for name, limit in LIMITS.items():
         assert limit.bucket == name, f"{name} declares itself as {limit.bucket}"
