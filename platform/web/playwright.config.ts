@@ -47,8 +47,11 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    // E2E_COLOR_SCHEME=dark: the visitor's device set to dark. Veye has no dark
-    // mode of its own; this proves a dark device changes nothing (25 Dec 2026).
+    // E2E_COLOR_SCHEME=dark: the visitor's device set to dark. Every account
+    // starts on Appearance → Match device (25 Dec 2026), so the whole suite
+    // then runs on the dark design: the member app, the console and the
+    // screens before sign-in (the marketing pages stay light). e2e/appearance
+    // .spec.ts covers choosing Light and Dark themselves.
     colorScheme: process.env.E2E_COLOR_SCHEME === "dark" ? "dark" : "light",
     video: "off",
   },
