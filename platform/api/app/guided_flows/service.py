@@ -32,7 +32,8 @@ from app.guided_flows.engine import (
     FlowDefinitionError, GuidedFlowDefinition,
 )
 from app.companion.providers.llm import DataClassification, classify_for
-from app.guided_flows.interpreter import interpret
+from app.companion.privacy import OutboundPrivacyFilter, known_identifiers_for
+from app.guided_flows.interpreter import Interpretation, interpret, is_a_question
 from app.guided_flows.member_state import MemberStateService
 from app.guided_flows.models import (
     SESSION_COMPLETED, SESSION_IN_PROGRESS, SESSION_PAUSED, SESSION_SKIPPED, STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_DRAFT,
@@ -214,8 +215,16 @@ class GuidedFlowService:
                     raise GuidedFlowError(422, "That is not one of the options for this step.")
             elif text is not None:
                 asked_at, asked = session.current_node, []
-                result = interpret(text, node.get("choices", []), provider=self.runtime.llm, classification=classify_for(principal),
-                                   may_ask=lambda: self._may_ask(principal, asked))
+                if kind == AI_TASK and is_a_question(text):
+                    result = Interpretation(None, "unclear")
+                else:
+                    # At a step where Sprout may be asked anything, a model is
+                    # not asked which option was meant and then asked again.
+                    result = interpret(text, node.get("choices", []), provider=None if kind == AI_TASK else self.runtime.llm,
+                                       classification=classify_for(principal), may_ask=lambda: self._may_ask(principal, asked),
+                                       scrub=OutboundPrivacyFilter(known_identifiers_for(principal)).scrub)
+                if result.choice_key is None and kind == AI_TASK and companion is not None:
+                    return self._heard(principal, key, text, companion, assessment)
                 if result.choice_key is None and (unsure or listed):
                     return self._heard(principal, key, text, companion, assessment)
                 if any(asked):

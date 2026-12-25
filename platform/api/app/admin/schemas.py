@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.companion.schemas import MessageOut
+from app.companion.schemas import MessageOut, SuggestedActionOut
 
 
 # ---- overview ----------------------------------------------------------------------------------
@@ -249,6 +249,10 @@ class SettingsOut(BaseModel):
     policy: PolicyOut
     member_data_scope_options: list[str]
     retrieval_scope_options: dict[str, str]
+    options: dict[str, bool]
+    option_labels: dict[str, str]
+    # Rules whose words may be added to and which cannot be removed or relaxed.
+    fixed_rules: list[str]
     updated_at: datetime
     updated_by: str | None
 
@@ -264,6 +268,8 @@ class SettingsIn(BaseModel):
     escalation_response: str = Field(min_length=1, max_length=1000)
     quick_prompts: list[QuickPromptIn] = Field(max_length=12)
     policy: PolicyOut
+    # Left out: as they were. A console from before the switches saves without them.
+    options: dict[str, bool] | None = None
 
 
 # ---- advanced ---------------------------------------------------------------------------------------------------
@@ -286,12 +292,20 @@ class TraceRowOut(BaseModel):
     feedback: str | None
     error_category: str | None
     exporters: str
+    is_synthetic: bool | None = None
 
 
 class AiMonitoringOut(BaseModel):
     window_days: int
+    # Whose turns these figures are of: all, members, or demo and test accounts.
+    whose: str
+    counts: dict[str, int]
     traces: int
     answered: int
+    # Meant to be answered, and not.
+    failed: int
+    # Written by the built-in stand-in, not by an AI model.
+    simulated: int
     average_latency_ms: int | None
     p95_latency_ms: int | None
     input_tokens: int
@@ -361,8 +375,82 @@ class SafetyAnalyticsOut(BaseModel):
     policy_version: str
 
 
+class ProviderCheckOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    category: str | None = None
+    explanation: str | None = None
+    latency_ms: int | None = None
+    simulated: bool = False
+
+
+class ProviderTestOut(BaseModel):
+    at: datetime
+    by: str
+    passed: bool
+    simulated: bool
+    checks: list[ProviderCheckOut]
+
+
+class ReadinessOut(BaseModel):
+    state: str
+    says: str
+    partly_simulated: bool
+    last: ProviderTestOut | None
+    last_success_at: datetime | None
+
+
+class PreviewChoiceOut(BaseModel):
+    key: str
+    label: str
+    describes: str = ""
+
+
+class PreviewOptionsOut(BaseModel):
+    personas: list[PreviewChoiceOut]
+    questions: list[PreviewChoiceOut]
+    # The provider here is outside VEYE and not cleared: typed words are refused.
+    typed_refused: bool
+    simulated: bool
+
+
+class PreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    persona: str = Field(max_length=40)
+    question: str | None = Field(default=None, max_length=40)
+    typed: str | None = Field(default=None, max_length=500)
+
+
+class PreviewSourceOut(BaseModel):
+    title: str
+    version: int
+    heading: str | None
+    score: float
+
+
+class PreviewOut(BaseModel):
+    reply: str
+    outcome: str
+    policy_outcome: str
+    policy_category: str | None
+    matched_rule: str | None
+    problem: str | None
+    sources: list[PreviewSourceOut]
+    actions: list[SuggestedActionOut]
+    given: list[str]
+    provider: str | None
+    model: str | None
+    simulated: bool
+    safety_result: str | None
+    latency_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+
+
 class ProviderStatusOut(BaseModel):
     environment: str
+    readiness: ReadinessOut
     auth_provider: dict
     email: dict
     llm: dict

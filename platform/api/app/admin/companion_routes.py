@@ -28,9 +28,9 @@ from app.assessments.repository import health_number_history
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal, require_admin
 from app.companion.models import CompanionConversation, CompanionFeedback, CompanionMessage, CompanionPolicyDecision
-from app.companion.policy import MEMBER_DATA_SCOPES, OUTCOME_ESCALATE, POLICY_VERSION
+from app.companion.policy import MEMBER_DATA_SCOPES, OUTCOME_ESCALATE, POLICY_VERSION, default_policy
 from app.companion.routes import message_out
-from app.companion.settings import get_or_create_settings
+from app.companion.settings import OPTIONS, get_or_create_settings, options_of
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
 from app.health_permission.service import HealthPermissionService
@@ -191,7 +191,7 @@ def conversation_detail(conversation_id: UUID, db: Session = Depends(get_db)) ->
         base = message_out(m)
         withheld = m.from_records and not shares
         if withheld:
-            base.content = WITHHELD_REPLY
+            base.content, base.actions = WITHHELD_REPLY, []
         messages.append(AdminMessageOut(**base.model_dump(), provider=m.provider, model=m.model, latency_ms=m.latency_ms,
                                         safety_result=m.safety_result, context_scopes=m.context_scopes if shares else [], trace_id=m.trace_id,
                                         policy_decision=_decision_out(m.policy_decision), withheld=withheld))
@@ -350,12 +350,49 @@ def review_feedback(feedback_id: UUID, principal: CurrentPrincipal = Depends(req
     return _feedback_row(db, fb, HealthPermissionService(db).sharing_member_ids())
 
 
+FIXED_RULES = tuple(rule["key"] for rule in default_policy()["prohibited"])
+
+
+def _words(keywords: list[str]) -> list[str]:
+    """As somebody typed them: trimmed, each once, and none that is empty or
+    would match everything."""
+    kept: dict[str, str] = {}
+    for word in (" ".join(k.split()) for k in keywords):
+        if word:
+            kept.setdefault(word.lower(), word)
+    return list(kept.values())
+
+
+def _policy_problem(policy: dict) -> str | None:
+    """The lists are the team's to extend. The rules themselves are not: what
+    is refused, and what is handed to a person, stays so whoever saves."""
+    rules = {rule["key"]: rule for rule in policy["prohibited"]}
+    for fixed in default_policy()["prohibited"]:
+        rule = rules.get(fixed["key"])
+        if rule is None or rule["action"] != fixed["action"]:
+            return f"'{fixed['label']}' is a safety rule: it cannot be removed or changed to another kind."
+        if not rule["keywords"]:
+            return f"'{fixed['label']}' needs at least one keyword."
+    for topic in policy["topics"]:
+        if topic["allowed"] and not topic["keywords"]:
+            return f"'{topic['label']}' needs at least one keyword, or switch the topic off."
+    return None
+
+
+def _with_fixed_rules(policy: dict) -> dict:
+    """A row that lost one, before losing one was refused, gets it back when
+    the settings are next saved."""
+    rules = list(policy.get("prohibited", []))
+    has = {rule["key"] for rule in rules}
+    return {**policy, "prohibited": rules + [rule for rule in default_policy()["prohibited"] if rule["key"] not in has]}
+
+
 def settings_out(row) -> SettingsOut:
     return SettingsOut(
         enabled=row.enabled, name=row.name, welcome=row.welcome, returning_welcome=row.returning_welcome,
         safe_response=row.safe_response, fallback=row.fallback, escalation_response=row.escalation_response,
-        quick_prompts=row.quick_prompts, policy=row.policy, member_data_scope_options=list(MEMBER_DATA_SCOPES),
-        retrieval_scope_options=dict(SCOPES), updated_at=row.updated_at, updated_by=row.updated_by,
+        quick_prompts=row.quick_prompts, policy=_with_fixed_rules(row.policy), member_data_scope_options=list(MEMBER_DATA_SCOPES),
+        retrieval_scope_options=dict(SCOPES), options=options_of(row), option_labels=dict(OPTIONS), fixed_rules=list(FIXED_RULES), updated_at=row.updated_at, updated_by=row.updated_by,
     )
 
 
@@ -371,6 +408,13 @@ def update_settings(payload: SettingsIn, principal: CurrentPrincipal = Depends(r
     row = get_or_create_settings(db)
     policy = payload.policy.model_dump()
     policy["version"] = policy.get("version") or POLICY_VERSION
+    for rule in (*policy["topics"], *policy["prohibited"]):
+        rule["keywords"] = _words(rule["keywords"])
+    if (problem := _policy_problem(policy)) is not None:
+        raise HTTPException(status_code=422, detail=problem)
+    unknown_options = set(payload.options or {}) - set(OPTIONS)
+    if unknown_options:
+        raise HTTPException(status_code=422, detail=f"Unknown options: {sorted(unknown_options)}")
     unknown_scopes = {s for t in policy["topics"] for s in t["member_data_scopes"]} - set(MEMBER_DATA_SCOPES)
     unknown_retrieval = {s for t in policy["topics"] for s in t["retrieval_scopes"]} - set(SCOPES)
     if unknown_scopes or unknown_retrieval:
@@ -381,9 +425,14 @@ def update_settings(payload: SettingsIn, principal: CurrentPrincipal = Depends(r
     row.safe_response, row.fallback, row.escalation_response = payload.safe_response, payload.fallback, payload.escalation_response
     row.quick_prompts = [p.model_dump() for p in payload.quick_prompts]
     row.policy = policy
+    before = options_of(row)
+    if payload.options is not None:
+        row.options = {**before, **payload.options}
+    switched = {key: value for key, value in options_of(row).items() if before[key] != value}
     row.updated_by = principal.display_name
     record_audit(db, principal, "settings.updated", "companion_settings", "1",
-                 {"changed": changed + ["quick_prompts", "policy"], "topics_allowed": [t["key"] for t in policy["topics"] if t["allowed"]]})
+                 {"changed": changed + ["quick_prompts", "policy"], "topics_allowed": [t["key"] for t in policy["topics"] if t["allowed"]]}
+                 | ({"options": switched} if switched else {}))
     db.commit()
     db.refresh(row)
     return settings_out(row)

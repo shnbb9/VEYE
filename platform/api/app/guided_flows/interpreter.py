@@ -47,14 +47,26 @@ def _normalise(text: str) -> str:
     return text
 
 
+_ASKS = re.compile(r"^(?:what|why|how|when|where|which|who|whose|can|could|do|does|did|is|are|am|should|would|will|may|tell|explain|show|help|i |i'm|im )\b|\?")
+
+
+def is_a_question(text: str) -> bool:
+    """At a step where Sprout may be asked: is this something to answer, rather
+    than the name of an option? "Food choices" picks one; "tell me about food
+    choices" does not."""
+    plain = " ".join((text or "").lower().replace("\u2019", "'").split())
+    return bool(_ASKS.search(plain)) or len(plain.split()) > 5
+
+
 def interpret(text: str, choices: list[dict], provider: LLMProvider | None = None, *,
               classification: DataClassification = DataClassification.REAL_MEMBER,
-              may_ask: Callable[[], bool] | None = None) -> Interpretation:
+              may_ask: Callable[[], bool] | None = None, scrub: Callable[[str], str] | None = None) -> Interpretation:
     """`classification` defaults to the conservative answer: this maps a
     member's own typed reply, and a caller that forgets to say whose it is
     should get the restrictive treatment, not the permissive one. `may_ask` is
     called when the words themselves did not decide it and a model is about to
-    be asked; if it says no, none is."""
+    be asked; if it says no, none is. `scrub` takes out what says who they
+    are before it goes to one."""
     keys = [c["key"] for c in choices]
     if not keys:
         return Interpretation(None, "unclear")
@@ -94,7 +106,7 @@ def interpret(text: str, choices: list[dict], provider: LLMProvider | None = Non
                     "Reply with the key only. If the reply does not clearly pick one option, reply UNCLEAR. Never invent an option.\n"
                     f"Options:\n{options}"),
             # The member's own words, so the member's own classification.
-            messages=(LLMMessage(role="user", content=text.strip()[:300]),), max_tokens=12, temperature=0.0,
+            messages=(LLMMessage(role="user", content=(scrub(text) if scrub else text).strip()[:300]),), max_tokens=12, temperature=0.0,
             metadata={"purpose": "guided_flow_choice"},
             client_content=False,   # an option's key and label, as the member sees them
             classification=classification,

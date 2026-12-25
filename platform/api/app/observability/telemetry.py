@@ -44,6 +44,8 @@ class CompanionTrace:
     error_category: str | None = None
     prompt: dict | None = None
     response_text: str | None = None
+    # Whose conversation it was: a demo or test account's, or a real person's.
+    synthetic: bool | None = None
     trace_id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
@@ -130,6 +132,7 @@ class DatabaseTraceExporter:
                 safety_result=payload["safety_result"], retrieval_count=len(payload.get("retrieved_sources", [])),
                 top_retrieval_score=(payload["retrieved_sources"][0]["score"] if payload.get("retrieved_sources") else None),
                 feedback=payload.get("feedback"), error_category=payload.get("error_category"),
+                is_synthetic=payload.get("synthetic"),
                 exporters=",".join(internal.get("exporters", [])), payload=payload,
             )
 
@@ -176,6 +179,7 @@ class TelemetryRecorder:
             "safety_result": trace.safety_result,
             "feedback": trace.feedback,
             "error_category": trace.error_category,
+            "synthetic": trace.synthetic,
         }
         if self.capture_content and (trace.prompt is not None or trace.response_text is not None):
             payload["content"] = {"prompt": trace.prompt, "response": trace.response_text, "capture": "development-only"}

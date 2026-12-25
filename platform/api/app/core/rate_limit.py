@@ -74,6 +74,9 @@ LIMITS = {
     "personal_tip": Limit("personal_tip", per_subject=20, window_minutes=60, per_address=100),
     # An administrator asking the model for a Daily Health tip now.
     "daily_tip_write": Limit("daily_tip_write", per_subject=30, window_minutes=60, per_address=60),
+    # An administrator trying Sprout out, and testing the provider behind it.
+    "sprout_preview": Limit("sprout_preview", per_subject=30, window_minutes=10, per_address=60),
+    "provider_test": Limit("provider_test", per_subject=10, window_minutes=60),
     # Somebody who may not be safe, and is over the limit above. Answered from
     # fixed words, so this is about rows and not about a model; past it they
     # are still given the words, in the refusal.

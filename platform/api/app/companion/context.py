@@ -167,6 +167,31 @@ class MemberContext(_Summary):
         return out
 
 
+class ApplicationState(_Summary):
+    """Where the member is in the application, which is not how they are.
+
+    `saved` says only whether something exists, never what it holds. It is
+    still theirs, so it is None unless they let Sprout use it. Food Choices is
+    not in the list they agreed to (sprout_permission/terms.py, INFORMATION):
+    it decides which button Veye shows and is never told to the model."""
+
+    returning: bool = False
+    intro_guide: Literal["not_started", "in_progress", "paused", "completed", "skipped"] | None = None
+    saved: dict[str, bool] | None = None
+
+    def lines(self, *, next_step: str | None = None) -> list[str]:
+        out = [f"- conversation: {'they have talked to you before' if self.returning else 'this is their first conversation with you'}"]
+        if self.intro_guide is not None:
+            out.append(f"- introduction guide: {self.intro_guide.replace('_', ' ')}")
+        if self.saved is not None:
+            names = {"has_health_number": "a Health Number", "has_meal_plan": "a meal plan", "has_diary_entry": "a Food Diary entry"}
+            have = [name for key, name in names.items() if self.saved.get(key)]
+            out.append(f"- saved so far: {', '.join(have) if have else 'nothing yet'}")
+            if next_step:
+                out.append(f"- a natural next step, if they ask what to do: {next_step}")
+        return out
+
+
 def _month(value: datetime) -> str:
     return value.strftime("%Y-%m")
 
@@ -191,6 +216,35 @@ class MemberContextService:
             return False
         # Agreed to earlier words, which said it was not covered: not covered.
         return SproutPermissionService(self.db).personalizes(principal.member_id, hold=hold, under=POLICY_VERSION if outside else None)
+
+    def application_state(self, principal: CurrentPrincipal, *, returning: bool, with_saved: bool) -> ApplicationState:
+        """`with_saved`: the question is one that it helps with. What a member
+        has done in Veye goes to an outside AI company on the same terms as
+        their health information, and not otherwise."""
+        from app.guided_flows.models import MemberGuidedFlowSession
+
+        if principal.member_id is None:
+            return ApplicationState(returning=returning)
+        outside = self.outside and classify_for(principal) is DataClassification.REAL_MEMBER
+        may = self.may_use(principal) if with_saved or outside else False
+        guide = None
+        if may or not outside:
+            session = (self.db.query(MemberGuidedFlowSession.status)
+                       .filter(MemberGuidedFlowSession.member_id == principal.member_id, MemberGuidedFlowSession.flow_key == "first_time_user")
+                       .order_by(MemberGuidedFlowSession.started_at.desc()).first())
+            guide = session.status if session is not None else "not_started"
+        return ApplicationState(returning=returning, intro_guide=guide, saved=self._saved(principal.member_id) if may and with_saved else None)
+
+    def _saved(self, member_id: UUID) -> dict[str, bool]:
+        from app.food.models import FoodDiaryEntry
+        from app.food_choices.models import has_food_choices
+
+        return {
+            "has_health_number": bool(health_number_history(self.db, member_id)),
+            "has_food_choices": has_food_choices(self.db, member_id),
+            "has_meal_plan": _meal_plan_counts(self.db, member_id, date.today())[0] > 0,
+            "has_diary_entry": self.db.query(FoodDiaryEntry.id).filter(FoodDiaryEntry.member_id == member_id).first() is not None,
+        }
 
     def build(self, principal: CurrentPrincipal, requested_scopes: list[str] | tuple[str, ...], decision: PolicyDecision) -> MemberContext:
         if not principal.is_member or principal.member_id is None:

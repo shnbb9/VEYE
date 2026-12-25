@@ -31,6 +31,23 @@ DEFAULT_QUICK_PROMPTS = [
 ]
 
 
+# What an administrator may switch, each on unless it was switched off. None of
+# them reaches the safety rules, what may be answered, or the member's consent:
+# those are not options.
+OPTIONS: dict[str, str] = {
+    "feature_recommendations": "Point members to the part of Veye that helps with their question",
+    "suggested_actions": "Show buttons under a reply that open that part of Veye",
+    "onboarding_guidance": "Offer new members a next step and the introduction guide",
+    "progress_encouragement": "Acknowledge progress that is in the member's own results, when they have allowed Sprout to use them",
+    "show_sources": "Show members which approved source a reply came from",
+}
+
+
+def options_of(row: CompanionSettings) -> dict[str, bool]:
+    stored = row.options or {}
+    return {key: bool(stored.get(key, True)) for key in OPTIONS}
+
+
 def get_or_create_settings(db: Session) -> CompanionSettings:
     row = db.get(CompanionSettings, 1)
     if row is None:
