@@ -57,7 +57,7 @@ export default function RetrievalDiagnosticsPage() {
             </div>
             <div className="card__body row gap-2 wrap" style={{ paddingTop: 0 }}>
               <span className="t-support">Or one of Veye&rsquo;s own questions:</span>
-              {data.samples.map((s) => <button key={s.key} className="btn btn--ghost btn--sm" type="button" disabled={busy} onClick={() => void sample(s.key, s.question)}>{s.question}</button>)}
+              {data.samples.map((s) => <button key={s.key} className="btn btn--ghost btn--sm btn--wrap" type="button" disabled={busy} onClick={() => void sample(s.key, s.question)}>{s.question}</button>)}
             </div>
             {hits && (
               <div className="card__body card__body--flush">
