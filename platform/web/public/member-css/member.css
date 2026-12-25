@@ -114,6 +114,9 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 .msg-note a { color: #446514; text-decoration: underline; }
 .chat-error { margin: 8px 0; font-family: 'Nunito Sans', sans-serif; font-size: 13px; color: var(--notify-red); }
 /* Provenance stays collapsed: one small "Sources · N" control, no inline citations. */
+/* Buttons under a reply: the parts of Veye it is about. They wrap, and are a thumb high. */
+.msg-suggested { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.msg-suggested .qr-btn { min-height: 40px; }
 .msg-sources { margin-top: 6px; }
 .msg-sources__toggle { padding-left: 0; }
 .msg-sources__list { list-style: none; margin: 4px 0 0; padding: 8px 12px; background: #fff; border: 1px solid var(--border-soft);

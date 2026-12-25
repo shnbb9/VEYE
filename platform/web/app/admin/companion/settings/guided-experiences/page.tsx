@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ask } from "@/components/confirm-dialog";
 import { Icon, PageHead, fmtDate } from "@/components/admin/admin-chrome";
 import {
   activateGuidedFlow, deactivateGuidedFlow, getGuidedFlow, listGuidedFlows,
@@ -15,9 +16,11 @@ import {
 
 const ACTION_LABEL: Record<string, string> = {
   OPEN_DASHBOARD: "Opens the Dashboard", OPEN_PROGRESS: "Opens My Progress", OPEN_FOOD_CHOICES: "Opens Food Choices",
-  OPEN_MEAL_PLANNING: "Opens Meal Planning", OPEN_COMPANION: "Opens Sprout", OPEN_TRACKER: "Opens the tracker", START_FLOW: "Starts the guided experience",
+  OPEN_MEAL_PLANNING: "Opens Meal Planning", OPEN_COMPANION: "Opens Sprout", OPEN_FOOD_DIARY: "Opens the Food Diary",
+  OPEN_MOOD: "Opens the Mood Tracker", OPEN_SUPPLEMENTS: "Opens Supplements", OPEN_FITNESS: "Opens Fitness", OPEN_RESOURCES: "Opens Resources",
+  OPEN_PRIVACY_SETTINGS: "Opens the member's privacy choices", OPEN_TRACKER: "Opens the tracker", START_FLOW: "Starts the guided experience",
 };
-const TRACKER_LABEL: Record<string, string> = { blood_markers: "Blood Test Markers", body_composition: "BMI Analysis", health_assessment: "Health Assessment", simple_quiz: "Simple Quiz" };
+const TRACKER_LABEL: Record<string, string> = { health_number: "Health Number", blood_markers: "Blood Test Markers", body_composition: "BMI Analysis", health_assessment: "Health Assessment", simple_quiz: "Simple Quiz" };
 const STATE_LABEL: Record<string, string> = {
   has_blood_markers: "the member has saved Blood Test Markers", has_body_composition: "the member has a saved BMI analysis",
   has_health_number: "the member has a Health Number", has_health_assessment: "the member has completed the Health Assessment",
@@ -37,6 +40,10 @@ export default function GuidedExperiencesPage() {
   useEffect(() => { void load(); }, []);
 
   async function transition(version: GuidedFlowVersion, action: "activate" | "deactivate") {
+    const replaces = groups?.find((group) => group.key === version.key)?.active_version;
+    if (!(await ask(action === "activate"
+      ? { title: `Activate ${version.title} v${version.version}?`, text: `Members who start this guide from now on get version ${version.version}${replaces ? ` instead of version ${replaces}, which is archived and cannot be activated again` : ""}. Members already in it finish the version they started.`, confirm: "Activate" }
+      : { title: `Deactivate ${version.title} v${version.version}?`, text: "Members can no longer start this guide, and it is not offered to new members. Members already in it can finish.", confirm: "Deactivate" }))) return;
     setBusy(version.id); setError("");
     try {
       await (action === "activate" ? activateGuidedFlow(version.id) : deactivateGuidedFlow(version.id));
@@ -156,7 +163,7 @@ function FlowPreview({ definition, showDetails }: { definition: GuidedFlowDefini
         const ids = order.filter((id) => definition.nodes[id].section === section.key);
         return (
           <section key={section.key} className="flow-section">
-            <h3 className="card__title" style={{ fontSize: 16, marginBottom: 6 }}>{section.title}{section.kind === "ai" ? <span className="tag" style={{ marginLeft: 8 }}>AI — not yet specified</span> : null}</h3>
+            <h3 className="card__title" style={{ fontSize: 16, marginBottom: 6 }}>{section.title}{section.kind === "ai" ? <span className="tag" style={{ marginLeft: 8 }}>Not connected in this version</span> : null}</h3>
             <ol className="flow-steps" style={{ margin: 0, paddingLeft: 20 }}>
               {ids.map((id) => {
                 const node = definition.nodes[id];
@@ -204,7 +211,7 @@ function labelForType(type: string): string {
     case "MESSAGE": return "Sprout says";
     case "NAVIGATION": return "Takes the member to";
     case "CHECK_MEMBER_STATE": return "Checks";
-    case "AI_TASK": return "AI (not built yet)";
+    case "AI_TASK": return "Question, and the member may ask Sprout";
     case "COMPLETE": return "Finish";
     case "KNOWLEDGE": return "Approved knowledge";
     default: return type;

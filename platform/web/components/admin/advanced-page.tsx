@@ -32,7 +32,7 @@ export function TraceTable({ rows, caption }: { rows: TraceRow[]; caption: strin
           {rows.map((row) => (
             <tr key={row.trace_id}>
               <td className="t-nowrap">{fmtDate(row.created_at)}</td>
-              <td className="mono">{row.member_ref}</td>
+              <td className="mono">{row.member_ref}{row.is_synthetic ? <span className="t-support"> · test</span> : null}</td>
               <td>{row.provider ? `${row.provider}${row.model ? ` · ${row.model}` : ""}` : "—"}</td>
               <td className="t-num">{row.provider ? `${row.latency_ms} ms` : "—"}</td>
               <td className="t-num">{row.input_tokens != null ? `${row.input_tokens} / ${row.output_tokens ?? 0}` : "—"}</td>
