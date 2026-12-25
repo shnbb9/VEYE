@@ -9,7 +9,9 @@ import { ScreenStyles } from "@/components/screen-styles";
    The stylesheet is the prototype's own file served from /auth-css. */
 
 const AUTH_FONTS = "https://fonts.googleapis.com/css2?family=Teachers:wght@400;500;600;700&display=swap";
-const AUTH_SHEETS = ["/onboarding-css/tokens.css", "/onboarding-css/base.css", "/auth-css/auth.css", "/auth-css/auth-app.css"];
+// The dark sheet is generated from these (theme/build.mjs) and applies only
+// under html[data-theme="dark"]; the approved sheets are untouched.
+const AUTH_SHEETS = ["/onboarding-css/tokens.css", "/onboarding-css/base.css", "/auth-css/auth.css", "/auth-css/auth-app.css", "/theme/entry-dark.css?v=1"];
 
 export function AuthFrame({ photo, children }: { photo: "login" | "signup"; children: ReactNode }) {
   return (
