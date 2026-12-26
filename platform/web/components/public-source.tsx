@@ -58,6 +58,22 @@ function faqMarkup(entries: { key: string; category: string | null; title: strin
 
 const ASK_ROW = `<div class="help-ask__row"><input class="help-ask__input" id="helpAskInput" type="text" placeholder="Type your question&hellip;" autocomplete="off"><input class="help-ask__input help-ask__email" id="helpAskEmail" type="email" placeholder="Your email (optional, so we can reply)" autocomplete="email"><button type="button" class="help-ask__submit" id="helpAskSubmit">Submit</button></div>`;
 
+/* The Privacy Policy and Terms as published from the console
+   (api/app/policies/legal.py). The HTML is the API's own rendering of a
+   validated tree with every text node escaped; no submitted markup reaches it.
+   Nothing published, or the API unreachable: the page keeps its built-in words. */
+async function publishedLegal(page: "privacy" | "terms"): Promise<{ title: string; html: string } | null> {
+  const base = (process.env.VEYE_INTERNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+  if (!base) return null;
+  try {
+    const response = await fetch(`${base}/api/v1/legal/${page}`, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return null;
+    return (await response.json()) as { title: string; html: string };
+  } catch {
+    return null;
+  }
+}
+
 async function sourceMarkup(page: PublicPage) {
   const file = path.join(process.cwd(), "content", "public", sourceFile[page]);
   const raw = fs.readFileSync(file, "utf8");
@@ -72,6 +88,15 @@ async function sourceMarkup(page: PublicPage) {
     ${body.slice(end)}`;
     }
     body = body.replace(/<div class="help-ask__row">[\s\S]*?<\/div>/i, ASK_ROW);
+  }
+  if (page === "privacy" || page === "terms") {
+    const published = await publishedLegal(page);
+    const start = body.indexOf('<div class="terms">');
+    const end = start === -1 ? -1 : body.indexOf("</div>", start);
+    if (published && start !== -1 && end !== -1) {
+      body = `${body.slice(0, start)}<div class="terms" data-source="published">${published.html}${body.slice(end)}`;
+      if (page === "privacy") body = body.replace(/(<div class="privacy-head">\s*<h1>)[\s\S]*?(<\/h1>)/i, (_m, open: string, close: string) => `${open}${escapeHtml(published.title)}${close}`);
+    }
   }
   // A page may carry its own <style> block in <head> (privacy.html styles its
   // typographic title there); keep it with the page markup.

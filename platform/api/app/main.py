@@ -39,6 +39,7 @@ from app.members.routes import router as member_account_router
 from app.mood.routes import router as mood_router
 from app.product_settings.routes import admin_router as admin_settings_router, public_router as settings_router
 from app.product_settings.seasonal import admin_router as admin_seasonal_router, public_router as seasonal_router
+from app.policies.legal import admin_router as admin_legal_router, public_router as legal_router
 from app.requests.routes import (
     admin_router as admin_requests_router,
     member_router as member_requests_router,
@@ -235,6 +236,8 @@ app.include_router(settings_router)
 app.include_router(admin_settings_router)
 app.include_router(seasonal_router)
 app.include_router(admin_seasonal_router)
+app.include_router(legal_router)
+app.include_router(admin_legal_router)
 app.include_router(admin_qa_router)
 app.include_router(prospects_router)
 app.include_router(member_saved_results_router)
