@@ -17,9 +17,45 @@ const ACTIVE = [["any", "Any time"], ["week", "This week"], ["month", "This mont
 const ARCHIVED = [["exclude", "Active members"], ["include", "Include archived"], ["only", "Archived only"]] as const;
 const WITHIN = [["", "Result at any time"], ["30", "Result in the last 30 days"], ["90", "Result in the last 90 days"], ["365", "Result in the last year"]] as const;
 
+// The list's search, filters, sort and page live in the address, so Back from
+// a member, a reload or a shared link finds the list as it was (human test C8,
+// 26 Dec 2026). Read once after mount: the server render and the first client
+// render stay the same.
+const NUMERIC: (keyof MembersQuery)[] = ["result_within", "page", "page_size"];
+function fromAddress(defaults: MembersQuery): Partial<MembersQuery> {
+  const params = new URLSearchParams(window.location.search);
+  const patch: Record<string, string | number> = {};
+  for (const key of Object.keys(defaults) as (keyof MembersQuery)[]) {
+    const raw = params.get(key);
+    if (raw === null || raw === "" || raw.length > 120) continue;
+    if (NUMERIC.includes(key)) { const n = Number(raw); if (Number.isInteger(n) && n > 0) patch[key] = n; }
+    else patch[key] = raw;
+  }
+  if (params.get("result_within")) { const n = Number(params.get("result_within")); if (Number.isInteger(n) && n > 0) patch.result_within = n; }
+  return patch as Partial<MembersQuery>;
+}
+function toAddress(query: MembersQuery, defaults: MembersQuery): void {
+  const params = new URLSearchParams(window.location.search);
+  for (const key of new Set([...Object.keys(defaults), ...Object.keys(query)]) as Set<keyof MembersQuery>) {
+    const value = query[key];
+    if (value === undefined || value === null || value === "" || value === defaults[key]) params.delete(key);
+    else params.set(key, String(value));
+  }
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, "", next);
+}
+
 export function useMembers(initial: MembersQuery) {
   const first = useRef(initial);
   const [query, setQuery] = useState<MembersQuery>(initial);
+  const [placed, setPlaced] = useState(false);
+  useEffect(() => {
+    const patch = fromAddress(first.current);
+    if (Object.keys(patch).length) setQuery((current) => ({ ...current, ...patch }));
+    setPlaced(true);
+  }, []);
+  useEffect(() => { if (placed) toAddress(query, first.current); }, [query, placed]);
   const [page, setPage] = useState<MembersPage | null>(null);
   const [error, setError] = useState("");
   // Rows shown while a new search loads are the previous answer: marked as
@@ -27,6 +63,7 @@ export function useMembers(initial: MembersQuery) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!placed) return;
     let live = true;
     setLoading(true);
     const timer = setTimeout(() => {
@@ -36,7 +73,7 @@ export function useMembers(initial: MembersQuery) {
         .finally(() => { if (live) setLoading(false); });
     }, query.q ? 200 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [query]);
+  }, [query, placed]);
 
   const set = useCallback((patch: Partial<MembersQuery>) => setQuery((current) => ({ ...current, ...patch, page: patch.page ?? 1 })), []);
   const clear = useCallback(() => setQuery(first.current), []);
