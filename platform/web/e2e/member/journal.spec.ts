@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { freshMember } from "../fixtures/accounts";
-import { expectMemberDashboard, memberApi, open, signUpMember } from "../fixtures/helpers";
+import { confirmDialog, expectMemberDashboard, memberApi, open, signUpMember } from "../fixtures/helpers";
 
 /* Mood Tracker and Food Diary as a member uses them: log, edit, remove; the
    header figures follow the client's Balance formula; the dashboard Mood card
@@ -75,6 +75,7 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     if (await page.locator(`.cal-day[data-date="${yesterday}"]`).count() === 0) await page.getByRole("button", { name: "Previous month" }).click();
     await page.locator(`.cal-day[data-date="${yesterday}"]`).click();
     await page.getByRole("button", { name: "Remove" }).click();
+    await confirmDialog(page);
     await expect(page.getByTestId("mood-day-detail")).toContainText("Nothing logged for this day");
     await expect(page.getByTestId("mood-balance")).toHaveText("100%");
   });
@@ -160,6 +161,7 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
 
     // Remove one.
     await meals.locator(".fdx-meal").last().getByRole("button", { name: "Remove" }).click();
+    await confirmDialog(page);
     await expect(meals.locator(".fdx-meal")).toHaveCount(1);
     const stored = await memberApi<{ meals: { description: string; feelings: string[] }[] }>(page, `/api/v1/members/me/food-diary?date=${await page.locator("#fdxDate").inputValue()}`);
     expect(stored.meals).toHaveLength(1);

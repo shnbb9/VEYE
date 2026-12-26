@@ -402,6 +402,8 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
           <label>Confirm new password
             <input type="password" autoComplete="new-password" required value={passwords.confirm}
                    onChange={(e) => { const v = e.target.value; setPasswords((c) => ({ ...c, confirm: v })); }} data-testid="password-confirm" /></label>
+          {/* Beside the button that was pressed, not below the card (human test, 26 Dec 2026). */}
+          {note && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role={note.tone === "error" ? "alert" : "status"} data-testid="security-note">{note.text}</p>}
           <div className="settings-profile-actions settings-profile-actions--form">
             <button className="settings-save" type="submit" disabled={busy === "password"} data-testid="password-save">
               {busy === "password" ? "Saving…" : "Save new password"}
@@ -482,7 +484,7 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
 
       {/* The approved destination for a member sign-out is the public site. */}
       <button className="settings-outline" type="button" onClick={() => void session.signOut("member", "/")}>Sign out <span aria-hidden="true">&rarr;</span></button>
-      {note && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role="status" data-testid="security-note">{note.text}</p>}
+      {note && open !== "password" && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role="status" data-testid="security-note">{note.text}</p>}
       <div className="settings-link-row"><Link className="settings-link" href="/privacy">Privacy</Link><Link className="settings-link" href="/terms">Terms</Link></div>
     </section>
   );

@@ -380,7 +380,13 @@ function FoodDiary() {
     finally { busy.current = false; setActing(null); }
   }
 
-  const remove = (meal: Meal) => act(`remove:${meal.id}`, async () => {
+  const remove = async (meal: Meal) => {
+    // Remove sits beside Edit: a mis-tap must not delete a meal and its photo (human test, 26 Dec 2026).
+    if (!(await ask({ title: "Remove this meal?", text: meal.photo_version ? "The meal and its photo are deleted." : "The meal is deleted.",
+      confirm: "Remove meal", cancel: "Keep it", danger: true }))) return;
+    return removeNow(meal);
+  };
+  const removeNow = (meal: Meal) => act(`remove:${meal.id}`, async () => {
     show(await removeMeal(meal.id));
     if (editing === meal.id) { stopEditing(); clearForm(); }
     toast.flash("Meal removed");

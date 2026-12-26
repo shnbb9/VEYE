@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ask } from "@/components/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
@@ -344,6 +345,11 @@ function CompanionView() {
   }
 
   async function clear() {
+    // A whole conversation goes from view at one press: ask first (human test, 26 Dec 2026).
+    if (rows.length && !(await ask({
+      title: "Start a new conversation?",
+      text: "This conversation is put away and Sprout starts fresh. You will not see these messages here again.",
+      confirm: "Start a new conversation", cancel: "Keep this one" }))) return;
     try {
       const conversation = await clearConversation();
       setRows([]);

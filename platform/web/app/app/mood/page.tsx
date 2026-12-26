@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ask } from "@/components/confirm-dialog";
 import { useToast } from "@/components/member/member-chrome";
 import { useModalDialog } from "@/components/use-modal-dialog";
 import { ModalPortal } from "@/components/member/modal-portal";
@@ -86,6 +87,8 @@ export default function MoodPage() {
   }
 
   async function remove(dateKey: string) {
+    if (!(await ask({ title: "Remove this day's mood?", text: "The mood and its note for this day are deleted.",
+      confirm: "Remove mood", cancel: "Keep it", danger: true }))) return;
     try {
       await removeMood(dateKey);
       await load();

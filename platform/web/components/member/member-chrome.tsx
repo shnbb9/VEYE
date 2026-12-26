@@ -37,7 +37,8 @@ function useToastState(): ToastApi {
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (!message) return;
-    const timer = setTimeout(() => setMessage(""), 1800);
+    // Long enough to read: a long note or an error was gone in 1.8 s (human test, 26 Dec 2026).
+    const timer = setTimeout(() => setMessage(""), Math.min(9000, Math.max(2400, message.length * 50)));
     return () => clearTimeout(timer);
   }, [message]);
   return { message, flash: setMessage };
@@ -65,9 +66,9 @@ function Toast({ message }: { message: string }) {
       role="status"
       aria-live="polite"
       style={{
-        position: "fixed", bottom: 24, right: 24, background: "var(--brand-green)", color: "white",
+        position: "fixed", bottom: 24, right: 16, maxWidth: "min(420px, calc(100vw - 32px))", background: "#446514", color: "white",
         padding: "10px 18px", borderRadius: 8, fontFamily: "Nunito Sans, sans-serif", fontSize: 13,
-        fontWeight: 700, boxShadow: "0 10px 24px rgba(141,196,18,0.36)", zIndex: 300,
+        fontWeight: 700, lineHeight: 1.4, boxShadow: "0 10px 24px rgba(56,76,12,0.28)", zIndex: 300,
         opacity: message ? 1 : 0, transform: message ? "none" : "translateY(6px)",
         transition: "opacity .18s ease, transform .18s ease", pointerEvents: "none",
       }}
