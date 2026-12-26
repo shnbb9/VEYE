@@ -183,7 +183,7 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Veye-Csrf"],
+    allow_headers=["Content-Type", "Authorization", "X-Veye-Csrf", "X-Veye-Expected-Updated-At"],
 )
 app.include_router(auth_router)
 app.include_router(health_number_router)

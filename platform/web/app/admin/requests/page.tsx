@@ -97,6 +97,7 @@ function Requests() {
   useEffect(() => { load(); }, [load]);
 
   const item = page?.rows.find((r) => r.id === selected) ?? null;
+  const noteChanged = item !== null && note.trim() !== (item.resolution_note ?? "").trim() && note.trim() !== "";
   useEffect(() => { setNote(item?.resolution_note ?? ""); }, [item?.id, item?.resolution_note]);
   // A half-typed reply belongs to the request it was typed on, not to whatever
   // is selected next: each request keeps its own draft in this tab, which also
@@ -109,6 +110,13 @@ function Requests() {
    *  discards that reply. */
   async function choose(id: string) {
     if (id === selected) return;
+    // An internal note typed and not saved is asked about too (human test, 26 Dec 2026).
+    if (noteChanged && !(await ask({
+      title: "Discard this note?", text: "The internal note you typed on this request has not been saved.",
+      confirm: "Discard note", cancel: "Keep writing", danger: true }))) {
+      document.getElementById("rqNote")?.focus();
+      return;
+    }
     if (item?.email && reply.trim() && !(await ask({
       title: "Discard this reply?", text: `What you wrote to ${item.email} has not been sent.`,
       confirm: "Discard reply", cancel: "Keep writing", danger: true }))) {
@@ -320,12 +328,15 @@ function Requests() {
                 </div>
                 <div className="notice notice--quiet"><Icon name="info" size={18} /><div>The reply above is emailed to the person; the internal note is not — it stays in the console for whoever opens this request next.</div></div>
               </div>
+              {/* Said where the button was pressed, not only at the top of the page (human test, 26 Dec 2026). */}
+              {error && <p className="errorbar" role="alert" style={{ margin: "0 16px 8px" }} data-testid="request-action-error">{error}</p>}
               <div className="card__foot">
                 {item.email && <button className="btn btn--primary btn--sm" type="button" disabled={busy || reply.trim().length < 2} onClick={() => void send()} data-testid="request-send-reply">{busy ? "Sending…" : "Send reply"}</button>}
                 {item.status !== "in_progress" && item.status !== "resolved" && <button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => move("in_progress")} data-testid="request-progress">Mark in progress</button>}
                 {item.status !== "resolved" && <button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => move("resolved")} data-testid="request-resolve">Resolve</button>}
                 {item.status === "resolved" && <button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => move("new")} data-testid="request-reopen">Reopen</button>}
-                {item.status === "in_progress" && <button className="btn btn--ghost btn--sm" type="button" disabled={busy} onClick={() => move("in_progress")}>Save note</button>}
+                {/* Any request can keep a note, without changing its status (human test, 26 Dec 2026). */}
+                {(noteChanged || item.status === "in_progress") && <button className="btn btn--ghost btn--sm" type="button" disabled={busy || !noteChanged} onClick={() => move(item.status)} data-testid="request-save-note">Save note</button>}
               </div>
             </>
           )}

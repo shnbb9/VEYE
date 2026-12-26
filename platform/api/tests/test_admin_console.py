@@ -286,3 +286,27 @@ def test_a_member_row_without_an_account_is_counted_by_neither(admin_client):
                 db.commit()
         finally:
             db.close()
+
+
+def test_two_administrators_on_one_entry_the_second_save_is_refused_not_an_overwrite(admin_client):
+    """Human test (26 Dec 2026): tab 2 saved over tab 1's words without a word."""
+    body = {"group": "help_faq", "key": "two_tabs", "category": "Using the Platform", "title": "Two tabs", "body": "Start", "display_order": 98}
+    created = admin_client.post("/api/v1/admin/content/entries", json=body)
+    assert created.status_code == 201, created.text
+    entry = created.json()
+    opened = entry["updated_at"]                      # both tabs open the same version
+
+    first = admin_client.put(f"/api/v1/admin/content/entries/{entry['id']}", json={**body, "body": "ONE"},
+                             headers={"X-Veye-Expected-Updated-At": opened})
+    assert first.status_code == 200, first.text
+    second = admin_client.put(f"/api/v1/admin/content/entries/{entry['id']}", json={**body, "body": "TWO"},
+                              headers={"X-Veye-Expected-Updated-At": opened})
+    assert second.status_code == 409 and "after you opened it" in second.json()["detail"]
+    listed = admin_client.get("/api/v1/admin/content/entries", params={"group": "help_faq"}).json()
+    assert next(e for e in listed if e["id"] == entry["id"])["body"] == "ONE"
+
+    # Reloaded first, the save goes through.
+    fresh = first.json()["updated_at"]
+    third = admin_client.put(f"/api/v1/admin/content/entries/{entry['id']}", json={**body, "body": "TWO"},
+                             headers={"X-Veye-Expected-Updated-At": fresh})
+    assert third.status_code == 200 and third.json()["body"] == "TWO"

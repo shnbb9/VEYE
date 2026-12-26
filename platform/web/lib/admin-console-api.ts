@@ -418,7 +418,13 @@ export type ContentGroupSummary = { group: ContentGroup; label: string; total: n
 export const getContentSummary = () => apiJson<ContentGroupSummary[]>(`${CONSOLE}/content/summary`);
 export const listContentEntries = (group?: ContentGroup, status?: string) => apiJson<ContentEntry[]>(`${CONSOLE}/content/entries${query({ group, status })}`);
 export const createContentEntry = (input: ContentEntryInput) => postJson<ContentEntry>(`${CONSOLE}/content/entries`, input);
-export const updateContentEntry = (id: string, input: ContentEntryInput) => postJson<ContentEntry>(`${CONSOLE}/content/entries/${id}`, input, "PUT");
+/** `openedAt`: when the entry the editor opened was last saved. If somebody
+ *  has saved it since, the API refuses rather than overwrite their words. */
+export const updateContentEntry = (id: string, input: ContentEntryInput, openedAt?: string) =>
+  apiJson<ContentEntry>(`${CONSOLE}/content/entries/${id}`, {
+    method: "PUT", body: JSON.stringify(input),
+    headers: { "Content-Type": "application/json", ...(openedAt ? { "X-Veye-Expected-Updated-At": openedAt } : {}) },
+  });
 export const transitionContentEntry = (id: string, action: LifecycleAction) => postJson<ContentEntry>(`${CONSOLE}/content/entries/${id}/${action}`, {});
 
 /* ---- Administrators ------------------------------------------------------

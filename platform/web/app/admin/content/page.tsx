@@ -74,7 +74,7 @@ function Content() {
     if (form.key.length < 2) { setFormError("Give the entry a key (letters, numbers, underscores)."); return; }
     setBusy(true); setFormError("");
     try {
-      const saved = editing.entry ? await updateContentEntry(editing.entry.id, form) : await createContentEntry(form);
+      const saved = editing.entry ? await updateContentEntry(editing.entry.id, form, editing.entry.updated_at) : await createContentEntry(form);
       // Show the server's row at once (the list refresh follows) so the table
       // never lags the save.
       setEntries((current) => current

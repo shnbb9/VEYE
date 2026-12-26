@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -152,10 +152,30 @@ def create_entry(payload: ContentEntryIn, principal: CurrentPrincipal = Depends(
     return entry_out(entry)
 
 
+def _saved_since(entry: ContentEntry, expected: str | None) -> bool:
+    """The editor says when the entry it opened was last saved. A later save by
+    somebody else means this one would overwrite words nobody here has seen."""
+    if not expected:
+        return False
+    try:
+        seen = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    current = entry.updated_at if entry.updated_at.tzinfo else entry.updated_at.replace(tzinfo=timezone.utc)
+    seen = seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)
+    return abs((current - seen).total_seconds()) > 0.001
+
+
 @admin_router.put("/entries/{entry_id}", response_model=ContentEntryOut)
 def update_entry(entry_id: UUID, payload: ContentEntryIn, principal: CurrentPrincipal = Depends(require_admin),
-                 db: Session = Depends(get_db)) -> ContentEntryOut:
+                 db: Session = Depends(get_db),
+                 expected: str | None = Header(default=None, alias="X-Veye-Expected-Updated-At")) -> ContentEntryOut:
     entry = _get(db, entry_id)
+    # Two administrators on one entry: the second save is refused, never a
+    # silent overwrite (human test, 26 Dec 2026).
+    if _saved_since(entry, expected):
+        raise HTTPException(status_code=409, detail=f"{entry.updated_by or 'Somebody'} saved this entry after you opened it. "
+                            "Copy your changes, reload the entry, and apply them again.")
     if entry.status == STATUS_ARCHIVED:
         raise HTTPException(status_code=409, detail="Archived content is read-only. Restore it to a draft first.")
     clash = db.query(ContentEntry).filter(ContentEntry.group == payload.group, ContentEntry.key == payload.key,
