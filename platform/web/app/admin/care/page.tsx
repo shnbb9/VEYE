@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { ask } from "@/components/confirm-dialog";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
 import { Drawer, Field } from "@/components/admin/drawer";
@@ -54,6 +55,7 @@ function CareStudio() {
   const summaryFor = summary?.find((s) => s.kind === kind);
 
   async function act(item: CareItem, action: LifecycleAction) {
+    if (!(await confirmed(item.title, action))) return;
     setBusy(true); setError("");
     try {
       const saved = await transitionCareItem(item.id, action);
@@ -162,4 +164,11 @@ function CareStudio() {
       )}
     </div>
   );
+}
+
+/** Unpublishing or archiving takes words away from members: ask first, as Knowledge Sources and the Fitness library do (human test, 26 Dec 2026). */
+async function confirmed(title: string, action: string): Promise<boolean> {
+  if (action === "unpublish") return ask({ title: `Unpublish "${title}"?`, text: "Members stop seeing it. You can publish it again.", confirm: "Unpublish", cancel: "Keep it published" });
+  if (action === "archive") return ask({ title: `Archive "${title}"?`, text: "It is taken out of use and kept read-only. You can restore it to a draft.", confirm: "Archive", cancel: "Keep it", danger: true });
+  return true;
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN, ADITYA } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, memberSignIn, open } from "../fixtures/helpers";
+import { adminSignIn, expectAdminHome, memberSignIn, open, confirmDialog } from "../fixtures/helpers";
 
 /* The Daily Health tip switch (owner, 22 Dec 2026). Locally the writer is the
    built-in stand-in, which offers a few fixed tips; what is under test is the
@@ -70,9 +70,10 @@ test("AI drafts the daily tip, the team publishes it, and only then members see 
     await page.locator("#ce-body").fill(originalBody);
     await page.getByTestId("content-save").click();
     await expect(page.getByTestId("content-save")).toHaveCount(0);
-    if (originalStatus !== "Published") await tipRow(page).getByRole("button", { name: "Unpublish" }).click();
+    if (originalStatus !== "Published") { await tipRow(page).getByRole("button", { name: "Unpublish" }).click(); await confirmDialog(page); }
     await expect(tipRow(page).locator(".chip")).toHaveText(originalStatus);
   } else {
     await tipRow(page).getByRole("button", { name: "Archive" }).click();
+    await confirmDialog(page);
   }
 });

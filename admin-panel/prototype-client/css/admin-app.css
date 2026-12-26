@@ -175,3 +175,11 @@ button.kpi--button[aria-pressed="true"] { border-color: var(--green-deep, #44651
   .modeswitch--wrap { display: flex; flex-wrap: wrap; border-radius: var(--r-field); }
 }
 .modeswitch--keep { flex: 0 0 auto; }
+
+/* Human test (26 Dec 2026): a 120-character name ran off the top bar and over
+   Home's links. The name keeps to one line (full name on hover); the greeting
+   wraps. In the icon-only rail the Phase 2 tag was clipped: the icon's own
+   title says it instead. */
+.who__name { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lead h2 { overflow-wrap: anywhere; }
+@media (max-width: 1024px) { .nav-link .p2 { display: none; } }

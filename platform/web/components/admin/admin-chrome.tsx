@@ -183,7 +183,7 @@ function AdminFrame({ children }: { children: ReactNode }) {
                 {account?.photo_version
                   ? <span className="avatar avatar--photo" data-testid="admin-chrome-photo"><img src={myConsolePhotoUrl(account.photo_version)} alt="" crossOrigin="use-credentials" /></span>
                   : <span className="avatar">{initials}</span>}
-                <span className="who__text"><span className="who__name">{account?.first_name} {account?.last_name}</span><span className="who__role">Administrator</span></span>
+                <span className="who__text"><span className="who__name" title={`${account?.first_name ?? ""} ${account?.last_name ?? ""}`.trim()}>{account?.first_name} {account?.last_name}</span><span className="who__role">Administrator</span></span>
               </Link>
             </div>
           </header>

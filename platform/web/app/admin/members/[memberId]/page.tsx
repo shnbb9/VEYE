@@ -334,13 +334,13 @@ function Member360View() {
       {tab === "journal" && (
         <div className="grid grid--2" data-testid="m360-journal">
           <div className="card">
-            <div className="card__head"><div><h2 className="card__title">Mood Tracker</h2><p className="t-support">One mood a day with an optional note. Balance score: the client's 30-day formula (positive 100 · neutral 50 · tired/sad 25 · stressed/angry 0).</p></div><span className="tag">{member.mood_entries.length} entr{member.mood_entries.length === 1 ? "y" : "ies"}</span></div>
+            <div className="card__head"><div><h2 className="card__title">Mood Tracker</h2><p className="t-support">One mood a day with an optional note. Balance score: the client's 30-day formula (positive 100 · neutral 50 · tired/sad 25 · stressed/angry 0).</p></div><span className="tag">{member.shares_health_data ? `${member.mood_entries.length} entr${member.mood_entries.length === 1 ? "y" : "ies"}` : "Not shared"}</span></div>
             <div className="card__body">
               <dl className="kv">
-                <dt>Logged this month</dt><dd>{member.mood_stats.days_logged_this_month}</dd>
-                <dt>Day streak</dt><dd>{member.mood_stats.day_streak}</dd>
-                <dt>Most felt</dt><dd>{member.mood_stats.top_mood_label ?? <span className="t-muted">—</span>}</dd>
-                <dt>Balance score</dt><dd>{member.mood_stats.balance_score === null ? <span className="t-muted">— (no entries in the last 30 days)</span> : `${member.mood_stats.balance_score}% over ${member.mood_stats.balance_entries} day${member.mood_stats.balance_entries === 1 ? "" : "s"}`}</dd>
+                <dt>Logged this month</dt><dd>{member.shares_health_data ? member.mood_stats.days_logged_this_month : <span className="t-muted">Not shared</span>}</dd>
+                <dt>Day streak</dt><dd>{member.shares_health_data ? member.mood_stats.day_streak : <span className="t-muted">Not shared</span>}</dd>
+                <dt>Most felt</dt><dd>{!member.shares_health_data ? <span className="t-muted">Not shared</span> : member.mood_stats.top_mood_label ?? <span className="t-muted">—</span>}</dd>
+                <dt>Balance score</dt><dd>{!member.shares_health_data ? <span className="t-muted">Not shared</span> : member.mood_stats.balance_score === null ? <span className="t-muted">— (no entries in the last 30 days)</span> : `${member.mood_stats.balance_score}% over ${member.mood_stats.balance_entries} day${member.mood_stats.balance_entries === 1 ? "" : "s"}`}</dd>
               </dl>
             </div>
             <div className="card__body card__body--flush">
