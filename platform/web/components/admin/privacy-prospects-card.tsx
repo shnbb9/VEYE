@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useUnsavedChanges } from "@/lib/unsaved";
 import { ask } from "@/components/confirm-dialog";
 import { Chip, Icon, fmtDate } from "@/components/admin/admin-chrome";
 import {
@@ -35,6 +36,7 @@ export function PrivacyProspectsCard() {
   useEffect(() => { void load(); }, []);
 
   const changed = settings && choice ? key(choice) !== key({ mode: settings.mode, days: settings.days }) : false;
+  useUnsavedChanges(Boolean(changed));
 
   // Counts for the choice being considered, before anything is published.
   useEffect(() => {

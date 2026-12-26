@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { myConsolePhotoUrl } from "@/lib/admin-console-api";
 import { usePathname, useRouter } from "next/navigation";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ask } from "@/components/confirm-dialog";
+import { forgetUnsavedChanges, hasUnsavedChanges } from "@/lib/unsaved";
 import { ScreenStyles } from "@/components/screen-styles";
 import { ConsoleSkeleton } from "@/components/skeleton";
 import { RequirePortal, useSession } from "@/components/session";
@@ -122,6 +124,29 @@ function Opening() {
 function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "";
   const session = useSession();
+  const leaveRouter = useRouter();
+  // A link inside the console while an editor has unsaved changes asks first
+  // (lib/unsaved.ts; human test, 26 Dec 2026). Captured before Next's Link
+  // handles the click, so nothing navigates until the person answers.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (!hasUnsavedChanges() || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+      const to = new URL(link.href, window.location.href);
+      if (to.origin !== window.location.origin || (to.pathname === window.location.pathname && to.search === window.location.search)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void ask({ title: "Leave without saving?", text: "You have changes on this page that have not been saved.",
+        confirm: "Leave without saving", cancel: "Stay on this page", danger: true }).then((leave) => {
+        if (!leave) return;
+        forgetUnsavedChanges();
+        leaveRouter.push(`${to.pathname}${to.search}${to.hash}`);
+      });
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [leaveRouter]);
   const [railOpen, setRailOpen] = useState(false);
   const account = session.admin;
   const initials = account ? `${account.first_name[0] ?? ""}${account.last_name[0] ?? ""}`.toUpperCase() : "";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useUnsavedChanges } from "@/lib/unsaved";
 import { Icon, fmtDate } from "@/components/admin/admin-chrome";
 import { SeasonPreview } from "@/components/seasonal/season-preview";
 import { SEASONAL_EVENT } from "@/components/seasonal/seasonal-layer";
@@ -99,6 +100,9 @@ export function SeasonalLookCard() {
     getSeasonalLook().then((data) => { setSaved(data); setDraft(data.settings); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The seasonal look could not be loaded."));
   }, []);
+
+  // Before any early return: hooks run in the same order on every render.
+  useUnsavedChanges(Boolean(draft && saved && JSON.stringify(draft) !== JSON.stringify(saved.settings)));
 
   if (!draft || !saved) return <div className="card"><div className="card__body">{error ? <p className="errorbar" role="alert">{error}</p> : <p className="loading-row">Loading&hellip;</p>}</div></div>;
 

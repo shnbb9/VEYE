@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useUnsavedChanges } from "@/lib/unsaved";
 import { useEffect, useState } from "react";
 import { ADVANCED_NAV, Icon, fmtDate } from "@/components/admin/admin-chrome";
 import { CompanionPage } from "@/components/admin/companion-page";
@@ -19,13 +20,8 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const changed = draft !== null && settings !== null && JSON.stringify(draft) !== JSON.stringify(toInput(settings));
 
-  // Leaving with something unsaved is asked about, as in the other editors.
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changed]);
+  // Leaving with something unsaved is asked about: closing the tab, and a link inside the console.
+  useUnsavedChanges(changed);
 
   useEffect(() => {
     getSettings().then((data) => { setSettings(data); setDraft(toInput(data)); }).catch((reason) => setError(reason instanceof Error ? reason.message : "Settings could not be loaded."));
