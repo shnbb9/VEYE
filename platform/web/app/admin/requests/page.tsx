@@ -234,7 +234,7 @@ function Requests() {
             <div className="search" style={{ flex: "1 1 160px", position: "relative" }}>
               <span className="search__icon"><Icon name="search" size={18} /></span>
               <label className="sr-only" htmlFor="rqSearch">Search requests</label>
-              <input className="search__input" id="rqSearch" type="search" placeholder="Name, email or words" value={q} onChange={(e) => { setQ(e.target.value); setPageNo(1); }} />
+              <input className="search__input" id="rqSearch" type="search" maxLength={120} placeholder="Name, email or words" value={q} onChange={(e) => { setQ(e.target.value); setPageNo(1); }} />
             </div>
           </div>
           <div className="flaglist" id="rqList" data-testid="requests-list">

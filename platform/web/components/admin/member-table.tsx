@@ -73,7 +73,7 @@ export function MemberTable({ query, page, error, loading, set, clear, trendsVie
         <div className="search" style={{ flex: "1 1 260px", maxWidth: 360, position: "relative" }}>
           <span className="search__icon"><Icon name="search" size={18} /></span>
           <label className="sr-only" htmlFor="mSearch">Search members</label>
-          <input className="search__input" id="mSearch" type="search" placeholder="Search by name, email or member id" value={query.q ?? ""} onChange={(event) => set({ q: event.target.value })} />
+          <input className="search__input" id="mSearch" type="search" maxLength={120} placeholder="Search by name, email or member id" value={query.q ?? ""} onChange={(event) => set({ q: event.target.value })} />
         </div>
         <div className="findbar__filters">
           {pick("fStatus", "Member status", query.status ?? "any", STATUS, (v) => set({ status: v as MembersQuery["status"] }))}

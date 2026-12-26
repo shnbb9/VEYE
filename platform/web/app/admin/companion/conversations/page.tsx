@@ -78,7 +78,7 @@ function Conversations() {
             <div className="search" style={{ flex: "1 1 100%", position: "relative" }}>
               <span className="search__icon"><Icon name="search" size={18} /></span>
               <label className="sr-only" htmlFor="cvSearch">Search conversations</label>
-              <input className="search__input" id="cvSearch" type="search" placeholder="Search members and messages" value={q} onChange={(event) => setQ(event.target.value)} />
+              <input className="search__input" id="cvSearch" type="search" maxLength={120} placeholder="Search members and messages" value={q} onChange={(event) => setQ(event.target.value)} />
             </div>
             {/* aria-selected only means anything on a tab (or option/row/
                 gridcell): on a plain button it is ignored, so which filter was

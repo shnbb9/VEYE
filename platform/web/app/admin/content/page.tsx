@@ -129,7 +129,7 @@ function Content() {
           <div className="search" style={{ flex: "1 1 260px", maxWidth: 360, position: "relative" }}>
             <span className="search__icon"><Icon name="search" size={18} /></span>
             <label className="sr-only" htmlFor="cSearch">Search entries</label>
-            <input className="search__input" id="cSearch" type="search" placeholder="Search by title, category or key" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input className="search__input" id="cSearch" type="search" maxLength={120} placeholder="Search by title, category or key" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
         </div>
         <div className="card__body card__body--flush">
@@ -173,8 +173,8 @@ function Content() {
                 foot={<><button className="btn btn--primary" type="button" disabled={busy} onClick={save} data-testid="content-save">{busy ? "Saving…" : editing.entry ? "Save changes" : "Create draft"}</button><button className="btn btn--ghost" type="button" onClick={() => void closeEditor()}>Cancel</button>{formError && <span className="field__error" style={{ marginLeft: "auto" }}>{formError}</span>}</>}>
           <div className="stack gap-5">
             <Field id="ce-group" label="Group"><select className="select" id="ce-group" value={editing.form.group} onChange={(e) => setForm({ group: e.target.value as ContentGroup })}>{CONTENT_GROUPS.map((g) => <option key={g} value={g}>{CONTENT_GROUP_LABELS[g]}</option>)}</select></Field>
-            <Field id="ce-title" label={editing.form.group === "help_faq" ? "Question" : "Title"}><input className="input" id="ce-title" value={editing.form.title} onChange={(e) => setForm({ title: e.target.value })} /></Field>
-            <Field id="ce-key" label="Key" hint="Stable identifier the product reads; letters, numbers and underscores."><input className="input mono" id="ce-key" value={editing.form.key} onChange={(e) => setForm({ key: e.target.value })} disabled={!!editing.entry} /></Field>
+            <Field id="ce-title" label={editing.form.group === "help_faq" ? "Question" : "Title"}><input className="input" id="ce-title" maxLength={200} value={editing.form.title} onChange={(e) => setForm({ title: e.target.value })} /></Field>
+            <Field id="ce-key" label="Key" hint="Stable identifier the product reads; letters, numbers and underscores."><input className="input mono" id="ce-key" maxLength={80} value={editing.form.key} onChange={(e) => setForm({ key: e.target.value })} disabled={!!editing.entry} /></Field>
             {/* A choice, not a hint beside a text box. The five values were only
                 suggested, and the Help page files anything it does not
                 recognise under "About Veye" in silence — so a typed
@@ -189,10 +189,10 @@ function Content() {
                 </select>
               </Field>
             ) : (
-              <Field id="ce-category" label="Category" hint="Optional grouping."><input className="input" id="ce-category" value={editing.form.category ?? ""} onChange={(e) => setForm({ category: e.target.value })} data-testid="content-category" /></Field>
+              <Field id="ce-category" label="Category" hint="Optional grouping."><input className="input" id="ce-category" maxLength={80} value={editing.form.category ?? ""} onChange={(e) => setForm({ category: e.target.value })} data-testid="content-category" /></Field>
             )}
-            <Field id="ce-body" label={editing.form.group === "help_faq" ? "Answer" : "Copy"}><textarea className="textarea" id="ce-body" style={{ minHeight: 180 }} value={editing.form.body} onChange={(e) => setForm({ body: e.target.value })} /></Field>
-            <Field id="ce-order" label="Display order"><input className="input" id="ce-order" type="number" min={0} value={editing.form.display_order} onChange={(e) => setForm({ display_order: Number(e.target.value) || 0 })} style={{ maxWidth: 120 }} /></Field>
+            <Field id="ce-body" label={editing.form.group === "help_faq" ? "Answer" : "Copy"}><textarea className="textarea" id="ce-body" maxLength={20000} style={{ minHeight: 180 }} value={editing.form.body} onChange={(e) => setForm({ body: e.target.value })} /></Field>
+            <Field id="ce-order" label="Display order"><input className="input" id="ce-order" type="number" min={0} max={10000} value={editing.form.display_order} onChange={(e) => setForm({ display_order: Math.min(10000, Math.max(0, Number(e.target.value) || 0)) })} style={{ maxWidth: 120 }} /></Field>
           </div>
         </Drawer>
       )}

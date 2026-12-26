@@ -187,3 +187,17 @@ button.kpi--button[aria-pressed="true"] { border-color: var(--green-deep, #44651
 /* A tab strip in a narrow column wraps at every width: Conversations' four
    states were cut to "Revi" at 1440 (human test, 26 Dec 2026). */
 .modeswitch--wrap-always { display: flex; flex-wrap: wrap; border-radius: var(--r-field); }
+
+/* On a tablet or phone a wide table scrolls sideways inside its card; its
+   actions (Open, Edit, Unpublish, Archive) stay pinned at the right edge
+   instead of scrolling out of reach (human test C13, 26 Dec 2026). Only a last
+   column that holds a button or link is pinned. */
+@media (max-width: 1024px) {
+  .table tbody td:last-child:has(.btn, a) {
+    position: sticky; right: 0; z-index: 1; background: var(--surface-card);
+    box-shadow: -10px 0 10px -10px rgba(0, 0, 0, .18);
+  }
+  .table:has(tbody td:last-child .btn, tbody td:last-child a) thead th:last-child {
+    position: sticky; right: 0; z-index: 2;
+  }
+}
