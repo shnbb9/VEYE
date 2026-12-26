@@ -22,7 +22,8 @@ from app.companion.models import CompanionConversation, CompanionMessage, Compan
 from app.companion.providers.llm import MockLLMProvider, UnconfiguredLLMProvider
 from app.companion.safety import OutputSafety
 from app.companion.safety_copy import (
-    DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE, SUPPORT, UNSURE_LINE, UNSURE_QUESTION, resources_for, urgent_words,
+    DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE,
+    STILL_HERE_AFTER, SUPPORT, UNSURE_LINE, UNSURE_QUESTION, resources_for, urgent_words,
 )
 from app.core.rate_limit import LIMITS
 from app.core.runtime import configure_runtime, get_runtime
@@ -46,7 +47,7 @@ def every_reply() -> list[str]:
                 for harmed in (False, True):
                     out += [urgent_words(Assessment(level, about, past, harmed), marked=marked) for marked in (True, False)]
     out += [safety_copy.distress_words(Assessment(DISTRESS, about)) for about in (SELF, OTHER)]
-    out += [STEADIER, STILL_HERE, SUPPORT, UNSURE_QUESTION, UNSURE_LINE, *safety_copy.ACKNOWLEDGE.values()]
+    out += [STEADIER, STILL_HERE, STILL_HERE_AFTER, SUPPORT, UNSURE_QUESTION, UNSURE_LINE, *safety_copy.ACKNOWLEDGE.values()]
     return out
 
 
@@ -626,7 +627,8 @@ def test_after_a_worrying_message_an_odd_one_is_not_met_coldly(member):
     fine = ask(member, "I'm fine, just kidding")
     assert fine["reply"] == STEADIER and fine["outcome"] == "support"
     odd = ask(member, "what do you think about the new phone")
-    assert odd["reply"] == STILL_HERE
+    # Answered, and the care line follows (owner, 26 Dec 2026); never a cold "can't help".
+    assert odd["outcome"] == "answered" and odd["reply"].endswith(STILL_HERE_AFTER) and odd["reply"] != STILL_HERE
 
 
 

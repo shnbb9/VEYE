@@ -63,6 +63,7 @@ from app.companion.safety_copy import (
     SAFETY_COPY_VERSION,
     STEADIER,
     STILL_HERE,
+    STILL_HERE_AFTER,
     SUPPORT,
     UNSURE_LINE,
     UNSURE_QUESTION,
@@ -329,8 +330,15 @@ class CompanionService:
         # the member's data (owner, 26 Dec 2026) -- unless the address is not
         # proved yet, or somebody was worried about them a moment ago, when the
         # fixed words stay.
-        if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified and not self._worried_lately(principal.member_id, now):
-            decision = PolicyEngine(self.settings.policy).open_conversation()
+        # In the half hour after a worry it is still answered, and the care
+        # line follows the answer (owner, 26 Dec 2026).
+        # A short reply then ("no", "idk", "ok") answers what Sprout asked, and
+        # keeps the fixed words: a model never answers a bare "no" to a crisis.
+        worried = False
+        if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified:
+            worried = self._worried_lately(principal.member_id, now)
+            if not (worried and follows_on(text)):
+                decision = PolicyEngine(self.settings.policy).open_conversation()
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -366,6 +374,10 @@ class CompanionService:
         else:
             reply_text, outcome, passages, extra = self._generate(principal, conversation, member_message, decision, text, known, trace)
             trace.retrieved_sources = [p.provenance() for p in passages]
+            if worried:
+                # The care line closes it; nothing is offered under it.
+                reply_text = f"{reply_text} {STILL_HERE_AFTER}" if outcome == OUTCOME_ANSWERED else STILL_HERE
+                extra = {**extra, "actions": []}
             if kind:
                 # They said how they feel, so that comes first; and if the model
                 # could not answer, there is still something kind to say.
