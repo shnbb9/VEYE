@@ -88,11 +88,17 @@ def test_an_invitation_link_works_once_and_a_resend_replaces_it(admin_client, ma
     # The superseded link is dead…
     stale = fresh.post("/api/v1/auth/admin-invitation/accept", json={"token": first_token, "password": NEW_PASSWORD})
     assert stale.status_code == 400
+    # The screen says why a spent link no longer works (human test, 26 Dec 2026).
+    replaced = fresh.get("/api/v1/auth/admin-invitation", params={"token": first_token})
+    assert replaced.status_code == 400 and "replaced by a newer one" in replaced.json()["detail"]
     # …the newest one works, exactly once.
     assert fresh.post("/api/v1/auth/admin-invitation/accept",
                       json={"token": second_token, "password": NEW_PASSWORD}).status_code == 200
     assert fresh.post("/api/v1/auth/admin-invitation/accept",
                       json={"token": second_token, "password": NEW_PASSWORD}).status_code == 400
+    # Once accepted, every link of that invitation says so.
+    accepted = fresh.get("/api/v1/auth/admin-invitation", params={"token": second_token})
+    assert accepted.status_code == 400 and "already been accepted" in accepted.json()["detail"]
 
 
 def test_invitations_refuse_a_weak_password_and_duplicate_invites(admin_client, mailbox):

@@ -68,6 +68,22 @@ function AcceptInvitation() {
     );
   }
 
+  // A link that no longer works says why and offers the way out, with no
+  // password form under it (human test, 26 Dec 2026).
+  if (loadError && !invitation) {
+    return (
+      <AuthFrame photo="login">
+        <div className="auth__form" data-testid="accept-invitation">
+          <h1 className="auth__title">This invitation link does not work</h1>
+          <p className="auth__notice auth__notice--warn" data-testid="invitation-error">
+            {loadError} {/accepted/i.test(loadError) ? "" : "Ask an administrator to send a fresh invitation."}
+          </p>
+          <p className="auth__links"><Link href="/admin/login">Go to the console sign-in</Link></p>
+        </div>
+      </AuthFrame>
+    );
+  }
+
   return (
     <AuthFrame photo="login">
       {/* method="post": an unhydrated submit of a method-less form is a GET,
