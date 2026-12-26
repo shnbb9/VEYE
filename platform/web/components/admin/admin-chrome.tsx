@@ -115,7 +115,7 @@ const ADMIN_FONTS = "https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@30
 // The dark sheet is generated from the console's own (theme/build.mjs), which
 // stay byte-identical to the console prototype's; it applies only under
 // html[data-theme="dark"].
-const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=1"];
+const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=2"];
 
 function Opening() {
   return <ConsoleSkeleton />;

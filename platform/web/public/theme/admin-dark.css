@@ -2489,6 +2489,13 @@ html[data-theme="dark"] .histogram__label {
   color: var(--text-support, #B0BFA3);
 }
 
+@media (max-width: 1024px) {
+html[data-theme="dark"] .table tbody td:last-child:has(.btn, a) {
+  background: var(--surface-card);
+  box-shadow: -10px 0 10px -10px rgba(0, 0, 0, 0.468);
+}
+}
+
 /* ---- theme/admin-extra.css: written by hand ---- */
 /* The approved logo is dark green, drawn for white and cream. On the dark
    rail and sign-in card it is drawn in light ink, as Veye's own white logo is
