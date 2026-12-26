@@ -227,7 +227,6 @@ def test_audit_log_is_paged_and_reports_the_whole_total(admin_client):
     assert beyond["rows"] == [] and beyond["total"] == first["total"]
 
 
-
 def test_the_audit_log_can_be_read_by_area(admin_client):
     """Owner, 26 Dec 2026: the whole record under Settings, and Sprout's own
     actions on their own under Companion."""
