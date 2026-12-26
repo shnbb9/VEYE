@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useMemo, useState } from "react";
+import { ask } from "@/components/confirm-dialog";
 import {
   calculateBodyComposition,
   getBodyCompositionHistory,
@@ -97,6 +98,17 @@ export default function BodyCompositionPage() {
     const weight = parseFloat(values.weight), height = parseFloat(values.height);
     const waist = parseFloat(values.waist), fourth = parseFloat(values.fourth);
     if (!weight || !waist || !fourth || !height) { setError("Please fill in all four measurements."); return; }
+    // The form opens on example values (the approved design). A first save that
+    // changed none of them would record somebody else's body as theirs (human test, 26 Dec 2026).
+    if (!history?.latest && !touched && values.weight === DEFAULTS.weight && values.height === DEFAULTS.height
+        && values.waist === DEFAULTS.waist && values.fourth === DEFAULTS.fourth) {
+      const keep = await ask({
+        title: "Save the example measurements?",
+        text: "These are example values, not yours yet. Change them to your own measurements, or save them as they are.",
+        confirm: "Save as they are", cancel: "Change them",
+      });
+      if (!keep) return;
+    }
     const input: BodyCompositionInput = sex === "female"
       ? { sex: "Woman", weight, height, abdomen: waist, hips: fourth }
       : { sex: "Man", weight, height, waist, wrist: fourth };

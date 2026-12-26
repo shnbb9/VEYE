@@ -119,8 +119,21 @@ class NotificationService:
             .one_or_none()
         )
         if row is None:
-            row = NotificationPreference(user_id=user_id, kind=kind)
-            self.db.add(row)
+            # Two quick taps arrive together: both find no row and both insert.
+            # The second meets the unique key, so it updates the row the first
+            # wrote instead of answering 500 (human test, 26 Dec 2026).
+            from sqlalchemy.exc import IntegrityError
+
+            try:
+                with self.db.begin_nested():
+                    self.db.add(NotificationPreference(user_id=user_id, kind=kind, email_enabled=email_enabled))
+                return
+            except IntegrityError:
+                row = (
+                    self.db.query(NotificationPreference)
+                    .filter(NotificationPreference.user_id == user_id, NotificationPreference.kind == kind)
+                    .one()
+                )
         row.email_enabled = email_enabled
         self.db.flush()
 

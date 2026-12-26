@@ -101,12 +101,22 @@ function SettingsView() {
     getNotificationPreferences().then((result) => setPreferences(result.preferences)).catch(() => setPrefsFailed(true));
   }
 
+  // One save at a time: the switch shows the choice at once and waits for the
+  // answer before it can be pressed again (human test, 26 Dec 2026).
+  const [savingPref, setSavingPref] = useState(false);
   async function toggleEmailUpdates(enabled: boolean) {
+    if (savingPref) return;
+    setSavingPref(true);
+    const before = preferences;
+    setPreferences((current) => (current ? { ...current, welcome: enabled } : current));
     try {
       const result = await setNotificationPreference("welcome", enabled);
       setPreferences(result.preferences);
       toast.flash(enabled ? "Email updates on" : "Email updates off");
-    } catch { toast.flash("Preference could not be saved"); }
+    } catch {
+      setPreferences(before);
+      toast.flash("Preference could not be saved");
+    } finally { setSavingPref(false); }
   }
 
   async function saveProfile(event: FormEvent) {
@@ -245,7 +255,7 @@ function SettingsView() {
           <div className="settings-card__head"><div><span className="settings-kicker">Preferences</span><h2>Notifications</h2></div><span className="settings-card__mark">02</span></div>
           <label className={`settings-toggle${prefsFailed ? " is-unavailable" : ""}`}>
             <span><b>Email updates</b><small>{prefsFailed ? "This setting could not be loaded, so it cannot be changed just now." : "Occasional updates about your Veye journey"}</small></span>
-            <input type="checkbox" checked={preferences?.welcome === true} disabled={preferences === null} onChange={(event) => void toggleEmailUpdates(event.target.checked)} data-testid="email-updates" />
+            <input type="checkbox" checked={preferences?.welcome === true} disabled={preferences === null || savingPref} aria-busy={savingPref} onChange={(event) => void toggleEmailUpdates(event.target.checked)} data-testid="email-updates" />
             <i aria-hidden="true" />
           </label>
           {prefsFailed && (
