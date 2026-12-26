@@ -91,7 +91,7 @@ def build_runtime(config: Settings | None = None) -> Runtime:
     # authorization decision below stay exactly where they were.
     identity = build_identity_verifier(config)
     auth_provider = DevelopmentSessionAuthProvider(
-        cookie_names={"member": config.member_session_cookie_name, "admin": config.admin_session_cookie_name},
+        cookie_names={"member": config.member_cookie, "admin": config.admin_cookie},
         session_hours=config.session_hours, remember_days=config.session_remember_days,
     )
     email = build_email_provider(config.email_provider, host=config.smtp_host, port=config.smtp_port, sender=config.email_from,

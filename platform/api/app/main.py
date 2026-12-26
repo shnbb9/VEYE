@@ -158,7 +158,7 @@ async def csrf_and_headers(request: Request, call_next):
     token that only a same-origin page can read, and every response says it
     must not be sniffed, framed, or leaked through a referrer. The API serves
     JSON to one application, so these are safe to apply everywhere."""
-    session_cookies = (settings.member_session_cookie_name, settings.admin_session_cookie_name)
+    session_cookies = (settings.member_cookie, settings.admin_cookie)
     try:
         enforce_csrf(request, session_cookies)
     except HTTPException as exc:
