@@ -22,8 +22,10 @@ from app.companion.policy import MEMBER_DATA_SCOPES, PolicyDecision
 from app.companion.providers.llm import DataClassification, classify_for
 from app.progress.blood_markers.repository import blood_markers_history
 from app.progress.body_composition.repository import body_composition_history
+from app.progress.health_assessment.repository import health_assessment_history
+from app.progress.simple_quiz.repository import simple_quiz_history
 from app.sprout_permission.service import SproutPermissionService
-from app.sprout_permission.terms import COVERS_OUTSIDE_AI, POLICY_VERSION
+from app.sprout_permission.terms import ADDED_IN_V2, COVERS_OUTSIDE_AI, POLICY_VERSION
 
 
 class _Summary(BaseModel):
@@ -91,6 +93,27 @@ class FoodPatternSummary(_Summary):
     plan_assigned_within_7d: bool
 
 
+class HealthAssessmentSummary(_Summary):
+    """The Health Status Report: a total of 11-33, lower is better. No answers,
+    and no supplement amount: Sprout never gives an amount."""
+
+    total: int
+    status: str
+    completed_month: str
+    attempts: int
+    trend: Literal["improved", "higher", "unchanged", "first"]
+
+
+class SimpleQuizSummary(_Summary):
+    """The Simple Quiz is a count and nothing more: no bands, no judgement."""
+
+    yes_count: int
+    no_count: int
+    previous_yes_count: int | None
+    completed_month: str
+    attempts: int
+
+
 class UnavailableSummary(_Summary):
     available: Literal[False] = False
     reason: str
@@ -110,6 +133,8 @@ class MemberContext(_Summary):
     blood_markers: BloodMarkerSummary | UnavailableSummary | None = None
     mood: MoodSummary | UnavailableSummary | None = None
     food_pattern: FoodPatternSummary | UnavailableSummary | None = None
+    health_assessment: HealthAssessmentSummary | UnavailableSummary | None = None
+    simple_quiz: SimpleQuizSummary | UnavailableSummary | None = None
 
     def lines(self) -> list[str]:
         """Prompt rendering: one line per scope, no identifiers."""
@@ -164,6 +189,23 @@ class MemberContext(_Summary):
                            "What they ate is not included, only how consistently they record it.")
             else:
                 out.append(f"- food_pattern: not available ({fp.reason})")
+        if self.health_assessment is not None:
+            ha = self.health_assessment
+            if isinstance(ha, HealthAssessmentSummary):
+                trend = {"improved": "lower (better) than the previous result", "higher": "higher than the previous result",
+                         "unchanged": "unchanged from the previous result", "first": "first result"}[ha.trend]
+                out.append(f"- health_assessment: total {ha.total} of 33 ({ha.status}; {trend}; {ha.attempts} result(s); "
+                           f"latest {ha.completed_month}). Lower is better on the 11-33 scale.")
+            else:
+                out.append(f"- health_assessment: not available ({ha.reason})")
+        if self.simple_quiz is not None:
+            sq = self.simple_quiz
+            if isinstance(sq, SimpleQuizSummary):
+                before = f"; previously {sq.previous_yes_count} yes" if sq.previous_yes_count is not None else ""
+                out.append(f"- simple_quiz: {sq.yes_count} yes and {sq.no_count} no of 8{before}; taken {sq.attempts} time(s); "
+                           f"latest {sq.completed_month}. It is a count only, with no score or range.")
+            else:
+                out.append(f"- simple_quiz: not available ({sq.reason})")
         return out
 
 
@@ -261,7 +303,9 @@ class MemberContextService:
                                  ("body_composition_summary", "body_composition"),
                                  ("blood_marker_summary", "blood_markers"),
                                  ("mood_summary", "mood"),
-                                 ("food_pattern_summary", "food_pattern")):
+                                 ("food_pattern_summary", "food_pattern"),
+                                 ("health_assessment_summary", "health_assessment"),
+                                 ("simple_quiz_summary", "simple_quiz")):
                 if scope in allowed:
                     context[field] = withheld
             return MemberContext(**context)
@@ -306,6 +350,36 @@ class MemberContextService:
                 )
             else:
                 context["blood_markers"] = UnavailableSummary(reason="no Blood Test Markers saved yet")
+        # Agreed to the first version of the words: the summaries added since
+        # were not in what they read, so they are not used (terms ADDED_IN_V2).
+        if any(scope in allowed for scope in ADDED_IN_V2) and not SproutPermissionService(self.db).personalizes(member_id, under=POLICY_VERSION):
+            not_agreed = UnavailableSummary(reason="not covered by the words this member agreed to; they can turn personalization on again in Settings to include it")
+            for scope, field in (("health_assessment_summary", "health_assessment"), ("simple_quiz_summary", "simple_quiz")):
+                if scope in allowed:
+                    context[field] = not_agreed
+            allowed = [scope for scope in allowed if scope not in ADDED_IN_V2]
+            context["scopes"] = tuple(allowed)
+        if "health_assessment_summary" in allowed:
+            history = health_assessment_history(self.db, member_id)
+            if history:
+                latest, previous = history[0], (history[1] if len(history) > 1 else None)
+                trend = ("first" if previous is None else "improved" if latest.total < previous.total
+                         else "higher" if latest.total > previous.total else "unchanged")
+                context["health_assessment"] = HealthAssessmentSummary(
+                    total=int(latest.total), status=latest.status, completed_month=_month(latest.completed_at),
+                    attempts=len(history), trend=trend)
+            else:
+                context["health_assessment"] = UnavailableSummary(reason="no Health Assessment saved yet")
+        if "simple_quiz_summary" in allowed:
+            history = simple_quiz_history(self.db, member_id)
+            if history:
+                latest = history[0]
+                context["simple_quiz"] = SimpleQuizSummary(
+                    yes_count=int(latest.yes_count), no_count=int(latest.no_count),
+                    previous_yes_count=int(history[1].yes_count) if len(history) > 1 else None,
+                    completed_month=_month(latest.completed_at), attempts=len(history))
+            else:
+                context["simple_quiz"] = UnavailableSummary(reason="no Simple Quiz taken yet")
         if "mood_summary" in allowed:
             context["mood"] = self._mood_summary(member_id)
         if "food_pattern_summary" in allowed:

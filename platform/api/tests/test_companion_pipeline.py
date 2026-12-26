@@ -153,7 +153,9 @@ def test_member_context_is_minimum_necessary_and_identifier_free(aditya):
         decision = PolicyEngine().evaluate("Explain my Health Number and my blood markers")
         context = MemberContextService(db).build(principal, decision.member_data_scopes, decision)
 
-        assert set(context.scopes) == {"health_number_summary", "body_composition_summary", "blood_marker_summary"}
+        assert set(context.scopes) == {"health_number_summary", "body_composition_summary", "blood_marker_summary",
+                                       "health_assessment_summary", "simple_quiz_summary"}
+        assert isinstance(context.health_assessment, UnavailableSummary) and isinstance(context.simple_quiz, UnavailableSummary)
         assert context.health_number.attempts == 2 and context.health_number.trend == "improved"
         assert isinstance(context.body_composition, UnavailableSummary)
         assert context.blood_markers.recommendation_state == "ok"

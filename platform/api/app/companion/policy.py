@@ -29,6 +29,8 @@ MEMBER_DATA_SCOPES = (
     "blood_marker_summary",
     "mood_summary",
     "food_pattern_summary",
+    "health_assessment_summary",
+    "simple_quiz_summary",
 )
 
 
@@ -49,7 +51,8 @@ def default_policy() -> dict:
              "keywords": ["health number", "assessment", "score", "body composition", "body fat", "bmi", "blood", "marker",
                           "tg/hdl", "homa", "hba1c", "aa/epa", "progress", "result", "re-take", "retake", "quiz", "lower is better"],
              "retrieval_scopes": ["health_number", "assessments", "help"],
-             "member_data_scopes": ["health_number_summary", "body_composition_summary", "blood_marker_summary"]},
+             "member_data_scopes": ["health_number_summary", "body_composition_summary", "blood_marker_summary",
+                                    "health_assessment_summary", "simple_quiz_summary"]},
             {"key": "mood", "label": "Mood and daily check-ins", "allowed": True,
              "keywords": ["mood", "stress", "stressed", "tired", "energy", "sleep", "anxious", "feeling", "check-in", "calm", "focus"],
              "retrieval_scopes": ["help", "companion"], "member_data_scopes": ["mood_summary"]},

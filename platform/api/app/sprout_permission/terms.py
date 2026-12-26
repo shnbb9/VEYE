@@ -14,8 +14,8 @@ from dataclasses import dataclass
 
 from app.policies.service import content_hash
 
-TERMS_VERSION = 1
-POLICY_VERSION = "sprout-personalization-2026-11-25-v1"
+TERMS_VERSION = 2
+POLICY_VERSION = "sprout-personalization-2026-12-26-v2"
 
 TITLE = "Personalize Sprout using my health information"
 PURPOSE = "So Sprout can answer you about your own progress and write your Personal tip."
@@ -27,7 +27,13 @@ INFORMATION = (
     "Blood markers: which ones are in range",
     "Moods: how often you logged each one, your Balance score and your streak",
     "Food diary and meal plans: how often you log and plan",
+    "Health Assessment: your latest total, its range, and whether it went up or down",
+    "Simple Quiz: how many questions you answered yes and no, and how many times you have taken it",
 )
+# Version 2 (26 Dec 2026) added the last two lines. Somebody who agreed to
+# version 1 agreed to the first five only, and Sprout keeps to that.
+FIRST_VERSION = "sprout-personalization-2026-11-25-v1"
+ADDED_IN_V2 = ("health_assessment_summary", "simple_quiz_summary")
 NEVER = ("From your records, Sprout never gets your notes, what you ate, your photos, exact dates, your name or "
          "your contact details.")
 SEPARATE = ("This is separate from sharing with the Veye team. It does not let the team see your health information. "
