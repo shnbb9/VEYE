@@ -14,7 +14,7 @@ import {
   type BloodMarkersPreview,
 } from "@/lib/api";
 import { BLOOD_INFO, BLOOD_INTERP, RANGE_LINES } from "@/lib/blood-markers-copy";
-import { formatUpd, scrollToTop } from "@/lib/member-format";
+import { formatUpd, scrollToTop, formatHistTime } from "@/lib/member-format";
 import { BackChevron } from "@/components/member/nav-icons";
 
 /* Blood Test Markers (build/dashboard.html, #view-blood): the module card with
@@ -318,7 +318,7 @@ function HistoryPane({ entries }: { entries: BloodMarkersHistoryItem[] }) {
           <tbody>
             {entries.map((item) => (
               <tr key={item.attempt_id}>
-                <td>{formatUpd(item.completed_at)}</td>
+                <td>{formatUpd(item.completed_at)} <span className="t-muted">{formatHistTime(item.completed_at)}</span></td>
                 <td>{fmt(item.markers.tg)}</td><td>{fmt(item.markers.hdl)}</td><td>{ratio(item.tg_hdl)}</td>
                 <td>{fmt(item.markers.hba1c)}</td><td>{ratio(item.homa_ir)}</td><td>{ratio(item.aa_epa, item.aa_epa_source === "entered")}</td>
               </tr>

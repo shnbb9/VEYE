@@ -11,7 +11,7 @@ import {
   type SimpleQuizHistory,
   type SimpleQuizHistoryItem,
 } from "@/lib/api";
-import { formatUpd, scrollToTop } from "@/lib/member-format";
+import { formatUpd, scrollToTop, formatHistTime } from "@/lib/member-format";
 import { BackChevron } from "@/components/member/nav-icons";
 import { usePublishedCopy } from "@/components/member/published-copy";
 
@@ -118,7 +118,7 @@ export default function SimpleQuizPage() {
               <p className="result-desc" id="simpleResultDesc">{latest.progress_note}</p>
             </div>
             <Donut item={latest} />
-            <p className="sq-saved">Saved {formatUpd(latest.completed_at)}</p>
+            <p className="sq-saved">Taken {formatUpd(latest.completed_at)}</p>
             <div className="result-actions">
               <button className="btn-ghost" id="simpleRetake" type="button" onClick={retake}>Re-take quiz</button>
               <Link className="btn-primary" id="simpleResultBack" href="/app/progress">Back to Progress</Link>
@@ -178,7 +178,7 @@ function HistoryList({ entries, definition }: { entries: SimpleQuizHistoryItem[]
         return (
           <div className={`history-item${isOpen ? " open" : ""}`} key={item.attempt_id}>
             <button className="history-row" type="button" aria-expanded={isOpen} onClick={() => setOpen((current) => ({ ...current, [item.attempt_id]: !isOpen }))}>
-              <span className="history-date">{formatUpd(item.completed_at)}</span>
+              <span className="history-date">{formatUpd(item.completed_at)} · {formatHistTime(item.completed_at)}</span>
               <span className="history-value">{item.no_count} No / {item.yes_count} Yes</span>
               <span className="history-caret">▶</span>
             </button>

@@ -288,7 +288,7 @@ function Member360View() {
               </div>
             </div>
             <div className="card">
-              <div className="card__head"><div><h2 className="card__title">Health Number over time</h2><p className="t-support">A lower number is better on this scale.</p></div></div>
+              <div className="card__head"><div><h2 className="card__title">Health Number over time</h2><p className="t-support">Oldest at the top. A lower number is better on this scale.</p></div></div>
               <div className="card__body">
                 {member.health_number.length ? (
                   <div className="bars">

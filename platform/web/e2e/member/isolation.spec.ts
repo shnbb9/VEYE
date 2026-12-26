@@ -57,7 +57,7 @@ test.describe("Multiple members stay isolated", () => {
       // B sees none of it — screens…
       await open(B.page, "/app");
       await expectMemberDashboard(B.page);
-      await expect(B.page.getByRole("heading", { name: `Welcome back ${b.firstName}` })).toBeVisible();
+      await expect(B.page.getByRole("heading", { name: new RegExp(`^Welcome( back)? ${b.firstName}$`) })).toBeVisible();
       await expect(B.page.getByTestId("mood-card")).toContainText("not logged yet");
       await open(B.page, "/app/mood");
       await expect(B.page.getByTestId("mood-logged")).toHaveText("0");

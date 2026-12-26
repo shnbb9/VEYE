@@ -65,8 +65,11 @@ export function questionReached(index: number): number {
 }
 
 export function sleepHoursValid(hours: string): boolean {
-  const n = Number(hours);
-  return hours.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 24;
+  // Plain numbers only (7, 7.5): Number() also took "1e1" and "0x8" (human test, 26 Dec 2026).
+  const text = hours.trim();
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(text)) return false;
+  const n = Number(text);
+  return n >= 0 && n <= 24;
 }
 
 /** Per Arnold's Figma review comments: a step can't be advanced until answered. */
@@ -160,7 +163,8 @@ export type RetakeAnswer = string | string[] | null;
  *  refuses anything else (onboarding asks the same of its screens). */
 export function retakeAnswered(question: RetakeQuestion, answer: RetakeAnswer, other: string): boolean {
   switch (question.type) {
-    case "multi": return Array.isArray(answer) && answer.length > 0;
+    // "Other" needs its own words, as onboarding asks (UAT 22 Dec; human test, 26 Dec 2026).
+    case "multi": return Array.isArray(answer) && answer.length > 0 && (!answer.includes("Other") || other.trim() !== "");
     case "yesno": return answer === "yes" || answer === "no";
     case "numeric": return typeof answer === "string" && sleepHoursValid(answer);
     case "single":

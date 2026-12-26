@@ -10,7 +10,7 @@ import { calculateHealthNumber, getHealthNumberHistory, type HealthNumberHistory
 import {
   RETAKE_QUESTIONS, RETAKE_YES_NO, retakeAnswered, retakeToApi, type RetakeAnswer,
 } from "@/lib/health-number";
-import { displayHealthNumber, formatHistDate } from "@/lib/member-format";
+import { displayHealthNumber, formatHistDate, formatHistTime } from "@/lib/member-format";
 
 /* The Health Number inside the dashboard, as the approved prototype draws it
    (build/dashboard.html, view quiz-health): opening it shows the saved result
@@ -229,7 +229,7 @@ function HealthNumberView() {
               {history.map((item) => (
                 <li key={item.attempt_id} className="hn-history-item">
                   <div className="hn-history-top">
-                    <span className="hn-history-date">{formatHistDate(item.completed_at)}</span>
+                    <span className="hn-history-date">{formatHistDate(item.completed_at)} · {formatHistTime(item.completed_at)}</span>
                     <span className="hn-history-num">{displayHealthNumber(item.displayed_score)}<small> / 10</small></span>
                   </div>
                   {item.interpretation ? <p className="hn-history-desc">{item.interpretation}</p> : null}

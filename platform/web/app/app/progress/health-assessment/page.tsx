@@ -11,7 +11,7 @@ import {
   type HealthAssessmentHistory,
   type HealthAssessmentHistoryItem,
 } from "@/lib/api";
-import { formatUpd, scrollToTop } from "@/lib/member-format";
+import { formatUpd, scrollToTop, formatHistTime } from "@/lib/member-format";
 import { BackChevron } from "@/components/member/nav-icons";
 import { usePublishedCopy } from "@/components/member/published-copy";
 
@@ -229,7 +229,7 @@ function HistoryList({ entries, definition }: { entries: HealthAssessmentHistory
         return (
           <div className={`history-item${isOpen ? " open" : ""}`} key={item.attempt_id}>
             <button className="history-row" type="button" aria-expanded={isOpen} onClick={() => setOpen((current) => ({ ...current, [item.attempt_id]: !isOpen }))}>
-              <span className="history-date">{formatUpd(item.completed_at)}</span>
+              <span className="history-date">{formatUpd(item.completed_at)} · {formatHistTime(item.completed_at)}</span>
               <span className="history-value">{item.total} / {definition.scale_max}</span>
               <span className="history-meta">{item.status}</span>
               <span className="history-caret">▶</span>
