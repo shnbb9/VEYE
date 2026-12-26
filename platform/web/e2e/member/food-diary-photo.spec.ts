@@ -49,7 +49,7 @@ test.describe("Food Diary photos", () => {
     await open(page, "/app/food-diary");
     await expect(page.locator(".fdx-photo")).not.toContainText(/In Development/i);
     await expect(page.getByTestId("diary-snap")).toBeEnabled();
-    await expect(page.getByLabel("Meal photo url")).toBeEnabled();
+    await expect(page.getByLabel("Link to a photo of your meal (optional)")).toBeEnabled();
     await expect(page.getByRole("button", { name: "Choose file" })).toBeEnabled();
   });
 
@@ -84,7 +84,7 @@ test.describe("Food Diary photos", () => {
 
     // Refused: an address on this machine. The meal is saved; the form says why
     // and stays on it so the link can be fixed.
-    await page.getByLabel("Meal photo url").fill("http://127.0.0.1/photo.jpg");
+    await page.getByLabel("Link to a photo of your meal (optional)").fill("http://127.0.0.1/photo.jpg");
     await expect(page.getByTestId("diary-photo-pending")).toContainText("Veye fetches the picture at this link");
     await logMeal(page, "Porridge with berries", "08:15");
     await page.locator("#fdxAdd").click();
@@ -96,7 +96,7 @@ test.describe("Food Diary photos", () => {
 
     // Fixed: a picture this stack serves itself (the API's one trusted private
     // host, compose.local.yaml) — the whole link journey without the internet.
-    await page.getByLabel("Meal photo url").fill("http://web:3000/assets/web/img/supplements.png");
+    await page.getByLabel("Link to a photo of your meal (optional)").fill("http://web:3000/assets/web/img/supplements.png");
     await page.locator("#fdxAdd").click();
     await expect(page.getByTestId("diary-meal-photo")).toBeVisible();
     await expect(page.locator("#fdxErr")).toBeHidden();

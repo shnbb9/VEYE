@@ -28,7 +28,7 @@ const MEMBER_FONTS =
 const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
 // The last is generated from the first two (theme/build.mjs) and applies only
 // under html[data-theme="dark"]: the approved sheets are untouched.
-const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=3", "/theme/member-dark.css?v=1"];
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=4", "/theme/member-dark.css?v=1"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);

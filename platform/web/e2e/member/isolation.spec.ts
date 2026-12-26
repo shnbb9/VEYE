@@ -64,7 +64,7 @@ test.describe("Multiple members stay isolated", () => {
       await expect(B.page.getByTestId("mood-day-detail")).not.toContainText("Private to A");
       await open(B.page, "/app/food-diary");
       await expect(B.page.getByTestId("diary-meals")).not.toContainText("private breakfast");
-      await expect(B.page.getByText("No entries for the day")).toBeVisible();
+      await expect(B.page.getByText("Nothing logged for this day yet.")).toBeVisible();
       await open(B.page, "/app/settings");
       await expect(B.page.getByTestId("settings-first-name")).toHaveValue(b.firstName);
 

@@ -83,7 +83,7 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
   test("food diary: the approved prototype screen — estimate, add, edit, remove, Save, feedback, history — all from the server", async ({ page }) => {
     await open(page, "/app/food-diary");
     await expect(page.getByTestId("diary-visible"), "the member is told who sees the diary").toContainText("The Veye team can see your food diary");
-    await expect(page.getByText("No entries for the day")).toBeVisible();
+    await expect(page.getByText("Nothing logged for this day yet.")).toBeVisible();
     // the prototype's one-time panel reveal, and its Teachers type (no 700 face: bold renders as 600)
     await expect(page.locator(".fdx-left")).toHaveClass(/reveal-in/);
     await expect(page.locator(".fdx-right")).toHaveClass(/reveal-in/);
