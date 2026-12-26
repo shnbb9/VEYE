@@ -22,13 +22,18 @@ export function useMembers(initial: MembersQuery) {
   const [query, setQuery] = useState<MembersQuery>(initial);
   const [page, setPage] = useState<MembersPage | null>(null);
   const [error, setError] = useState("");
+  // Rows shown while a new search loads are the previous answer: marked as
+  // such, and never left standing under a search that failed (human test, 26 Dec 2026).
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let live = true;
+    setLoading(true);
     const timer = setTimeout(() => {
       listMembers(query)
         .then((next) => { if (live) { setPage(next); setError(""); } })
-        .catch((reason) => { if (live) setError(reason instanceof Error ? reason.message : "The directory could not be loaded."); });
+        .catch((reason) => { if (live) { setPage(null); setError(reason instanceof Error ? reason.message : "The directory could not be loaded."); } })
+        .finally(() => { if (live) setLoading(false); });
     }, query.q ? 200 : 0);
     return () => { live = false; clearTimeout(timer); };
   }, [query]);
@@ -36,12 +41,12 @@ export function useMembers(initial: MembersQuery) {
   const set = useCallback((patch: Partial<MembersQuery>) => setQuery((current) => ({ ...current, ...patch, page: patch.page ?? 1 })), []);
   const clear = useCallback(() => setQuery(first.current), []);
   const reload = useCallback(() => setQuery((current) => ({ ...current })), []);
-  return { query, page, error, set, clear, reload };
+  return { query, page, error, loading, set, clear, reload };
 }
 
 type Props = ReturnType<typeof useMembers> & { trendsView?: boolean };
 
-export function MemberTable({ query, page, error, set, clear, trendsView }: Props) {
+export function MemberTable({ query, page, error, loading, set, clear, trendsView }: Props) {
   const active = [query.status !== "any", query.onboarding !== "any", query.active !== "any", query.sharing !== "any", query.trend !== "any",
     query.archived !== "exclude", Boolean(query.result_within), Boolean(query.q?.trim())].filter(Boolean).length;
   const sortBy = (sort: NonNullable<MembersQuery["sort"]>) =>
@@ -49,7 +54,7 @@ export function MemberTable({ query, page, error, set, clear, trendsView }: Prop
 
   const th = (key: NonNullable<MembersQuery["sort"]>, label: string, priority?: string) => (
     <th scope="col" data-col-priority={priority} aria-sort={query.sort === key ? (query.direction === "asc" ? "ascending" : "descending") : undefined}>
-      <button className="th-sort" type="button" onClick={() => sortBy(key)} aria-label={`Sort by ${label}`}>{label} {query.sort === key && <Icon name={query.direction === "asc" ? "chevron-right" : "chevron-left"} size={14} />}</button>
+      <button className="th-sort" type="button" onClick={() => sortBy(key)} aria-label={`Sort by ${label}`}>{label} {query.sort === key && <span aria-hidden="true" style={{ display: "inline-flex", transform: `rotate(${query.direction === "asc" ? -90 : 90}deg)` }}><Icon name="chevron-right" size={14} /></span>}</button>
     </th>
   );
   const pick = (id: string, label: string, value: string, options: readonly (readonly [string, string])[], on: (value: string) => void) => (
@@ -97,7 +102,7 @@ export function MemberTable({ query, page, error, set, clear, trendsView }: Prop
         </div>
       )}
       {page && page.rows.length > 0 && (
-        <>
+        <div aria-busy={loading} style={{ opacity: loading ? 0.55 : 1, transition: "opacity .15s ease" }} data-testid="members-rows">
           <div className="table-wrap members-table">
             <table className="table table--rows" data-testid="members-table">
               <caption className="sr-only">Members, {page.rows.length} of {page.total} shown</caption>
@@ -149,7 +154,7 @@ export function MemberTable({ query, page, error, set, clear, trendsView }: Prop
               </span>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

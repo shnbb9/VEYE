@@ -44,7 +44,7 @@ export function AttentionCard() {
           <p className="t-support">Messages nobody has answered and questions Sprout handed to a person. Importance first, then the oldest.</p></div>
       </div>
       <div className="findbar">
-        <div className="modeswitch" role="tablist" aria-label="Which items">
+        <div className="modeswitch modeswitch--wrap" role="tablist" aria-label="Which items">
           {SHOW.map((item) => (
             <button key={item.key} className="modeswitch__btn" type="button" role="tab" aria-selected={query.state === item.key} onClick={() => set({ state: item.key })}>
               {item.label}{page ? ` (${page.counts[item.key] ?? 0})` : ""}

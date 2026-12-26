@@ -183,3 +183,7 @@ button.kpi--button[aria-pressed="true"] { border-color: var(--green-deep, #44651
 .who__name { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lead h2 { overflow-wrap: anywhere; }
 @media (max-width: 1024px) { .nav-link .p2 { display: none; } }
+
+/* A tab strip in a narrow column wraps at every width: Conversations' four
+   states were cut to "Revi" at 1440 (human test, 26 Dec 2026). */
+.modeswitch--wrap-always { display: flex; flex-wrap: wrap; border-radius: var(--r-field); }

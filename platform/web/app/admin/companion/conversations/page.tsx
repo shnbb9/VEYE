@@ -84,7 +84,7 @@ function Conversations() {
                 gridcell): on a plain button it is ignored, so which filter was
                 active reached the eye and not assistive technology. Requests
                 already does it this way. */}
-            <div className="modeswitch" role="tablist" aria-label="Which conversations" style={{ width: "100%", justifyContent: "space-between" }}>
+            <div className="modeswitch modeswitch--wrap-always" role="tablist" aria-label="Which conversations" style={{ width: "100%", justifyContent: "space-between" }}>
               {FILTERS.map((item) => (
                 <button key={item.key} className="modeswitch__btn" type="button" role="tab" aria-selected={filter === item.key} onClick={() => setFilter(item.key)}>{item.label}</button>
               ))}
