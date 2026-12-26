@@ -53,7 +53,11 @@ export default function MemberDashboard() {
   const [requestsFailed, setRequestsFailed] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const toast = useToast();
-  const firstName = useSession().member?.first_name ?? "";
+  const account = useSession().member;
+  const firstName = account?.first_name ?? "";
+  // "Welcome back" is for somebody coming back: an account made in the last
+  // hour is greeted "Welcome" (human test, 26 Dec 2026).
+  const isNew = account?.created_at ? Date.now() - new Date(account.created_at).getTime() < 60 * 60 * 1000 : false;
 
   useEffect(() => {
     let cancelled = false;
@@ -113,7 +117,7 @@ export default function MemberDashboard() {
   return (
     <>
       <div className="welcome fade-in">
-        <h1>Welcome back{firstName ? ` ${firstName}` : ""}</h1>
+        <h1>{isNew ? "Welcome" : "Welcome back"}{firstName ? ` ${firstName}` : ""}</h1>
       </div>
 
       <div className="grid">

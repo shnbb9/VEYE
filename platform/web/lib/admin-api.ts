@@ -334,7 +334,9 @@ export const getProviderStatus = () => apiJson<ProviderStatus>(`${BASE}/advanced
 export const testProviders = () => postJson<Readiness>(`${BASE}/advanced/provider-status/test`, {});
 export const getPreviewOptions = () => apiJson<PreviewOptions>(`${BASE}/advanced/preview`);
 export const runPreview = (input: { persona: string; question?: string; typed?: string }) => postJson<PreviewReply>(`${BASE}/advanced/preview`, input);
-export const getAudit = (page = 1, limit = 100) => apiJson<AuditPage>(`${BASE}/advanced/audit?page=${page}&limit=${limit}`);
+export type AuditArea = "all" | "companion" | "members" | "content" | "requests" | "settings" | "administrators";
+export const getAudit = (page = 1, limit = 100, area: AuditArea = "all") =>
+  apiJson<AuditPage>(`${BASE}/advanced/audit?page=${page}&limit=${limit}&area=${area}`);
 
 /* ---- Guided Experiences (Companion → Settings → Guided Experiences) -------- */
 export type GuidedFlowVersion = {

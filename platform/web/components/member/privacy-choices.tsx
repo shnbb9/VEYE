@@ -181,6 +181,9 @@ function SproutPersonalization() {
 
   const on = permission?.personalizes === true;
   const terms = permission?.terms;
+  // On under earlier words: what they agreed to still holds, and anything the
+  // words have added since is not used until they agree again (terms version 2).
+  const older = on && Boolean(permission?.policy_version) && permission?.policy_version !== terms?.label;
   return (
     <div className="choice" role="group" aria-labelledby="choiceSprout" data-testid="sprout-permission">
       <div className="choice__head">
@@ -199,6 +202,12 @@ function SproutPersonalization() {
           {permission.was_combined && (
             <p className="settings-help" data-testid="sprout-separated">
               When you agreed to share with the team, that covered Sprout too. It is now a separate choice, and it stays off until you turn it on.
+            </p>
+          )}
+          {older && (
+            <p className="settings-help" data-testid="sprout-older-terms">
+              You agreed to an earlier version of these words. Sprout keeps to what you agreed to then. The new version also
+              covers your Health Assessment and Simple Quiz: see what Sprout uses, and agree again if you want those included.
             </p>
           )}
           <p className="settings-help">{terms.separate}</p>
@@ -229,6 +238,12 @@ function SproutPersonalization() {
             <h4>When it is off</h4>
             <p>{terms.without}</p>
             <p className="choice__meta">Version {terms.version} ({terms.label})</p>
+            {older && permission.email_verified && (
+              <div className="consent__choices" role="group" aria-label="Your choice">
+                <button className="consent__choice" type="button" disabled={busy !== null} aria-busy={busy === "on"}
+                        onClick={() => void change(true)} data-testid="sprout-agree-updated">{busy === "on" ? "Saving…" : "Agree to the updated words"}</button>
+              </div>
+            )}
             {!on && (permission.email_verified ? (
               <div className="consent__choices" role="group" aria-label="Your choice">
                 <button className="consent__choice" type="button" disabled={busy !== null} aria-busy={busy === "on"}

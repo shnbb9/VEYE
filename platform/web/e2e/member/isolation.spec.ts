@@ -57,14 +57,14 @@ test.describe("Multiple members stay isolated", () => {
       // B sees none of it — screens…
       await open(B.page, "/app");
       await expectMemberDashboard(B.page);
-      await expect(B.page.getByRole("heading", { name: `Welcome back ${b.firstName}` })).toBeVisible();
+      await expect(B.page.getByRole("heading", { name: new RegExp(`^Welcome( back)? ${b.firstName}$`) })).toBeVisible();
       await expect(B.page.getByTestId("mood-card")).toContainText("not logged yet");
       await open(B.page, "/app/mood");
       await expect(B.page.getByTestId("mood-logged")).toHaveText("0");
       await expect(B.page.getByTestId("mood-day-detail")).not.toContainText("Private to A");
       await open(B.page, "/app/food-diary");
       await expect(B.page.getByTestId("diary-meals")).not.toContainText("private breakfast");
-      await expect(B.page.getByText("No entries for the day")).toBeVisible();
+      await expect(B.page.getByText("Nothing logged for this day yet.")).toBeVisible();
       await open(B.page, "/app/settings");
       await expect(B.page.getByTestId("settings-first-name")).toHaveValue(b.firstName);
 

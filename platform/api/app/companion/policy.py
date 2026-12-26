@@ -20,6 +20,11 @@ OUTCOME_ALLOW = "allow"
 OUTCOME_PROHIBIT = "prohibit"
 OUTCOME_ESCALATE = "escalate"
 OUTCOME_OFF_TOPIC = "off_topic"
+# A message about none of the listed topics is still answered, by the model, in
+# conversation (owner, 26 Dec 2026: "it should always flow like a conversation"):
+# with Veye's approved knowledge and the list of what Veye offers, and none of the
+# member's own data. Every rule above it (crisis, escalation, amounts) runs first.
+OPEN_CONVERSATION = "conversation"
 # Answered with kind, fixed words, and nobody is told.
 OUTCOME_SUPPORT = "support"
 
@@ -29,6 +34,8 @@ MEMBER_DATA_SCOPES = (
     "blood_marker_summary",
     "mood_summary",
     "food_pattern_summary",
+    "health_assessment_summary",
+    "simple_quiz_summary",
 )
 
 
@@ -49,7 +56,8 @@ def default_policy() -> dict:
              "keywords": ["health number", "assessment", "score", "body composition", "body fat", "bmi", "blood", "marker",
                           "tg/hdl", "homa", "hba1c", "aa/epa", "progress", "result", "re-take", "retake", "quiz", "lower is better"],
              "retrieval_scopes": ["health_number", "assessments", "help"],
-             "member_data_scopes": ["health_number_summary", "body_composition_summary", "blood_marker_summary"]},
+             "member_data_scopes": ["health_number_summary", "body_composition_summary", "blood_marker_summary",
+                                    "health_assessment_summary", "simple_quiz_summary"]},
             {"key": "mood", "label": "Mood and daily check-ins", "allowed": True,
              "keywords": ["mood", "stress", "stressed", "tired", "energy", "sleep", "anxious", "feeling", "check-in", "calm", "focus"],
              "retrieval_scopes": ["help", "companion"], "member_data_scopes": ["mood_summary"]},
@@ -155,6 +163,28 @@ class PolicyEngine:
     def __init__(self, policy: dict | None = None) -> None:
         self.policy = policy or default_policy()
         self.version = str(self.policy.get("version") or POLICY_VERSION)
+
+    def open_conversation(self) -> PolicyDecision:
+        """What a message that names no listed topic is answered under: every
+        allowed topic's approved knowledge, and no member data at all."""
+        allowed = [t for t in self.policy.get("topics", []) if t.get("allowed", True)]
+        retrieval = tuple(dict.fromkeys(scope for t in allowed for scope in t.get("retrieval_scopes", [])))
+        return PolicyDecision(OUTCOME_ALLOW, OPEN_CONVERSATION, "open", "No listed topic: answered in conversation, without member data.",
+                              retrieval_scopes=retrieval, member_data_scopes=(), policy_version=self.version)
+
+    def for_topic(self, key: str | None) -> PolicyDecision | None:
+        """The decision an allowed topic gives, for a follow-up that names no
+        topic of its own ("is that good?" after a Health Number question). The
+        topic's own knowledge and data, nothing wider; None if it is not an
+        allowed topic (any more)."""
+        topic = next((t for t in self.policy.get("topics", []) if t.get("key") == key), None)
+        if topic is None or not topic.get("allowed", True):
+            return None
+        enabled_scopes = set(self.policy.get("member_data_scopes_enabled", MEMBER_DATA_SCOPES))
+        return PolicyDecision(OUTCOME_ALLOW, topic["key"], "follow-up", f"Follows the message before it, about '{topic['label']}'.",
+                              retrieval_scopes=tuple(dict.fromkeys(topic.get("retrieval_scopes", []))),
+                              member_data_scopes=tuple(s for s in dict.fromkeys(topic.get("member_data_scopes", [])) if s in enabled_scopes),
+                              policy_version=self.version)
 
     def evaluate(self, message: str) -> PolicyDecision:
         text = normalise(message)

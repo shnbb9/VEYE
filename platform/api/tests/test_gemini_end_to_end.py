@@ -74,11 +74,12 @@ def test_a_conversation_through_each_door(client, backend, embeddings):
     assert {step.name: step.wrong for step in steps if not step.ok} == {}
     assert len(steps) == 7
     described = llm.describe()
-    assert described["calls"] == 4 and described["tokens_out"] == 4 * 130, "the four that were answered, thinking included"
+    # Five since the off-list question is answered in conversation (owner, 26 Dec 2026).
+    assert described["calls"] == 5 and described["tokens_out"] == 5 * 130, "the five that were answered, thinking included"
     if embeddings == "google":
-        # Three short documents, then the member's questions; nothing of
-        # anybody who might be real.
-        assert sum(len(sent) for sent in google.embedded) == 3 + 5
+        # Three short documents, then the member's questions (six since the
+        # off-list one is answered in conversation); nothing of anybody who might be real.
+        assert sum(len(sent) for sent in google.embedded) == 3 + 6
 
 
 def test_changing_the_provider_changes_nothing_that_was_kept(client):

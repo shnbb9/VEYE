@@ -190,3 +190,17 @@ def test_a_stuck_tip_taken_over_is_stamped_so_nobody_else_takes_it(admin_client,
         assert claimed is not None
         db.commit()
         assert service._claim("daily", today, None) is None
+
+
+def test_the_model_is_shown_every_tip_it_may_not_repeat():
+    """The repeat check refuses the published tip plus the RECENT newest rows;
+    the prompt once listed only RECENT of them, so the oldest could be written
+    again and refused (browser suite, 26 Dec 2026)."""
+    from app.companion.providers.llm import MOCK_TIPS, MockLLMProvider
+    from app.daily_tip.service import RECENT, ask_model
+
+    recent = list(MOCK_TIPS[:RECENT + 1])          # the published entry and RECENT rows
+    tip, why_not = ask_model(MockLLMProvider(), recent)
+    assert why_not in ("", None) and tip is not None, why_not
+    assert tip not in recent
+    assert rejection(tip, recent) is None

@@ -265,14 +265,34 @@ export class SubmissionKey {
   }
 }
 
-/** FastAPI returns a string for domain errors and a list for validation errors. */
+/** A field name as a person reads it: "hba1c" -> "HbA1c", "fasting_glucose" -> "Fasting glucose". */
+function fieldWords(name: string): string {
+  const known: Record<string, string> = { hba1c: "HbA1c", hdl: "HDL", ldl: "LDL", tg: "Triglycerides", aa: "AA", epa: "EPA", aa_epa: "AA/EPA" };
+  if (known[name.toLowerCase()]) return known[name.toLowerCase()];
+  const words = name.replace(/_/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : "";
+}
+
+/** FastAPI returns a string for domain errors and a list for validation errors.
+ *  A list item names its field: say which, in words, and say each thing once
+ *  (human test, 26 Dec 2026: "Input should be greater than 0" twice, no field). */
 export function describeDetail(detail: unknown): string | null {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     const messages = detail
-      .map((item) => (item && typeof item === "object" && "msg" in item ? String((item as { msg: unknown }).msg) : null))
+      .map((item) => {
+        if (!item || typeof item !== "object" || !("msg" in item)) return null;
+        const msg = String((item as { msg: unknown }).msg);
+        // Our own checks already write a whole sentence ("Weight must be between 50 and 1,000 lb.").
+        if (msg.startsWith("Value error, ")) return msg.slice("Value error, ".length);
+        const loc = (item as { loc?: unknown }).loc;
+        const last = Array.isArray(loc) ? loc.filter((part) => typeof part === "string" && part !== "body").pop() : undefined;
+        const field = typeof last === "string" ? fieldWords(last) : "";
+        const said = msg.replace(/^Input should be /, "must be ");
+        return field ? `${field}: ${said}.` : msg;
+      })
       .filter((item): item is string => Boolean(item));
-    if (messages.length) return messages.map((message) => message.replace(/^Value error, /, "")).join(" ");
+    if (messages.length) return [...new Set(messages)].join(" ");
   }
   return null;
 }

@@ -288,7 +288,7 @@ function FoodDiary() {
 
   function takePhoto(blob: Blob, name: string) {
     setError("");
-    if (!PHOTO_TYPES.includes(blob.type)) { setError("Please choose a JPG, PNG or WebP image."); return; }
+    if (!PHOTO_TYPES.includes(blob.type)) { setError("That file is not a JPG, PNG or WebP picture. Please choose a photo in one of those formats."); return; }
     if (blob.size > PHOTO_MAX_BYTES) { setError("The photo is too large. Please use an image under 10 MB."); return; }
     clearPending();
     setPending({ blob, name, url: URL.createObjectURL(blob) });
@@ -380,7 +380,13 @@ function FoodDiary() {
     finally { busy.current = false; setActing(null); }
   }
 
-  const remove = (meal: Meal) => act(`remove:${meal.id}`, async () => {
+  const remove = async (meal: Meal) => {
+    // Remove sits beside Edit: a mis-tap must not delete a meal and its photo (human test, 26 Dec 2026).
+    if (!(await ask({ title: "Remove this meal?", text: meal.photo_version ? "The meal and its photo are deleted." : "The meal is deleted.",
+      confirm: "Remove meal", cancel: "Keep it", danger: true }))) return;
+    return removeNow(meal);
+  };
+  const removeNow = (meal: Meal) => act(`remove:${meal.id}`, async () => {
     show(await removeMeal(meal.id));
     if (editing === meal.id) { stopEditing(); clearForm(); }
     toast.flash("Meal removed");
@@ -421,6 +427,18 @@ function FoodDiary() {
       </p>
       <p className="fdx-blurb fdx-visible" data-testid="diary-visible">The Veye team can see your food diary and its photos, so they can help you.</p>
 
+      {/* On a phone the day is chosen first, above the form (owner, 26 Dec 2026):
+          the panels stack, and the day's own control sat below the whole form.
+          The same control as in "Your day", shown only while the panels stack. */}
+      <div className="fdx-date-top" data-testid="diary-date-top">
+        <span className="fdx-label">Day</span>
+        <div className="fdx-date-nav">
+          <button className="fdx-date-arrow" id="fdxPrevDayTop" type="button" aria-label="Previous day" onClick={() => void goTo(addDays(date, -1))}>&lsaquo;</button>
+          <input className="fdx-input fdx-date" id="fdxDateTop" type="date" aria-label="Diary date" value={date} max={today}
+                 onChange={(event) => { if (isDayKey(event.target.value)) void goTo(event.target.value); }} />
+          <button className="fdx-date-arrow" id="fdxNextDayTop" type="button" aria-label="Next day" disabled={date >= today} onClick={() => void goTo(addDays(date, 1))}>&rsaquo;</button>
+        </div>
+      </div>
       <div className="fdx-layout">
         {/* ================= left: log a meal ================= */}
         {/* inert while saving: what is typed during a slow photo fetch would be cleared with the form */}
@@ -433,7 +451,7 @@ function FoodDiary() {
               Snap a photo
             </button>
             <div className="fdx-photo-sub">
-              <label className="fdx-label fdx-label--muted" htmlFor="fdxPhotoUrl">Meal photo url</label>
+              <label className="fdx-label fdx-label--muted" htmlFor="fdxPhotoUrl">Link to a photo of your meal (optional)</label>
               <input className="fdx-input" id="fdxPhotoUrl" type="url" inputMode="url" autoComplete="off" placeholder="Paste a link to a picture"
                      maxLength={2048} value={link} onChange={(event) => onLink(event.target.value)} data-testid="diary-photo-link" />
               <button className="fdx-file-btn" type="button" onClick={() => fileInput.current?.click()}>Choose file</button>
@@ -445,7 +463,10 @@ function FoodDiary() {
             {(pending || link.trim() || (editingMeal?.photo_version && !dropPhoto) || dropPhoto) && (
               <div className="fdx-photo-preview" data-testid="diary-photo-pending">
                 {pending ? (
-                  <><img src={pending.url} alt="The photo for this meal" /><p>Added when you {editing ? "update" : "add"} the entry.</p>
+                  <>{/* A file named .jpg that is not a picture cannot be shown: it is put away and
+                      said plainly, rather than left as a broken image (human test F13, 26 Dec 2026). */}
+                  <img src={pending.url} alt="The photo for this meal"
+                         onError={() => { clearPending(); setError("That file could not be opened as a picture, even though its name looks like one. Please choose a JPG, PNG or WebP photo."); }} /><p>Added when you {editing ? "update" : "add"} the entry.</p>
                     <button className="fdx-photo-clear" type="button" onClick={clearPending}>Remove</button></>
                 ) : link.trim() ? (
                   <><p>Veye fetches the picture at this link and keeps its own copy when you {editing ? "update" : "add"} the entry.</p>
@@ -544,7 +565,7 @@ function FoodDiary() {
 
           <div className="fdx-empty" id="fdxEmpty" hidden={!ready || meals.length > 0}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11.6 5.2C9.3 3.1 6.1 2.2 3.9 2.3 2.4 2.4 1.3 2.9 1.3 3.9v12.9c0 .9 1.1 1.3 2.6 1.6 3.1.6 6 1.5 7.7 2 1.7-.5 4.6-1.4 7.7-2 1.5-.3 2.6-.7 2.6-1.6V3.9c0-1-1.1-1.5-2.6-1.6-2.2-.1-5.4.8-7.7 2.9z" /><path d="M11.6 5.2v15.2" /></svg>
-            <p>No entries for the day, start logging in.</p>
+            <p>Nothing logged for this day yet.</p>
           </div>
 
           <div className="fdx-meals" id="fdxMeals" data-testid="diary-meals">

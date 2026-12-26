@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADITYA, ADMIN } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, portalSessions, open } from "../fixtures/helpers";
+import { adminSignIn, expectAdminHome, portalSessions, open, confirmDialog } from "../fixtures/helpers";
 
 /* The production admin console through its own portal: sign-in/out, Home,
    Members, Member 360, Assessments, Care Studio, Content, Insights and
@@ -108,6 +108,7 @@ test.describe("Admin console", () => {
     await row.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(row).toContainText("Published");
     await row.getByRole("button", { name: "Archive" }).click();
+    await confirmDialog(page);
     await expect(row).toContainText("Archived");
     await expect(row.getByRole("button", { name: "Restore to draft" })).toBeVisible();
   });
@@ -131,8 +132,10 @@ test.describe("Admin console", () => {
     await row.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(row).toContainText("Published");
     await row.getByRole("button", { name: "Unpublish" }).click();
+    await confirmDialog(page);
     await expect(row).toContainText("Draft");
     await row.getByRole("button", { name: "Archive" }).click();
+    await confirmDialog(page);
     await expect(row).toContainText("Archived");
   });
 

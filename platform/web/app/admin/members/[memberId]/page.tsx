@@ -288,7 +288,7 @@ function Member360View() {
               </div>
             </div>
             <div className="card">
-              <div className="card__head"><div><h2 className="card__title">Health Number over time</h2><p className="t-support">A lower number is better on this scale.</p></div></div>
+              <div className="card__head"><div><h2 className="card__title">Health Number over time</h2><p className="t-support">Oldest at the top. A lower number is better on this scale.</p></div></div>
               <div className="card__body">
                 {member.health_number.length ? (
                   <div className="bars">
@@ -334,13 +334,13 @@ function Member360View() {
       {tab === "journal" && (
         <div className="grid grid--2" data-testid="m360-journal">
           <div className="card">
-            <div className="card__head"><div><h2 className="card__title">Mood Tracker</h2><p className="t-support">One mood a day with an optional note. Balance score: the client's 30-day formula (positive 100 · neutral 50 · tired/sad 25 · stressed/angry 0).</p></div><span className="tag">{member.mood_entries.length} entr{member.mood_entries.length === 1 ? "y" : "ies"}</span></div>
+            <div className="card__head"><div><h2 className="card__title">Mood Tracker</h2><p className="t-support">One mood a day with an optional note. Balance score: the client's 30-day formula (positive 100 · neutral 50 · tired/sad 25 · stressed/angry 0).</p></div><span className="tag">{member.shares_health_data ? `${member.mood_entries.length} entr${member.mood_entries.length === 1 ? "y" : "ies"}` : "Not shared"}</span></div>
             <div className="card__body">
               <dl className="kv">
-                <dt>Logged this month</dt><dd>{member.mood_stats.days_logged_this_month}</dd>
-                <dt>Day streak</dt><dd>{member.mood_stats.day_streak}</dd>
-                <dt>Most felt</dt><dd>{member.mood_stats.top_mood_label ?? <span className="t-muted">—</span>}</dd>
-                <dt>Balance score</dt><dd>{member.mood_stats.balance_score === null ? <span className="t-muted">— (no entries in the last 30 days)</span> : `${member.mood_stats.balance_score}% over ${member.mood_stats.balance_entries} day${member.mood_stats.balance_entries === 1 ? "" : "s"}`}</dd>
+                <dt>Logged this month</dt><dd>{member.shares_health_data ? member.mood_stats.days_logged_this_month : <span className="t-muted">Not shared</span>}</dd>
+                <dt>Day streak</dt><dd>{member.shares_health_data ? member.mood_stats.day_streak : <span className="t-muted">Not shared</span>}</dd>
+                <dt>Most felt</dt><dd>{!member.shares_health_data ? <span className="t-muted">Not shared</span> : member.mood_stats.top_mood_label ?? <span className="t-muted">—</span>}</dd>
+                <dt>Balance score</dt><dd>{!member.shares_health_data ? <span className="t-muted">Not shared</span> : member.mood_stats.balance_score === null ? <span className="t-muted">— (no entries in the last 30 days)</span> : `${member.mood_stats.balance_score}% over ${member.mood_stats.balance_entries} day${member.mood_stats.balance_entries === 1 ? "" : "s"}`}</dd>
               </dl>
             </div>
             <div className="card__body card__body--flush">
@@ -432,7 +432,7 @@ function Member360View() {
                 <dt>Member portal</dt><dd>Yes — this account owns a member profile</dd>
                 <dt>Admin console</dt><dd>{member.account.admin_access ? "Yes — managed under Settings → Administrators" : "No"}</dd>
                 <dt>Status</dt><dd>{member.account.is_active ? "Active" : `Deactivated${member.account.deactivated_at ? ` on ${fmtDate(member.account.deactivated_at)}` : ""}`}{member.account.is_synthetic ? " · synthetic local demo account" : ""}</dd>
-                <dt>Signed in now</dt><dd>{member.account.active_sessions === 0 ? "No live session" : `${member.account.active_sessions} session${member.account.active_sessions === 1 ? "" : "s"}`}{member.account.last_session_at ? ` · last seen ${fmtDate(member.account.last_session_at)}` : ""}</dd>
+                <dt>Open sessions</dt><dd>{member.account.active_sessions === 0 ? "None" : `${member.account.active_sessions} session${member.account.active_sessions === 1 ? "" : "s"}`}{member.account.last_session_at ? ` · last seen ${fmtDate(member.account.last_session_at)}` : ""}</dd>
                 <dt>Joined</dt><dd>{fmtDate(profile.joined_at)}</dd>
                 <dt>Last active</dt><dd>{profile.last_active_at ? fmtDate(profile.last_active_at) : "Never"}</dd>
               </dl>
@@ -620,26 +620,26 @@ function AssessmentsTab({ member }: { member: Member360 }) {
     <div className="stack gap-5">
       <div className="notice notice--quiet"><Icon name="lock" size={18} /><div>Historical results are read-only. Each row is the calculation as it was saved on that day (with its calculation version); nothing here is re-scored.</div></div>
 
-      <ResultCard title="Health Number" description="12 questions · 1–10, lower is better." count={member.health_number.length}
+      <ResultCard title="Health Number" description="12 questions · 1–10, lower is better." shared={member.shares_health_data} count={member.health_number.length}
         head={["Date", "Number", "Band", "Category", "Version"]}
         rows={member.health_number.map((r) => [fmtDate(r.completed_at), Number(r.displayed_score).toFixed(1), r.status, r.category, r.calculation_version])} />
 
-      <ResultCard title="Body Composition" description="Standard BMI plus the client's body-fat tables." count={member.body_composition.length}
+      <ResultCard title="Body Composition" description="Standard BMI plus the client's body-fat tables." shared={member.shares_health_data} count={member.body_composition.length}
         head={["Date", "Sex", "BMI", "Body fat", "Fat mass", "Lean mass", "Version"]}
         rows={member.body_composition.map((r) => [fmtDate(r.completed_at), r.sex, r.bmi === null ? "—" : String(r.bmi), r.body_fat_available ? `${r.body_fat_percent}%` : (r.unavailable_reason ? "not available" : "—"), r.fat_mass_lb === null ? "—" : `${r.fat_mass_lb} lb`, r.lean_mass_lb === null ? "—" : `${r.lean_mass_lb} lb`, r.calculation_version])} />
 
-      <ResultCard title="Blood Markers" description="Ratios with goal flags and the client's supplement suggestion." count={member.blood_markers.length}
+      <ResultCard title="Blood Markers" description="Ratios with goal flags and the client's supplement suggestion." shared={member.shares_health_data} count={member.blood_markers.length}
         head={["Date", "TG/HDL", "HOMA-IR", "AA/EPA", "HbA1c", "In range", "Suggestion", "Version"]}
         rows={member.blood_markers.map((r) => {
           const flags = Object.values(r.in_range).filter((v) => v !== null);
           return [fmtDate(r.completed_at), fmtNum(r.tg_hdl), fmtNum(r.homa_ir), fmtNum(r.aa_epa), r.markers.hba1c === null || r.markers.hba1c === undefined ? "—" : `${r.markers.hba1c}%`, `${flags.filter(Boolean).length} of ${flags.length}`, r.recommendation.state === "ok" ? `EPA/DHA ${r.recommendation.epa_dha_dose}` : r.recommendation.state === "review" ? "requires review" : "—", r.calculation_version];
         })} />
 
-      <ResultCard title="Health Assessment" description="11 questions scoring 1–3 · total 11–33, lower is better · EPA/DHA suggestion by score." count={member.health_assessment.length}
+      <ResultCard title="Health Assessment" description="11 questions scoring 1–3 · total 11–33, lower is better · EPA/DHA suggestion by score." shared={member.shares_health_data} count={member.health_assessment.length}
         head={["Date", "Total", "Band", "EPA/DHA", "Version"]}
         rows={member.health_assessment.map((r) => [fmtDate(r.completed_at), `${r.total} / 33`, r.status, r.epa_dha_dose, r.calculation_version])} />
 
-      <ResultCard title="Simple Quiz" description="8 yes/no questions · a dated count. Never creates or changes a Health Number." count={member.simple_quiz.length}
+      <ResultCard title="Simple Quiz" description="8 yes/no questions · a dated count. Never creates or changes a Health Number." shared={member.shares_health_data} count={member.simple_quiz.length}
         head={["Date", "Result", "Yes", "No", "Version"]}
         rows={member.simple_quiz.map((r) => [fmtDate(r.completed_at), r.summary, String(r.yes_count), String(r.no_count), r.calculation_version])} />
     </div>
@@ -650,17 +650,19 @@ function fmtNum(value: number | null): string {
   return value === null || value === undefined ? "—" : Number(value).toFixed(2);
 }
 
-function ResultCard({ title, description, count, head, rows }: { title: string; description: string; count: number; head: string[]; rows: string[][] }) {
+/* While the member does not share, the API sends no results: the card says so,
+   never "0 results · Not started" (human test, 26 Dec 2026). */
+function ResultCard({ title, description, count, head, rows, shared }: { title: string; description: string; count: number; head: string[]; rows: string[][]; shared: boolean }) {
   return (
     <div className="card" data-testid={`m360-${title.toLowerCase().replace(/\s+/g, "-")}`}>
-      <div className="card__head"><div><h2 className="card__title">{title}</h2><p className="t-support">{description}</p></div><span className="tag">{count} result{count === 1 ? "" : "s"} · System managed</span></div>
+      <div className="card__head"><div><h2 className="card__title">{title}</h2><p className="t-support">{description}</p></div><span className="tag">{shared ? `${count} result${count === 1 ? "" : "s"}` : "Not shared"} · System managed</span></div>
       <div className="card__body card__body--flush">
         {rows.length ? (
           <div className="table-wrap"><table className="table table--compact">
             <thead><tr>{head.map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>
             <tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
           </table></div>
-        ) : <p className="t-support" style={{ padding: 20 }}>Not started.</p>}
+        ) : <p className="t-support" style={{ padding: 20 }}>{shared ? "Not started." : "Not shared."}</p>}
       </div>
     </div>
   );

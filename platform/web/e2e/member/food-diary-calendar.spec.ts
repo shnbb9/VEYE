@@ -162,6 +162,7 @@ test.describe("the diary's calendar", () => {
     await expect(meals(page).first()).toContainText("avocado");
     await expect(page.getByTestId("diary-target")).toContainText("This will be added to");
     await meals(page).first().getByRole("button", { name: "Remove" }).click();
+    expect(await confirmDialog(page)).toContain("Remove this meal?");
     await expect(meals(page)).toHaveCount(0);
     await expect(page.locator("#fdxEmpty")).toBeVisible();
     await expect(day(page, "2026-11-10")).not.toHaveClass(/has-meals/);
@@ -505,7 +506,9 @@ test.describe("opening another day", () => {
     await expect(page.locator("#fdxSavedNote")).toBeVisible();
     expect(calls.length, calls.join()).toBe(1);
     calls.length = 0;
-    await meals(page).last().getByRole("button", { name: "Remove" }).dblclick();
+    // Removing asks first (human test, 26 Dec 2026): the double press is on the answer.
+    await meals(page).last().getByRole("button", { name: "Remove" }).click();
+    await page.getByTestId("confirm-dialog").getByTestId("confirm-yes").dblclick();
     await expect(meals(page)).toHaveCount(2);
     await page.waitForTimeout(600);
     expect(calls.length, calls.join()).toBe(1);

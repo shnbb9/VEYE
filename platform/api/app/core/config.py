@@ -312,6 +312,19 @@ class Settings(BaseSettings):
         not, whatever their environment file says."""
         return self.qa_synthetic_fixtures and self.is_local and not self.is_production
 
+    # The names the browser actually holds. Where the cookies are Secure
+    # (staging, production) they carry the __Host- prefix: the browser then
+    # refuses them unless they are Secure, path /, and set by this exact host
+    # with no Domain, so no other subdomain can plant or read one (owner,
+    # 26 Dec 2026). Local http development keeps the plain names.
+    @property
+    def member_cookie(self) -> str:
+        return f"__Host-{self.member_session_cookie_name}" if self.session_cookie_secure else self.member_session_cookie_name
+
+    @property
+    def admin_cookie(self) -> str:
+        return f"__Host-{self.admin_session_cookie_name}" if self.session_cookie_secure else self.admin_session_cookie_name
+
     @model_validator(mode="after")
     def _secure_cookies_in_production(self) -> "Settings":
         # A production deployment serves TLS, so the session cookies are

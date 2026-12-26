@@ -105,7 +105,7 @@ def test_removing_the_last_meal_forgets_the_day_and_its_save(member_client):
 def test_feedback_is_the_prototype_text(member_client):
     day = "2026-10-06"
     empty = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()
-    assert empty["text"] == "Nothing is logged for this day yet — add a meal on the left and ask again."
+    assert empty["text"] == "Nothing is logged for this day yet — add a meal and ask again."
     _meal(member_client, day, "08:00", "Eggs", ["Tired", "Hungry"])
     _meal(member_client, day, "12:00", "chicken", ["Hungry"])
     text = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()["text"]

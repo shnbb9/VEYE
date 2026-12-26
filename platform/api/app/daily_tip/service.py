@@ -161,7 +161,10 @@ def theme_for(index: int) -> str:
 
 def ask_model(llm, recent: list[str], theme: str = THEMES[0]) -> tuple[str | None, str]:
     """(tip, why not). One model call; nothing here touches the database."""
-    listed = "\n".join(f"- {t}" for t in recent[:RECENT]) or "- (none yet)"
+    # Every tip the repeat check will refuse is shown, the published one included:
+    # cutting the list at RECENT hid the oldest, which could then be written again
+    # and refused as a repeat (found by the browser suite, 26 Dec 2026).
+    listed = "\n".join(f"- {t}" for t in recent) or "- (none yet)"
     request = LLMRequest(
         system=SYSTEM.format(recent=listed, theme=theme),
         messages=(LLMMessage(role="user", content="Write today's Daily Health tip."),),

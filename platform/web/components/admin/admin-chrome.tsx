@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { myConsolePhotoUrl } from "@/lib/admin-console-api";
 import { usePathname, useRouter } from "next/navigation";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ask } from "@/components/confirm-dialog";
+import { forgetUnsavedChanges, hasUnsavedChanges } from "@/lib/unsaved";
 import { ScreenStyles } from "@/components/screen-styles";
 import { ConsoleSkeleton } from "@/components/skeleton";
 import { RequirePortal, useSession } from "@/components/session";
@@ -45,7 +47,7 @@ export const ADVANCED_NAV = [
   { key: "retrieval-diagnostics", label: "Retrieval Diagnostics", href: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { key: "safety-analytics", label: "Safety Analytics", href: "/admin/companion/settings/advanced/safety-analytics" },
   { key: "provider-status", label: "Provider Status", href: "/admin/companion/settings/advanced/provider-status" },
-  { key: "audit", label: "Audit", href: "/admin/companion/settings/advanced/audit" },
+  { key: "audit", label: "Companion audit", href: "/admin/companion/settings/advanced/audit" },
 ] as const;
 
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -113,7 +115,7 @@ const ADMIN_FONTS = "https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@30
 // The dark sheet is generated from the console's own (theme/build.mjs), which
 // stay byte-identical to the console prototype's; it applies only under
 // html[data-theme="dark"].
-const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=1"];
+const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=2"];
 
 function Opening() {
   return <ConsoleSkeleton />;
@@ -122,6 +124,29 @@ function Opening() {
 function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "";
   const session = useSession();
+  const leaveRouter = useRouter();
+  // A link inside the console while an editor has unsaved changes asks first
+  // (lib/unsaved.ts; human test, 26 Dec 2026). Captured before Next's Link
+  // handles the click, so nothing navigates until the person answers.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (!hasUnsavedChanges() || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+      const to = new URL(link.href, window.location.href);
+      if (to.origin !== window.location.origin || (to.pathname === window.location.pathname && to.search === window.location.search)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void ask({ title: "Leave without saving?", text: "You have changes on this page that have not been saved.",
+        confirm: "Leave without saving", cancel: "Stay on this page", danger: true }).then((leave) => {
+        if (!leave) return;
+        forgetUnsavedChanges();
+        leaveRouter.push(`${to.pathname}${to.search}${to.hash}`);
+      });
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [leaveRouter]);
   const [railOpen, setRailOpen] = useState(false);
   const account = session.admin;
   const initials = account ? `${account.first_name[0] ?? ""}${account.last_name[0] ?? ""}`.toUpperCase() : "";
@@ -183,7 +208,7 @@ function AdminFrame({ children }: { children: ReactNode }) {
                 {account?.photo_version
                   ? <span className="avatar avatar--photo" data-testid="admin-chrome-photo"><img src={myConsolePhotoUrl(account.photo_version)} alt="" crossOrigin="use-credentials" /></span>
                   : <span className="avatar">{initials}</span>}
-                <span className="who__text"><span className="who__name">{account?.first_name} {account?.last_name}</span><span className="who__role">Administrator</span></span>
+                <span className="who__text"><span className="who__name" title={`${account?.first_name ?? ""} ${account?.last_name ?? ""}`.trim()}>{account?.first_name} {account?.last_name}</span><span className="who__role">Administrator</span></span>
               </Link>
             </div>
           </header>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ask } from "@/components/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { MemberAppearanceCard } from "@/components/appearance";
@@ -101,12 +102,22 @@ function SettingsView() {
     getNotificationPreferences().then((result) => setPreferences(result.preferences)).catch(() => setPrefsFailed(true));
   }
 
+  // One save at a time: the switch shows the choice at once and waits for the
+  // answer before it can be pressed again (human test, 26 Dec 2026).
+  const [savingPref, setSavingPref] = useState(false);
   async function toggleEmailUpdates(enabled: boolean) {
+    if (savingPref) return;
+    setSavingPref(true);
+    const before = preferences;
+    setPreferences((current) => (current ? { ...current, welcome: enabled } : current));
     try {
       const result = await setNotificationPreference("welcome", enabled);
       setPreferences(result.preferences);
       toast.flash(enabled ? "Email updates on" : "Email updates off");
-    } catch { toast.flash("Preference could not be saved"); }
+    } catch {
+      setPreferences(before);
+      toast.flash("Preference could not be saved");
+    } finally { setSavingPref(false); }
   }
 
   async function saveProfile(event: FormEvent) {
@@ -144,8 +155,12 @@ function SettingsView() {
 
   useEffect(() => () => { if (cropping?.file) URL.revokeObjectURL(cropping.src); }, [cropping]);
 
+  // Focus goes back to the button that opened the editor (human test, 26 Dec 2026).
+  const photoOpener = useRef<HTMLElement | null>(null);
   function closeCropper() {
     setCropping(null);
+    const back = photoOpener.current?.isConnected ? photoOpener.current : document.querySelector<HTMLElement>(".settings-photo-btn");
+    requestAnimationFrame(() => back?.focus());
   }
 
   async function saveCrop(square: PhotoCrop) {
@@ -158,6 +173,9 @@ function SettingsView() {
   }
 
   async function dropPhoto() {
+    // Asked first, like every other removal in the portal (human test, 26 Dec 2026).
+    if (!(await ask({ title: "Remove your profile photo?", text: "Your initial is shown in its place. You can add a photo again at any time.",
+      confirm: "Remove photo", cancel: "Keep it", danger: true }))) return;
     setBusy("photo");
     try {
       await removePhoto();
@@ -197,11 +215,11 @@ function SettingsView() {
               <MemberAvatar account={account} className="settings-photo" size="large" testId="settings-photo" />
               <input ref={fileRef} id="settingsPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden
                      onChange={(event) => choosePhoto(event.target.files?.[0])} data-testid="settings-photo-input" />
-              <button className="settings-photo-btn" type="button" disabled={busy === "photo"} onClick={() => fileRef.current?.click()}>
+              <button className="settings-photo-btn" type="button" disabled={busy === "photo"} onClick={(event) => { photoOpener.current = event.currentTarget; fileRef.current?.click(); }}>
                 {busy === "photo" ? "Saving…" : "Change photo"}
               </button>
               {account.photo_version && account.photo_crop && (
-                <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={adjustPhoto} data-testid="settings-photo-adjust">Adjust photo</button>
+                <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={(event) => { photoOpener.current = event.currentTarget; adjustPhoto(); }} data-testid="settings-photo-adjust">Adjust photo</button>
               )}
               {account.photo_version && (
                 <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={() => void dropPhoto()}>Remove photo</button>
@@ -245,7 +263,7 @@ function SettingsView() {
           <div className="settings-card__head"><div><span className="settings-kicker">Preferences</span><h2>Notifications</h2></div><span className="settings-card__mark">02</span></div>
           <label className={`settings-toggle${prefsFailed ? " is-unavailable" : ""}`}>
             <span><b>Email updates</b><small>{prefsFailed ? "This setting could not be loaded, so it cannot be changed just now." : "Occasional updates about your Veye journey"}</small></span>
-            <input type="checkbox" checked={preferences?.welcome === true} disabled={preferences === null} onChange={(event) => void toggleEmailUpdates(event.target.checked)} data-testid="email-updates" />
+            <input type="checkbox" checked={preferences?.welcome === true} disabled={preferences === null || savingPref} aria-busy={savingPref} onChange={(event) => void toggleEmailUpdates(event.target.checked)} data-testid="email-updates" />
             <i aria-hidden="true" />
           </label>
           {prefsFailed && (
@@ -392,6 +410,8 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
           <label>Confirm new password
             <input type="password" autoComplete="new-password" required value={passwords.confirm}
                    onChange={(e) => { const v = e.target.value; setPasswords((c) => ({ ...c, confirm: v })); }} data-testid="password-confirm" /></label>
+          {/* Beside the button that was pressed, not below the card (human test, 26 Dec 2026). */}
+          {note && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role={note.tone === "error" ? "alert" : "status"} data-testid="security-note">{note.text}</p>}
           <div className="settings-profile-actions settings-profile-actions--form">
             <button className="settings-save" type="submit" disabled={busy === "password"} data-testid="password-save">
               {busy === "password" ? "Saving…" : "Save new password"}
@@ -457,7 +477,8 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
               <li key={row.id} data-testid={row.current ? "session-current" : "session-other"}>
                 <b>{row.portal === "admin" ? "Admin console" : "Member application"}</b>
                 {row.current && <span className="settings-session-tag">this device</span>}
-                <small>Last used {new Date(row.last_seen_at).toLocaleString()}{row.remember ? " · stays signed in" : ""}</small>
+                {/* When each session began tells otherwise identical rows apart (human test, 26 Dec 2026). */}
+                <small>Signed in {new Date(row.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · last used {new Date(row.last_seen_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}{row.remember ? " · stays signed in" : ""}</small>
               </li>
             ))}
             {sessions.length > 5 && <li className="settings-session-more">and {sessions.length - 5} more</li>}
@@ -472,7 +493,7 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
 
       {/* The approved destination for a member sign-out is the public site. */}
       <button className="settings-outline" type="button" onClick={() => void session.signOut("member", "/")}>Sign out <span aria-hidden="true">&rarr;</span></button>
-      {note && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role="status" data-testid="security-note">{note.text}</p>}
+      {note && open !== "password" && <p className={`settings-help settings-note${note.tone === "error" ? " settings-note--error" : ""}`} role="status" data-testid="security-note">{note.text}</p>}
       <div className="settings-link-row"><Link className="settings-link" href="/privacy">Privacy</Link><Link className="settings-link" href="/terms">Terms</Link></div>
     </section>
   );

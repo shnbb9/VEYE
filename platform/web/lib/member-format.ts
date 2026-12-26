@@ -12,6 +12,13 @@ export function formatUpd(iso: string): string {
   return `${m}/${day}/${y}`;
 }
 
+/** The time of day for a history row, in the person's own clock (12- or 24-hour
+ *  as their device says): several results on one day can be told apart (human test, 26 Dec 2026). */
+export function formatHistTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
 export function formatHistDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";

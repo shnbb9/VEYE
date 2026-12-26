@@ -104,7 +104,7 @@ test.describe.serial("Administrators", () => {
     await open(page, "/admin/settings?section=administrators");
     const accepted = page.getByTestId("admins-table").locator("tr", { hasText: invited.email });
     await expect(accepted).toContainText("Accepted");
-    await expect(accepted).toContainText("signed in now");
+    await expect(accepted).toContainText(/open session/);
     // The audit entry the invitation wrote is readable beside the control.
     const activity = page.getByTestId("admins-activity");
     await expect(activity).toContainText("Invited to the console");
@@ -134,15 +134,15 @@ test.describe.serial("Administrators", () => {
     const theirs = await context.newPage();
     // The superseded link is dead.
     await theirs.goto(toPath(linkFrom(first.text, "admin/accept-invitation")));
-    await expect(theirs.getByTestId("invitation-error")).toBeVisible();
-    await expect(theirs.getByTestId("accept-submit")).toBeDisabled();
+    await expect(theirs.getByTestId("invitation-error")).toContainText("replaced by a newer one");
+    await expect(theirs.getByTestId("accept-submit")).toHaveCount(0);   // no password form under a dead link
 
     // Withdrawing the invitation kills the live one as well.
     await page.getByTestId(`revoke-${invited.email}`).click();
     await confirmDialog(page);
     await expect(page.getByTestId("admins-notice")).toContainText("withdrawn");
     await theirs.goto(toPath(linkFrom(second.text, "admin/accept-invitation")));
-    await expect(theirs.getByTestId("invitation-error")).toBeVisible();
+    await expect(theirs.getByTestId("invitation-error")).toContainText("withdrawn");
     await context.close();
   });
 

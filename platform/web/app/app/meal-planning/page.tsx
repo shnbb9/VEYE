@@ -51,6 +51,8 @@ function daySummary(day: PlanDay): string {
    the opener was re-rendered away. */
 function useVeyeDialogs() {
   const stack = useRef<{ id: DialogId; opener: Element | null }[]>([]);
+  // A dialog may ask before Escape closes it (the day editor, when typed changes would go).
+  const guard = useRef<Partial<Record<DialogId, () => boolean>>>({});
   const [open, setOpen] = useState<Record<DialogId, boolean>>({ dayModal: false, assignModal: false, sampleModal: false });
 
   const focusables = useCallback((id: string) => {
@@ -100,7 +102,7 @@ function useVeyeDialogs() {
     function onKey(event: KeyboardEvent) {
       if (!stack.current.length) return;
       const id = stack.current[stack.current.length - 1].id;
-      if (event.key === "Escape") { event.preventDefault(); close(id); return; }
+      if (event.key === "Escape") { event.preventDefault(); if (guard.current[id] && !guard.current[id]!()) return; close(id); return; }
       if (event.key !== "Tab") return;
       const items = focusables(id);
       if (!items.length) return;
@@ -118,7 +120,7 @@ function useVeyeDialogs() {
     };
   }, [close, focusables]);
 
-  return { open, show, close, enter };
+  return { open, show, close, enter, guard };
 }
 
 /* Dialogs live outside <main> (portalled to <body>), exactly where the
@@ -220,12 +222,22 @@ export default function MealPlanningPage() {
     setDescribe(day ? day.describe || "" : "");
     setMode(day ? day.mode || "manual" : "manual");
     setMeals(day ? day.meals.map((m) => ({ ...m })) : defaultMeals());
+    dayOpenedWith.current = JSON.stringify([day ? day.name : "", day ? day.notes || "" : "", day ? day.describe || "" : "", day ? day.mode || "manual" : "manual", day ? day.meals : defaultMeals()]);
     dialogs.show("dayModal", "#dayName");      // create AND edit: Day name
   }
 
   function setMeal(index: number, patch: Partial<PlanMeal>) {
     setMeals((current) => current.map((m, i) => (i === index ? { ...m, ...patch } : m)));
   }
+
+  // Typed changes in the day editor are asked about before Escape, a tap
+  // outside, the close button or Cancel drops them (human test, 26 Dec 2026).
+  // Meal Planning keeps its own prompts (CLAUDE.md), so the question is its own.
+  const dayOpenedWith = useRef("");
+  const dayChanged = () => JSON.stringify([name, notes, describe, mode, meals]) !== dayOpenedWith.current;
+  const mayCloseDay = () => !dayChanged() || window.confirm("Discard the changes to this day?");
+  dialogs.guard.current.dayModal = mayCloseDay;
+  function closeDay() { if (mayCloseDay()) dialogs.close("dayModal"); }
 
   async function saveDay() {
     const trimmed = name.trim();
@@ -375,11 +387,11 @@ export default function MealPlanningPage() {
       </div>
 
       {/* ---- Create / Edit Day ---- */}
-      <Overlay id="dayModal" open={dialogs.open.dayModal} onBackdrop={() => dialogs.close("dayModal")}>
+      <Overlay id="dayModal" open={dialogs.open.dayModal} onBackdrop={closeDay}>
         <div className="modal-card day-modal-card" role="dialog" aria-modal="true" aria-labelledby="dayModalTitle">
           <header className="day-modal-header">
             <h3 id="dayModalTitle">{editId ? "Edit day" : "Create a day"}</h3>
-            <button className="modal-close day-modal-close" data-close-day type="button" aria-label="Close" onClick={() => dialogs.close("dayModal")}>&times;</button>
+            <button className="modal-close day-modal-close" data-close-day type="button" aria-label="Close" onClick={closeDay}>&times;</button>
           </header>
 
           <div className="day-modal-body">
@@ -454,7 +466,7 @@ export default function MealPlanningPage() {
           </div>
 
           <footer className="day-modal-footer">
-            <button className="btn-modal btn-modal-ghost" data-close-day type="button" onClick={() => dialogs.close("dayModal")}>Cancel</button>
+            <button className="btn-modal btn-modal-ghost" data-close-day type="button" onClick={closeDay}>Cancel</button>
             <button className="btn-modal btn-modal-primary" id="daySaveBtn" type="button" onClick={() => void saveDay()}>{editId ? "Save changes" : "Create day"}</button>
           </footer>
         </div>

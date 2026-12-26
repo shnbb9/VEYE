@@ -23,7 +23,7 @@ from app.companion.distress import (
     Assessment,
 )
 
-SAFETY_COPY_VERSION = "safety-2026-11-25-draft4"
+SAFETY_COPY_VERSION = "safety-2026-12-26-draft5"
 
 NOT_WATCHED = "The team doesn't watch messages around the clock, so please don't wait for them."
 PROGRAM = "I'm a program, not a clinician or a crisis service."
@@ -117,6 +117,11 @@ STEADIER = ("I'm glad you're all right, and thank you for saying so. If that cha
             "a crisis line, and if you don't feel safe, contact your local emergency services.")
 STILL_HERE = ("I'm still here. I can't help with that one, and if things feel heavy again, please talk to someone you trust, a doctor "
               "or a crisis line. If you don't feel safe, contact your local emergency services.")
+# Said after an ordinary reply in the half hour after somebody was worried
+# about them (owner, 26 Dec 2026: Sprout answers in conversation even then).
+# STILL_HERE's own words, without "I can't help with that one".
+STILL_HERE_AFTER = ("If things feel heavy again, please talk to someone you trust, a doctor or a crisis line. If you don't feel safe, "
+                    "contact your local emergency services.")
 # The rules saw nothing and the second reading was not easy about it: asked,
 # where the question was outside what Sprout can help with, or said after an
 # ordinary answer. Nobody is told, and the words do not say anybody will be.

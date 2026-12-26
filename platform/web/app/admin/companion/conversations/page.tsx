@@ -78,13 +78,13 @@ function Conversations() {
             <div className="search" style={{ flex: "1 1 100%", position: "relative" }}>
               <span className="search__icon"><Icon name="search" size={18} /></span>
               <label className="sr-only" htmlFor="cvSearch">Search conversations</label>
-              <input className="search__input" id="cvSearch" type="search" placeholder="Search members and messages" value={q} onChange={(event) => setQ(event.target.value)} />
+              <input className="search__input" id="cvSearch" type="search" maxLength={120} placeholder="Search members and messages" value={q} onChange={(event) => setQ(event.target.value)} />
             </div>
             {/* aria-selected only means anything on a tab (or option/row/
                 gridcell): on a plain button it is ignored, so which filter was
                 active reached the eye and not assistive technology. Requests
                 already does it this way. */}
-            <div className="modeswitch" role="tablist" aria-label="Which conversations" style={{ width: "100%", justifyContent: "space-between" }}>
+            <div className="modeswitch modeswitch--wrap-always" role="tablist" aria-label="Which conversations" style={{ width: "100%", justifyContent: "space-between" }}>
               {FILTERS.map((item) => (
                 <button key={item.key} className="modeswitch__btn" type="button" role="tab" aria-selected={filter === item.key} onClick={() => setFilter(item.key)}>{item.label}</button>
               ))}
@@ -122,7 +122,7 @@ function Conversations() {
 
         <div className="card">
           {!detail ? (
-            <div className="card__body"><EmptyState icon="messages" title="Nothing selected" msg="Pick a conversation on the left." /></div>
+            <div className="card__body"><EmptyState icon="messages" title="Nothing selected" msg="Pick a conversation from the list." /></div>
           ) : (
             <>
               <div className="card__head">

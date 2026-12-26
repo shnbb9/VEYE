@@ -3,6 +3,12 @@
 
 /* Everything it adds lets clicks through, unless a line below says otherwise. */
 .ws { pointer-events: none; }
+/* It arrives softly: opacity only, 220 ms, and not at all for anybody who asks
+   for less motion (owner, 26 Dec 2026; the motion rule is 120-220 ms). */
+/* No fill mode: once it has arrived it lets go of opacity, so the lights can still tuck away on scroll. */
+.ws-layer, .ws-sky, .ws-lights, .ws-choice { animation: ws-arrive 220ms ease-out; }
+@keyframes ws-arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ws-layer, .ws-sky, .ws-lights, .ws-choice { animation: none; } }
 .ws canvas { display: block; }
 .ws-sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; }
 /* A sheet as wide as the page and no height, at the top of whatever scrolls.

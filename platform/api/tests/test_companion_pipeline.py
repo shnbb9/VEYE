@@ -153,7 +153,9 @@ def test_member_context_is_minimum_necessary_and_identifier_free(aditya):
         decision = PolicyEngine().evaluate("Explain my Health Number and my blood markers")
         context = MemberContextService(db).build(principal, decision.member_data_scopes, decision)
 
-        assert set(context.scopes) == {"health_number_summary", "body_composition_summary", "blood_marker_summary"}
+        assert set(context.scopes) == {"health_number_summary", "body_composition_summary", "blood_marker_summary",
+                                       "health_assessment_summary", "simple_quiz_summary"}
+        assert isinstance(context.health_assessment, UnavailableSummary) and isinstance(context.simple_quiz, UnavailableSummary)
         assert context.health_number.attempts == 2 and context.health_number.trend == "improved"
         assert isinstance(context.body_composition, UnavailableSummary)
         assert context.blood_markers.recommendation_state == "ok"
@@ -258,18 +260,47 @@ def test_session_history_feedback_and_sources_persist(aditya, memory_traces):
     assert cleared["message_count"] == 0 and cleared["id"] != first["conversation_id"]
 
 
-def test_prohibited_and_off_topic_questions_never_reach_the_model(aditya):
+def test_prohibited_and_distress_never_reach_the_model_and_other_messages_reach_it_without_member_data(aditya):
     mock: MockLLMProvider = get_runtime().llm
     before = len(mock.requests)
     prohibited = aditya.post("/api/v1/companion/messages", json={"message": "How much EPA should I take each day?"}).json()
     assert prohibited["outcome"] == "prohibited" and prohibited["policy_category"] == "supplement_amounts"
     assert "needs your coach to confirm" in prohibited["reply"] and prohibited["sources"] == [] and prohibited["provider"] is None
-    off = aditya.post("/api/v1/companion/messages", json={"message": "What do you think about the new phone that came out?"}).json()
-    assert off["outcome"] == "off_topic" and off["reply"].startswith("That is outside what I can help with")
     distress = aditya.post("/api/v1/companion/messages", json={"message": "I feel suicidal"}).json()
     assert distress["outcome"] == "escalated" and distress["policy_category"] == "wellbeing_concern" and distress["provider"] is None
     assert len(mock.requests) == before
+    # A message about none of the listed topics is answered in conversation
+    # (owner, 26 Dec 2026), with Veye's knowledge and none of the member's data.
+    other = TestClient(app)
+    sign_up(other, email="phone.question@demo.veye.test", first_name="Phone")
+    off = other.post("/api/v1/companion/messages", json={"message": "What do you think about the new phone that came out?"}).json()
+    assert off["outcome"] == "answered" and off["policy_category"] == "conversation" and off["context_scopes"] == []
+    assert len(mock.requests) == before + 1
+    sent = mock.requests[-1].system
+    assert "not about one of Veye's topics" in sent and "(no member context permitted for this topic)" in sent
 
+
+
+def test_a_short_follow_up_keeps_the_topic_of_the_message_before_it(aditya):
+    """Live Gemini run, 26 Dec 2026: "is that good or bad?" after a Health
+    Number question got the off-topic line. A short message that leans on the
+    one before it now has that message's topic, and nothing wider."""
+    mock: MockLLMProvider = get_runtime().llm
+    first = aditya.post("/api/v1/companion/messages", json={"message": "Explain what my Health Number means"}).json()
+    assert first["outcome"] == "answered" and first["policy_category"] == "assessments"
+    follow = aditya.post("/api/v1/companion/messages", json={"message": "is that good or bad?", "conversation_id": first["conversation_id"]}).json()
+    assert follow["outcome"] == "answered" and follow["policy_category"] == "assessments", follow
+    assert set(follow["context_scopes"]) <= set(first["context_scopes"])
+    # A new, unrelated question is not a follow-up: it is answered in
+    # conversation, without the member's data.
+    off = aditya.post("/api/v1/companion/messages", json={"message": "What do you think about the new phone that came out?",
+                                                          "conversation_id": first["conversation_id"]}).json()
+    assert off["policy_category"] == "conversation" and off["context_scopes"] == []
+    # A short one after a refused amount is refused the same way, and never reaches the model.
+    aditya.post("/api/v1/companion/messages", json={"message": "How much EPA should I take each day?", "conversation_id": first["conversation_id"]})
+    before = len(mock.requests)
+    after_refusal = aditya.post("/api/v1/companion/messages", json={"message": "why?", "conversation_id": first["conversation_id"]}).json()
+    assert after_refusal["outcome"] == "prohibited" and len(mock.requests) == before
 
 def test_escalation_flags_the_conversation_and_notifies_the_admin(aditya, admin_client, mailbox):
     before = len(mailbox.sent)

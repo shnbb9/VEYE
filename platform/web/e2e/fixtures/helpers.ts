@@ -46,7 +46,8 @@ export async function adminSignIn(page: Page, email: string, password: string) {
 
 export async function expectMemberDashboard(page: Page) {
   await expect(page).toHaveURL(/\/app(\?|$)/);
-  await expect(page.getByRole("heading", { name: /Welcome back/i })).toBeVisible();
+  // A member made in the last hour is greeted "Welcome"; everyone else "Welcome back".
+  await expect(page.getByRole("heading", { name: /^Welcome( back)?\b/i })).toBeVisible();
 }
 
 export async function expectAdminHome(page: Page) {

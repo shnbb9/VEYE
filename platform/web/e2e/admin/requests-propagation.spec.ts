@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, ADMIN_TWO, ADITYA, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, open, portalSessions, signUpMember, waitForMail, waitForMailWith } from "../fixtures/helpers";
+import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, open, portalSessions, signUpMember, waitForMail, waitForMailWith, confirmDialog } from "../fixtures/helpers";
 
 /* Admin ↔ member propagation, both directions:
    - a member's Contact Us / Join Beta and a visitor's Help question land in
@@ -193,7 +193,7 @@ test.describe.serial("Requests & Inbox and content propagation", () => {
     await page.locator("#ce-body").fill(originalTip);
     await page.getByTestId("content-save").click();
     await expect(page.getByTestId("content-save")).toHaveCount(0);
-    if (originalTipStatus !== "Published") await tipAgain().getByRole("button", { name: "Unpublish" }).click();
+    if (originalTipStatus !== "Published") { await tipAgain().getByRole("button", { name: "Unpublish" }).click(); await confirmDialog(page); }
     await expect(tipAgain().locator(".chip")).toHaveText(originalTipStatus);
     await expect(tipAgain()).not.toContainText(`E2E daily tip ${stamp}`);
   });

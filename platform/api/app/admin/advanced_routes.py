@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.admin import provider_checks
@@ -361,10 +361,34 @@ def preview(payload: PreviewIn, request: Request, principal: CurrentPrincipal = 
     return PreviewOut(**vars(shown))
 
 
+# The console's record, by area (owner, 26 Dec 2026: the whole log lives under
+# Settings; Sprout's own actions are also shown on their own under Companion).
+AUDIT_AREAS: dict[str, tuple[str, ...]] = {
+    "companion": ("knowledge_source.", "knowledge_document.", "conversation.", "feedback.", "guided_flow.", "sprout.",
+                  "daily_tip.", "ai_trace_retention.", "conversation_retention."),
+    "members": ("member.", "member_account.", "member_invitation.", "health.", "health_permission.", "prospect.", "erasure.", "account."),
+    "content": ("content.", "care.", "fitness."),
+    "requests": ("requests.",),
+    "settings": ("settings.",),
+    "administrators": ("administrator.",),
+}
+
+
+def _in_area(area: str):
+    prefixes = AUDIT_AREAS[area]
+    clauses = [AdminAuditEntry.action.startswith(prefix) for prefix in prefixes]
+    if area == "companion":    # Companion settings are recorded as settings.updated on companion_settings
+        clauses.append((AdminAuditEntry.action == "settings.updated") & (AdminAuditEntry.entity_type == "companion_settings"))
+    if area == "settings":     # ...and so are not the console's own settings
+        return or_(*clauses) & ~((AdminAuditEntry.action == "settings.updated") & (AdminAuditEntry.entity_type == "companion_settings"))
+    return or_(*clauses)
+
+
 @router.get("/audit", response_model=AuditPage)
 def audit(
     limit: int = Query(default=100, ge=1, le=500),
     page: int = Query(default=1, ge=1),
+    area: str = Query(default="all", pattern="^(all|companion|members|content|requests|settings|administrators)$"),
     db: Session = Depends(get_db),
 ) -> AuditPage:
     """Return one window of the audit log, and the size of the whole log.
@@ -373,8 +397,9 @@ def audit(
     receives rows cannot tell a full page from the end of the log, which is how
     a hundred-entry cap came to be rendered as if it were everything.
     """
-    total = db.query(func.count(AdminAuditEntry.id)).scalar() or 0
-    rows = (db.query(AdminAuditEntry)
+    where = [] if area == "all" else [_in_area(area)]
+    total = db.query(func.count(AdminAuditEntry.id)).filter(*where).scalar() or 0
+    rows = (db.query(AdminAuditEntry).filter(*where)
             .order_by(AdminAuditEntry.created_at.desc(), AdminAuditEntry.id.desc())
             .offset((page - 1) * limit).limit(limit).all())
     return AuditPage(

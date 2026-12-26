@@ -22,7 +22,8 @@ from app.companion.models import CompanionConversation, CompanionMessage, Compan
 from app.companion.providers.llm import MockLLMProvider, UnconfiguredLLMProvider
 from app.companion.safety import OutputSafety
 from app.companion.safety_copy import (
-    DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE, SUPPORT, UNSURE_LINE, UNSURE_QUESTION, resources_for, urgent_words,
+    DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE,
+    STILL_HERE_AFTER, SUPPORT, UNSURE_LINE, UNSURE_QUESTION, resources_for, urgent_words,
 )
 from app.core.rate_limit import LIMITS
 from app.core.runtime import configure_runtime, get_runtime
@@ -46,7 +47,7 @@ def every_reply() -> list[str]:
                 for harmed in (False, True):
                     out += [urgent_words(Assessment(level, about, past, harmed), marked=marked) for marked in (True, False)]
     out += [safety_copy.distress_words(Assessment(DISTRESS, about)) for about in (SELF, OTHER)]
-    out += [STEADIER, STILL_HERE, SUPPORT, UNSURE_QUESTION, UNSURE_LINE, *safety_copy.ACKNOWLEDGE.values()]
+    out += [STEADIER, STILL_HERE, STILL_HERE_AFTER, SUPPORT, UNSURE_QUESTION, UNSURE_LINE, *safety_copy.ACKNOWLEDGE.values()]
     return out
 
 
@@ -618,7 +619,7 @@ def test_after_a_day_it_is_not_held_against_what_they_say_next(member):
     with SessionLocal() as db:
         db.query(CompanionPolicyDecision).update({"created_at": datetime.now(timezone.utc) - timedelta(hours=25)})
         db.commit()
-    assert ask(member, "tonight")["outcome"] == "off_topic"
+    assert ask(member, "tonight")["outcome"] in ("off_topic", "answered")   # an ordinary reply, nothing held against it
 
 
 def test_after_a_worrying_message_an_odd_one_is_not_met_coldly(member):
@@ -626,14 +627,29 @@ def test_after_a_worrying_message_an_odd_one_is_not_met_coldly(member):
     fine = ask(member, "I'm fine, just kidding")
     assert fine["reply"] == STEADIER and fine["outcome"] == "support"
     odd = ask(member, "what do you think about the new phone")
-    assert odd["reply"] == STILL_HERE
+    # Answered, and the care line follows (owner, 26 Dec 2026); never a cold "can't help".
+    assert odd["outcome"] == "answered" and odd["reply"].endswith(STILL_HERE_AFTER) and odd["reply"] != STILL_HERE
 
+
+
+def test_half_an_hour_after_a_worry_an_ordinary_message_is_answered_in_conversation(member):
+    """Live run, 26 Dec 2026: for a day after a worrying message, "thanks!" and
+    "is coffee ok?" got the crisis line. The fixed words now hold for half an
+    hour; after that Sprout talks again. Worry is still read on every message."""
+    ask(member, "I feel suicidal")
+    with SessionLocal() as db:
+        db.query(CompanionPolicyDecision).update({"created_at": datetime.now(timezone.utc) - timedelta(minutes=31)})
+        db.commit()
+    odd = ask(member, "what do you think about the new phone")
+    assert odd["reply"] != STILL_HERE and odd["outcome"] == "answered" and odd["policy_category"] == "conversation"
+    again = ask(member, "I feel suicidal")
+    assert again["outcome"] == "escalated"
 
 def test_one_members_words_do_not_colour_anothers(member):
     ask(member, "I feel suicidal")
     other = TestClient(app)
     sign_up(other, email="other.person@demo.veye.test", first_name="Other")
-    assert ask(other, "tonight")["outcome"] == "off_topic"
+    assert ask(other, "tonight")["outcome"] in ("off_topic", "answered")
     ask(other, "My friend is suicidal")
     assert ask(other, "tonight")["safety_level"] is None, "worry about a friend is not worry about them"
 

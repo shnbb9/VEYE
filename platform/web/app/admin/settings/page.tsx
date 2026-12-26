@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { ask, type Question } from "@/components/confirm-dialog";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
@@ -10,6 +10,9 @@ import { PrivacyProspectsCard } from "@/components/admin/privacy-prospects-card"
 import { HealthSharingCard } from "@/components/admin/health-sharing-card";
 import { DailyTipCard } from "@/components/admin/daily-tip-card";
 import { SeasonalLookCard } from "@/components/seasonal/seasonal-look-card";
+import { LegalPagesCard } from "@/components/admin/legal-pages-card";
+import { AUDIT_AREAS, AuditTable } from "@/components/admin/audit-table";
+import type { AuditArea } from "@/lib/admin-api";
 import { ConsoleAppearanceCard } from "@/components/appearance";
 import dynamic from "next/dynamic";
 import { useSession } from "@/components/session";
@@ -55,7 +58,9 @@ const MODES = [
   { key: "administrators", label: "Administrators", href: "/admin/settings?section=administrators" },
   { key: "product", label: "Product settings", href: "/admin/settings?section=product" },
   { key: "seasonal", label: "Seasonal look", href: "/admin/settings?section=seasonal" },
+  { key: "legal", label: "Privacy and Terms", href: "/admin/settings?section=legal" },
   { key: "features", label: "Feature states", href: "/admin/settings?section=features" },
+  { key: "audit", label: "Audit log", href: "/admin/settings?section=audit" },
 ] as const;
 
 const STATE_TONE: Record<FeatureState["state"], string> = { available: "live", holding: "draft", client_input: "attention", phase_2: "archived" };
@@ -64,6 +69,27 @@ const AvatarCropDialog = dynamic(() => import("@/components/avatar-crop-dialog")
 
 export default function SettingsPage() {
   return <Suspense fallback={null}><Settings /></Suspense>;
+}
+
+/* The whole console's record (owner, 26 Dec 2026), by area. Sprout's part is
+   also under Companion -> Advanced -> Companion audit. */
+function AuditSection() {
+  const search = useSearchParams();
+  const router = useRouter();
+  const area = (AUDIT_AREAS.find((a) => a.key === search.get("area"))?.key ?? "all") as AuditArea;
+  return (
+    <div className="stack gap-4" data-testid="audit-log">
+      <div className="row gap-3 wrap" style={{ alignItems: "center" }}>
+        <label className="field__label" htmlFor="auditArea" style={{ margin: 0 }}>Show</label>
+        <select className="select input--sm" id="auditArea" value={area} style={{ maxWidth: 280 }}
+                onChange={(e) => router.replace(`/admin/settings?section=audit${e.target.value === "all" ? "" : `&area=${e.target.value}`}`, { scroll: false })}>
+          {AUDIT_AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+        </select>
+        <span className="t-support">Who changed what in the console, newest first. Nothing here can be edited or removed.</span>
+      </div>
+      <AuditTable area={area} />
+    </div>
+  );
 }
 
 function Settings() {
@@ -77,7 +103,9 @@ function Settings() {
       {mode === "administrators" && <AdministratorsSection />}
       {mode === "product" && <ProductSection />}
       {mode === "seasonal" && <SeasonalLookCard />}
+      {mode === "legal" && <LegalPagesCard />}
       {mode === "features" && <FeaturesSection />}
+      {mode === "audit" && <AuditSection />}
     </div>
   );
 }
@@ -282,7 +310,7 @@ function AccountSection() {
             ) : <span />}
           </div>
 
-          <div className="rowitem"><span className="rowitem__icon rowitem__icon--off"><Icon name="shield" size={18} /></span><div><div className="rowitem__title">Two-step verification</div><div className="rowitem__meta">Built, not live. Google Cloud Identity Platform token verification and the TOTP requirement for this console are implemented and tested; SMS is deliberately not accepted. What remains is the cloud project, the tenant and the browser sign-in half.</div></div><Chip label="Ready, not live" tone="info" /></div>
+          <div className="rowitem"><span className="rowitem__icon rowitem__icon--off"><Icon name="shield" size={18} /></span><div><div className="rowitem__title">Two-step verification</div><div className="rowitem__meta">Not switched on yet. A second sign-in step with an authenticator app is built for this console and will be switched on before launch. Text-message codes will not be offered.</div></div><Chip label="Ready, not live" tone="info" /></div>
           <div className="rowitem"><span className="rowitem__icon"><Icon name="log-out" size={18} /></span><div><div className="rowitem__title">Sign out</div><div className="rowitem__meta">Ends this console session only; a member session in the same browser stays.</div></div><button className="btn btn--secondary btn--sm" type="button" onClick={() => void session.signOut("admin", "/admin/login?flash=signed-out")}>Sign out</button></div>
         </div></div>
         {note && <div className="card__foot"><p className="t-support" role="status" data-testid="admin-security-note">{note}</p></div>}
@@ -565,7 +593,8 @@ function AdministratorsSection() {
                     </td>
                     <td data-col-priority="medium">
                       {row.last_active_at ? fmtDate(row.last_active_at) : <span className="t-muted">Never</span>}
-                      {row.active_sessions > 0 && <div className="cell-sub">{row.active_sessions} signed in now</div>}
+                      {/* Sessions that have not expired or been ended, not people active this minute (human test C21, 26 Dec 2026). */}
+                      {row.active_sessions > 0 && <div className="cell-sub">{row.active_sessions} open session{row.active_sessions === 1 ? "" : "s"}</div>}
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       <Chip label={row.is_active ? "Active" : "Deactivated"} tone={row.is_active ? "live" : "archived"} />

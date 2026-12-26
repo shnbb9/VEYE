@@ -17,7 +17,9 @@ DEFAULT_RETURNING_WELCOME = "Welcome back — I'm Sprout, your Veye companion. W
 DEFAULT_SAFE_RESPONSE = (
     "I can share what your plan already says, but anything about an amount or a medical question needs your coach to confirm."
 )
-DEFAULT_FALLBACK = "That is outside what I can help with, but your coach can pick it up. Would you like me to pass it on?"
+# Used only where the model is not asked (an address not yet proved). It
+# offered a coach for anything at all, a Python script included (live run, 26 Dec 2026).
+DEFAULT_FALLBACK = "That one is outside what I can help with, but I'm happy to help with your meals, food choices or your progress in Veye."
 DEFAULT_ESCALATION = (
     "Thank you for telling me. This is something a person from the Veye team should pick up with you, "
     "so I have handed this conversation to them and they will follow up."

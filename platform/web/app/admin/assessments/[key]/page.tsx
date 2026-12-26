@@ -49,7 +49,7 @@ export default function InstrumentAttemptsPage() {
           <div className="search" style={{ flex: "1 1 260px", maxWidth: 360, position: "relative" }}>
             <span className="search__icon"><Icon name="search" size={18} /></span>
             <label className="sr-only" htmlFor="aSearch">Search by member</label>
-            <input className="search__input" id="aSearch" type="search" placeholder="Search by member name or email" value={q} onChange={(event) => { setQ(event.target.value); setPageNo(1); }} />
+            <input className="search__input" id="aSearch" type="search" maxLength={120} placeholder="Search by member name or email" value={q} onChange={(event) => { setQ(event.target.value); setPageNo(1); }} />
           </div>
         </div>
         {!page && !error && <p className="loading-row">Loading…</p>}

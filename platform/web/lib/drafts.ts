@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /* Words somebody is typing, kept in this tab's sessionStorage while they are
    typed. A session that expires mid-sentence sends the person to sign in and
@@ -53,12 +53,18 @@ export function clearAllDrafts(): void {
 export function useDraft<T>(key: string | null, value: T, isEmpty: (value: T) => boolean,
                             restore: (saved: T | null) => void, ready = true): void {
   const restoredFor = useRef<string | null>(null);
+  // Words typed before the restore could run (the page was still loading) are
+  // written as soon as it has: otherwise nothing was kept until the next
+  // keystroke, and a page left at that moment lost them (found by the browser
+  // suite, 26 Dec 2026).
+  const [restoredKey, setRestoredKey] = useState<string | null>(null);
   const serialized = isEmpty(value) ? null : JSON.stringify(value);
 
   useEffect(() => {
     if (!ready || !key || restoredFor.current === key) return;
     restoredFor.current = key;
     restore(readDraft<T>(key));
+    setRestoredKey(key);
     // `restore` is read when the key arrives, not followed afterwards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ready]);
@@ -66,5 +72,5 @@ export function useDraft<T>(key: string | null, value: T, isEmpty: (value: T) =>
   useEffect(() => {
     if (!key || restoredFor.current !== key) return;
     writeRaw(key, serialized);
-  }, [key, serialized]);
+  }, [key, serialized, restoredKey]);
 }

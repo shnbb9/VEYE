@@ -63,7 +63,7 @@ export default function ProspectsPage() {
           <div>
             {page.saving_enabled
               ? <>Visitors can save a result for <strong>{page.retention_label}</strong>.</>
-              : <>Saving is <strong>off</strong> ({page.retention_label}): the result gate shows the number without storing anything.</>}{" "}
+              : <>Saving is <strong>off</strong>: visitors see their number, and nothing is stored.</>}{" "}
             Change it in <Link href="/admin/settings?section=product#privacy-prospects">Settings → Product settings → Privacy &amp; prospects</Link>.
             {counts.expiring_within_7_days ? ` ${counts.expiring_within_7_days} saved result(s) expire within 7 days.` : ""}
           </div>
@@ -75,7 +75,7 @@ export default function ProspectsPage() {
           <div className="search" style={{ flex: "1 1 260px", maxWidth: 360, position: "relative" }}>
             <span className="search__icon"><Icon name="search" size={18} /></span>
             <label className="sr-only" htmlFor="pSearch">Find by full email address</label>
-            <input className="search__input" id="pSearch" type="search" placeholder="Full email address" value={query.q}
+            <input className="search__input" id="pSearch" type="search" maxLength={320} placeholder="Full email address" value={query.q}
                    onChange={(event) => set({ q: event.target.value })} data-testid="prospects-search" />
           </div>
           <div className="findbar__filters">

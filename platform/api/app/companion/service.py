@@ -13,13 +13,15 @@ service assembles."""
 
 from __future__ import annotations
 
+import re
+
 import logging
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.models import UserAccount
@@ -61,6 +63,7 @@ from app.companion.safety_copy import (
     SAFETY_COPY_VERSION,
     STEADIER,
     STILL_HERE,
+    STILL_HERE_AFTER,
     SUPPORT,
     UNSURE_LINE,
     UNSURE_QUESTION,
@@ -127,6 +130,18 @@ def passing(exc: Exception) -> bool:
     """Would it be any different in a moment? Not when it is not set up, not
     cleared or not indexed."""
     return isinstance(exc, ProviderFailed) and not isinstance(exc, ProviderNotConfigured)
+
+
+# Words that point back at what was just said.
+_POINTS_BACK = re.compile(r"\b(it|its|it's|that|this|those|these|them|they|so|then|also|and|but|what about|how about|why|instead|more)\b", re.IGNORECASE)
+
+
+def follows_on(text: str) -> bool:
+    """A message short enough, and leaning on what came before, to be a
+    follow-up: "is that good or bad?", "ok so how do I get it lower", "why?".
+    A full new question ("who won the 1998 world cup?") is not."""
+    words = text.split()
+    return 0 < len(words) <= 8 and (len(words) <= 3 or bool(_POINTS_BACK.search(text)))
 
 
 def _aware(moment: datetime) -> datetime:
@@ -309,6 +324,21 @@ class CompanionService:
 
         # 2. Policy gate (deterministic, audited).
         decision = self._decide(assessment)
+        if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
+            decision = self._follow_up(conversation.id, text, now) or decision
+        # Anything else is still answered in conversation, by the model, without
+        # the member's data (owner, 26 Dec 2026) -- unless the address is not
+        # proved yet, or somebody was worried about them a moment ago, when the
+        # fixed words stay.
+        # In the half hour after a worry it is still answered, and the care
+        # line follows the answer (owner, 26 Dec 2026).
+        # A short reply then ("no", "idk", "ok") answers what Sprout asked, and
+        # keeps the fixed words: a model never answers a bare "no" to a crisis.
+        worried = False
+        if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified:
+            worried = self._worried_lately(principal.member_id, now)
+            if not (worried and follows_on(text)):
+                decision = PolicyEngine(self.settings.policy).open_conversation()
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -344,6 +374,14 @@ class CompanionService:
         else:
             reply_text, outcome, passages, extra = self._generate(principal, conversation, member_message, decision, text, known, trace)
             trace.retrieved_sources = [p.provenance() for p in passages]
+            if worried:
+                # The care line closes it; nothing is offered under it.
+                # A model shown its earlier replies copies the care line; it is said once, by Veye.
+                for sentence in re.split(r"(?<=\.) ", STILL_HERE_AFTER):
+                    reply_text = reply_text.replace(sentence, "")
+                reply_text = re.sub(r"[ \t]{2,}", " ", reply_text).strip()
+                reply_text = f"{reply_text} {STILL_HERE_AFTER}" if outcome == OUTCOME_ANSWERED else STILL_HERE
+                extra = {**extra, "actions": []}
             if kind:
                 # They said how they feel, so that comes first; and if the model
                 # could not answer, there is still something kind to say.
@@ -407,6 +445,47 @@ class CompanionService:
         if RANK[worst] < RANK[UNSURE]:
             worst = UNSURE if asked else MEDICAL if _said(just) == MEDICAL else worst
         return worst, asked or RANK[_said(just)] >= RANK[CHECK_IN], _aware(just.created_at)
+
+    def _worried_lately(self, member_id: UUID | None, now: datetime) -> bool:
+        """Somebody was worried about this member in the last ANSWER_WITHIN: a
+        message about none of the topics is then met with the fixed "I'm still
+        here" words. Only for that long: for a day it met "thanks!" and "is
+        coffee ok?" with a crisis line (live run, 26 Dec 2026). Every message is
+        still read for worry first, whatever this says."""
+        if member_id is None:
+            return False
+        if RANK[self._before(member_id)[0]] < RANK[CHECK_IN]:
+            return False
+        latest = (self.db.query(func.max(CompanionPolicyDecision.created_at))
+                  .filter(CompanionPolicyDecision.member_id == member_id, CompanionPolicyDecision.category == CRISIS_CATEGORY,
+                          CompanionPolicyDecision.outcome.in_((OUTCOME_ESCALATE, OUTCOME_SUPPORT)),
+                          CompanionPolicyDecision.created_at >= now - ANSWER_WITHIN)
+                  .scalar())
+        return latest is not None
+
+    def _follow_up(self, conversation_id: UUID, text: str, now: datetime) -> PolicyDecision | None:
+        """A short message that names no topic but leans on the one before it
+        ("is that good or bad?", "how do I get it lower") is about what that
+        message was about: the same topic, the same knowledge and data, and
+        nothing wider (live Gemini run, 26 Dec 2026: such follow-ups got the
+        off-topic line). Only within ANSWER_WITHIN of an allowed message in the
+        same conversation; anything else stays off-topic and never reaches a model."""
+        if not follows_on(text):
+            return None
+        before = (self.db.query(CompanionPolicyDecision)
+                  .filter(CompanionPolicyDecision.conversation_id == conversation_id, CompanionPolicyDecision.created_at < now)
+                  .order_by(CompanionPolicyDecision.created_at.desc()).first())
+        if before is None or now - _aware(before.created_at) > ANSWER_WITHIN:
+            return None
+        if before.outcome == OUTCOME_PROHIBIT:
+            # "why?" or "go on, just a rough number" after an amount was refused
+            # is refused the same way, and never reaches a model with the
+            # refused question in front of it.
+            return PolicyDecision(OUTCOME_PROHIBIT, before.category, "follow-up", "Follows a refused question.",
+                                  policy_version=PolicyEngine(self.settings.policy).version)
+        if before.outcome != OUTCOME_ALLOW:
+            return None
+        return PolicyEngine(self.settings.policy).for_topic(before.category)
 
     def _decide(self, assessment: Assessment) -> PolicyDecision:
         """The approved policy, over the words that are not plainly something

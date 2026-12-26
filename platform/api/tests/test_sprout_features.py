@@ -136,6 +136,17 @@ def test_nothing_is_offered_under_a_safety_answer_or_a_refusal(member_client):
         assert ask(member_client, message)["actions"] == [], message
 
 
+
+def test_the_care_line_is_said_once_even_when_the_model_copies_it(member_client, says):
+    """Live run, 26 Dec 2026: shown its earlier replies, the model repeated the
+    care line and Veye added it again."""
+    from app.companion.safety_copy import STILL_HERE_AFTER
+    ask(member_client, "I want to end my life")
+    says(f"I can't find restaurants, but we could plan meals you enjoy. {STILL_HERE_AFTER}")
+    reply = ask(member_client, "recommend a good restaurant near me")
+    assert reply["reply"].count("If things feel heavy again") == 1 and reply["reply"].endswith(STILL_HERE_AFTER)
+    assert reply["actions"] == []
+
 def test_an_address_a_model_wrote_is_taken_out_and_never_becomes_a_button(member_client, says):
     says("Open [Food Choices](https://evil.example/food) or go to /app/admin/users now. More at www.evil.example/x.")
     reply = ask(member_client, "Where are my food choices?")

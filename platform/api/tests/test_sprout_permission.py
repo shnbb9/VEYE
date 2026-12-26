@@ -104,7 +104,7 @@ def test_the_words_say_what_is_used_what_never_is_and_how_to_stop(admin_client):
     terms = member().get(MINE).json()["terms"]
     assert terms["title"] == "Personalize Sprout using my health information"
     assert terms["purpose"] and terms["recipient"] and terms["expiry_rule"] == "Until you turn it off."
-    assert len(terms["information"]) == 5
+    assert len(terms["information"]) == 7   # Health Assessment and Simple Quiz added in version 2
     assert "notes" in terms["never"] and "photos" in terms["never"]
     assert "separate from sharing with the Veye team" in terms["separate"]
     assert "outside AI company" in terms["outside_ai"]
@@ -115,13 +115,13 @@ def test_the_words_say_what_is_used_what_never_is_and_how_to_stop(admin_client):
 
 
 def test_the_listed_information_is_exactly_what_the_context_can_carry():
-    """A sixth kind of summary would need a sixth line, and a new version."""
+    """Another kind of summary needs another line, and a new version (7 since 26 Dec 2026)."""
     from app.companion.context import MemberContext
     from app.companion.policy import MEMBER_DATA_SCOPES
     from app.sprout_permission.terms import INFORMATION
 
     carried = [name for name in MemberContext.model_fields if name not in ("scopes", "personalization_token")]
-    assert len(carried) == len(MEMBER_DATA_SCOPES) == len(INFORMATION) == 5
+    assert len(carried) == len(MEMBER_DATA_SCOPES) == len(INFORMATION) == 7
 
 
 # ---- turning it on and off ------------------------------------------------------------
@@ -158,7 +158,7 @@ def test_the_record_says_when_to_what_and_under_which_words(admin_client):
         on, stopped = db.query(MemberSproutPermissionEvent).order_by(MemberSproutPermissionEvent.created_at).all()
         assert (on.from_state, on.to_state, on.policy_version) == ("off", "on", POLICY_VERSION)
         assert on.terms_version == TERMS_VERSION and on.terms_hash == current_terms().hash
-        assert len(on.scope) == 5 and on.purpose and on.recipient and on.expiry_rule
+        assert len(on.scope) == 7 and on.purpose and on.recipient and on.expiry_rule
         assert on.source == "member_app" and on.actor_name == "Robin Demo" and on.actor_user_id
         assert (stopped.from_state, stopped.to_state, stopped.terms_hash) == ("on", "turned_off", None)
 

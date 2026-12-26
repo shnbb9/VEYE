@@ -39,7 +39,8 @@ from app.observability.masking import KnownIdentifiers
 FIRST_NAME = "Robin"
 OFF = UnavailableSummary(reason="the member has not turned on Sprout personalization, so Sprout answers without their health information")
 FIELDS = {"health_number_summary": "health_number", "body_composition_summary": "body_composition", "blood_marker_summary": "blood_markers",
-          "mood_summary": "mood", "food_pattern_summary": "food_pattern"}
+          "mood_summary": "mood", "food_pattern_summary": "food_pattern",
+          "health_assessment_summary": "health_assessment", "simple_quiz_summary": "simple_quiz"}
 
 
 @dataclass(frozen=True)

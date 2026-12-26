@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useMemo, useState } from "react";
+import { ask } from "@/components/confirm-dialog";
 import {
   calculateBodyComposition,
   getBodyCompositionHistory,
@@ -97,6 +98,17 @@ export default function BodyCompositionPage() {
     const weight = parseFloat(values.weight), height = parseFloat(values.height);
     const waist = parseFloat(values.waist), fourth = parseFloat(values.fourth);
     if (!weight || !waist || !fourth || !height) { setError("Please fill in all four measurements."); return; }
+    // The form opens on example values (the approved design). A first save that
+    // changed none of them would record somebody else's body as theirs (human test, 26 Dec 2026).
+    if (!history?.latest && !touched && values.weight === DEFAULTS.weight && values.height === DEFAULTS.height
+        && values.waist === DEFAULTS.waist && values.fourth === DEFAULTS.fourth) {
+      const keep = await ask({
+        title: "Save the example measurements?",
+        text: "These are example values, not yours yet. Change them to your own measurements, or save them as they are.",
+        confirm: "Save as they are", cancel: "Change them",
+      });
+      if (!keep) return;
+    }
     const input: BodyCompositionInput = sex === "female"
       ? { sex: "Woman", weight, height, abdomen: waist, hips: fourth }
       : { sex: "Man", weight, height, waist, wrist: fourth };
@@ -109,6 +121,8 @@ export default function BodyCompositionPage() {
       const { sex: _sex, ...measurements } = input;
       const saved = { ...result, measurements };
       setHistory((current) => ({ member_id: saved.member_id, latest: saved, history: [saved, ...(current?.history ?? [])] }));
+      // Then read it back: a result saved meanwhile in another window belongs in the list too (human test, 26 Dec 2026).
+      void getBodyCompositionHistory().then(setHistory).catch(() => undefined);
       setShowResult(true);
       setTouched(false);
       scrollToTop();
@@ -209,7 +223,7 @@ function ResultCard({ latest, history, sex, onEdit }: { latest: BodyCompositionH
           <div className="bmi-result-pair">
             <div className="bmi-pie">
               <svg viewBox="0 0 120 120" role="img" aria-label={available ? `Pie chart: body fat ${bf} percent, lean mass ${lean} percent.` : "No body-fat result to chart"}>
-                <circle cx="60" cy="60" r="46" fill="none" stroke="#7DBE5F" strokeWidth="24"/>
+                <circle cx="60" cy="60" r="46" fill="none" stroke={available ? "#7DBE5F" : "#DAD8CF"} strokeWidth="24"/>
                 <circle cx="60" cy="60" r="46" fill="none" stroke="#E89A4A" strokeWidth="24" strokeDasharray={`${arc.toFixed(2)} ${C.toFixed(2)}`} transform="rotate(-90 60 60)" style={{ transition: prefersReducedMotion() ? "none" : "stroke-dasharray .8s cubic-bezier(0.2, 0.8, 0.2, 1)" }}/>
               </svg>
               <div className="bmi-pie-center">
@@ -217,7 +231,7 @@ function ResultCard({ latest, history, sex, onEdit }: { latest: BodyCompositionH
                 <small>Body Fat</small>
               </div>
             </div>
-            <Trend history={history} />
+            <Trend history={history} sexLabel={latest.sex} latestHasResult={available} />
           </div>
           <div className="bmi-result-meta bmi-result-meta--row">
             <div className="bmi-meta-row"><span className="dot" style={{ background: "#E89A4A" }} /> Body fat: <strong>{available ? `${bf}%` : "—"}</strong></div>
@@ -227,12 +241,12 @@ function ResultCard({ latest, history, sex, onEdit }: { latest: BodyCompositionH
             <div className="bmi-meta-row"><span>Lean body mass</span><strong>{latest.lean_mass_lb !== null ? `${latest.lean_mass_lb} lbs` : "— lbs"}</strong></div>
             <div className="bmi-meta-row"><span>Fat mass</span><strong>{latest.fat_mass_lb !== null ? `${latest.fat_mass_lb} lbs` : "— lbs"}</strong></div>
             {/* Standard weight/height index, reported separately: NOT part of the body-fat lookup. */}
-            <div className="bmi-meta-row"><span>BMI (weight/height)</span><strong>{latest.bmi !== null ? latest.bmi : "—"}</strong></div>
+            <div className="bmi-meta-row"><span>BMI (weight/height)</span><strong>{latest.bmi !== null ? Number(latest.bmi).toFixed(1) : "—"}</strong></div>
           </div>
           <p className="result-desc">
             {available
               ? COMMENTARY
-              : `Your measurements were saved, but they fall ${latest.unavailable_reason ?? "outside the Veye body-fat table"}, so no body-fat percentage is reported. The table covers weight 120-300 lb and waist minus wrist 22-50 in for men, and the printed ranges for women.`}
+              : "Your measurements were saved, but they fall outside the range Veye's body-fat table covers, so no body-fat percentage is reported. The table covers weight 120-300 lb and waist minus wrist 22-50 in for men, and the printed ranges for women."}
           </p>
           <p className="bmi-trend-note">Saved {formatUpd(latest.completed_at)}</p>
         </div>
@@ -248,8 +262,8 @@ function ResultCard({ latest, history, sex, onEdit }: { latest: BodyCompositionH
 }
 
 /** Dated body-fat % line graph with a progress arrow (client, 20 Aug 2026). */
-function Trend({ history }: { history: BodyCompositionHistoryItem[] }) {
-  const hist = useMemo(() => history.filter((item) => item.body_fat_available && typeof item.body_fat_percent === "number").slice().reverse().slice(-8), [history]);
+function Trend({ history, sexLabel, latestHasResult }: { history: BodyCompositionHistoryItem[]; sexLabel: string; latestHasResult: boolean }) {
+  const hist = useMemo(() => history.filter((item) => item.sex === sexLabel && item.body_fat_available && typeof item.body_fat_percent === "number").slice().reverse().slice(-8), [history, sexLabel]);
   const W = 260, H = 120, padL = 30, padR = 26, padT = 12, padB = 10;
   const vals = hist.map((item) => item.body_fat_percent as number);
   let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -261,7 +275,8 @@ function Trend({ history }: { history: BodyCompositionHistoryItem[] }) {
   if (hist.length >= 2) {
     const lastX = x(vals.length - 1), lastY = y(vals[vals.length - 1]);
     const last = vals[vals.length - 1], prev = vals[vals.length - 2];
-    const dy = last === prev ? 0 : (last > prev ? -7 : 7);
+    // Up on the screen is a smaller y: a rise draws the arrow up (human test, 26 Dec 2026).
+    const dy = last === prev ? 0 : (last > prev ? 7 : -7);
     const ax = Math.min(W - 6, lastX + 16);
     const ay = lastY - dy;
     arrow = <>
@@ -272,11 +287,14 @@ function Trend({ history }: { history: BodyCompositionHistoryItem[] }) {
   let note = "";
   if (hist.length >= 2) {
     const d = vals[vals.length - 1] - vals[vals.length - 2];
+    const points = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
     note = d === 0 ? "Body fat is unchanged since your previous measurement."
-      : d < 0 ? `Body fat is down ${Math.abs(d)}% since your previous measurement.` : `Body fat is up ${d}% since your previous measurement.`;
+      : d < 0 ? `Body fat is down ${points(Math.abs(d))} since your previous measurement.` : `Body fat is up ${points(d)} since your previous measurement.`;
   } else if (hist.length === 1) {
     note = "Your first measurement is recorded — the trend builds as you re-measure.";
   }
+  // The latest measurement had no body-fat result: say what the line shows instead.
+  if (!latestHasResult) note = hist.length ? "Your latest measurement has no body-fat result; the line shows the ones that did." : "";
   const label = hist.length
     ? `Line graph of body fat percentage by date: ${hist.map((item) => `${formatUpd(item.completed_at)} ${item.body_fat_percent} percent`).join(", ")}.`
     : "No body-fat measurements recorded yet.";

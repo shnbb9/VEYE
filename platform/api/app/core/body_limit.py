@@ -82,7 +82,7 @@ def _has_session(scope: Scope) -> bool:
     only: who it belongs to is decided by the route, as always."""
     from app.core.config import settings
 
-    names = (settings.member_session_cookie_name, settings.admin_session_cookie_name)
+    names = (settings.member_cookie, settings.admin_cookie)
     for key, value in scope.get("headers", []):
         if key == b"cookie":
             text = value.decode("latin-1")

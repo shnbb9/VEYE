@@ -494,6 +494,15 @@ class AuthService:
     def invitation_for(self, raw_token: str) -> UserAccount:
         """The account an unused invitation belongs to, for the activation
         screen. Reading it consumes nothing."""
+        # A spent link that was never accepted was withdrawn, or replaced by a
+        # newer invitation: say that, not "already used" (human test, 26 Dec 2026).
+        token = self.db.query(AuthToken).filter(AuthToken.token_hash == hash_token(raw_token or "")).one_or_none()
+        if (token is not None and token.purpose == PURPOSE_ADMIN_INVITE and token.used_at is not None
+                and token.user is not None and token.user.invitation_accepted_at is None):
+            raise AuthError(400, "This invitation was withdrawn or replaced by a newer one.")
+        if (token is not None and token.purpose == PURPOSE_ADMIN_INVITE and token.used_at is not None
+                and token.user is not None and token.user.invitation_accepted_at is not None):
+            raise AuthError(400, "This invitation has already been accepted. Sign in to the console instead.")
         token = self._peek_token(raw_token, PURPOSE_ADMIN_INVITE)
         return token.user
 

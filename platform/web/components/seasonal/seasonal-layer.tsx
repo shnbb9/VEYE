@@ -20,9 +20,21 @@ export const SEASONAL_EVENT = "veye:seasonal-look";
 const REMEMBER = "veye.seasonal-look";
 const SHEET = "/seasonal/season.css?v=2";
 
+/* The last answer, kept in this browser: a return visit starts the look at
+   once instead of drawing the page plain and then wintry (owner, 26 Dec 2026).
+   The fresh answer still decides; it only changes anything if the setting did. */
+const KEPT = "veye.seasonal-settings";
+function keptSettings(): SeasonalSettings | null {
+  try { return readSettings(JSON.parse(localStorage.getItem(KEPT) ?? "null")); } catch { return null; }
+}
+function keepSettings(raw: unknown) {
+  try { if (raw && typeof raw === "object") localStorage.setItem(KEPT, JSON.stringify(raw)); } catch { /* private windows may refuse */ }
+}
+
 let asked: Promise<SeasonalSettings | null> | null = null;
 const askOnce = () => (asked ??= fetch(apiPath("/api/v1/settings/seasonal"), { credentials: "omit", signal: AbortSignal.timeout(8000) })
-  .then((response) => (response.ok ? response.json() : null)).then(readSettings).catch(() => null));
+  .then((response) => (response.ok ? response.json() : null))
+  .then((raw) => { keepSettings(raw); return readSettings(raw); }).catch(() => null));
 
 function remembered(): Choice {
   try {
@@ -53,7 +65,12 @@ export function SeasonalLayer() {
 
   useEffect(() => {
     let here = true;
-    void askOnce().then((answer) => { if (here && answer) { setChoice(remembered()); setSettings(answer); } });
+    const kept = keptSettings();
+    if (kept) { setChoice(remembered()); setSettings(kept); }
+    void askOnce().then((answer) => {
+      // The same answer again changes nothing: the look carries on, no restart.
+      if (here && answer && JSON.stringify(answer) !== JSON.stringify(kept)) { setChoice(remembered()); setSettings(answer); }
+    });
     // Saving in the console shows at once, on the console itself.
     const saved = (event: Event) => {
       const next = readSettings((event as CustomEvent).detail);
