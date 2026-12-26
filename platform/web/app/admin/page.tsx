@@ -87,7 +87,8 @@ export default function AdminHome() {
         <div className="kpi">
           <span className="kpi__label"><Icon name="sprout" size={16} /> Guided by Sprout</span>
           <span className="kpi__value">{overview ? overview.guided_sessions_total : "—"}</span>
-          <span className="kpi__note">{overview ? `${overview.guided_sessions_in_progress} in progress · ${overview.guided_sessions_completed} completed` : ""}</span>
+          <span className="kpi__note">{/* The rest of the total are guides the member chose to skip (SESSION_SKIPPED); said, so the figures add up (human test C20). */}
+            {overview ? `${overview.guided_sessions_in_progress} in progress · ${overview.guided_sessions_completed} completed${overview.guided_sessions_total - overview.guided_sessions_in_progress - overview.guided_sessions_completed > 0 ? ` · ${overview.guided_sessions_total - overview.guided_sessions_in_progress - overview.guided_sessions_completed} skipped` : ""}` : ""}</span>
         </div>
       </div>
       <div className="kpis" style={{ marginTop: "var(--s-4)" }} data-testid="home-inbox-kpis">
