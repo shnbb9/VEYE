@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN, ADITYA } from "../fixtures/accounts";
-import { adminSignIn, closeLeftoverBrowsers, open } from "../fixtures/helpers";
+import { adminSignIn, closeLeftoverBrowsers, expectAdminHome, open } from "../fixtures/helpers";
 
 closeLeftoverBrowsers(test);
 
@@ -10,6 +10,7 @@ closeLeftoverBrowsers(test);
 
 test("the Members list comes back as it was left: after Back, a reload and in a second tab", async ({ page, context }) => {
   await adminSignIn(page, ADMIN.email, ADMIN.password);
+  await expectAdminHome(page);
   await open(page, "/admin/members");
   await page.locator("#mSearch").fill(ADITYA.email);
   await page.locator("#fStatus").selectOption("active");

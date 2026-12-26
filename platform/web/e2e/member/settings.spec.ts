@@ -62,7 +62,8 @@ test.describe("Settings profile identity", () => {
     await expect(page.getByTestId("settings-name")).toHaveValue(`Emberly ${member.lastName}`);
     await expect(page.getByTestId("topbar-avatar")).toHaveText("E");
     await open(page, "/app");
-    await expect(page.getByRole("heading", { name: "Welcome back Emberly" })).toBeVisible();
+    // A new account is greeted "Welcome", an older one "Welcome back" (human test, 26 Dec 2026).
+    await expect(page.getByRole("heading", { name: /^Welcome( back)? Emberly$/ })).toBeVisible();
 
     // Photo: a real PNG through the file input → the crop editor → stored via
     // ObjectStorage → both avatars show it.

@@ -159,6 +159,20 @@ class PolicyEngine:
         self.policy = policy or default_policy()
         self.version = str(self.policy.get("version") or POLICY_VERSION)
 
+    def for_topic(self, key: str | None) -> PolicyDecision | None:
+        """The decision an allowed topic gives, for a follow-up that names no
+        topic of its own ("is that good?" after a Health Number question). The
+        topic's own knowledge and data, nothing wider; None if it is not an
+        allowed topic (any more)."""
+        topic = next((t for t in self.policy.get("topics", []) if t.get("key") == key), None)
+        if topic is None or not topic.get("allowed", True):
+            return None
+        enabled_scopes = set(self.policy.get("member_data_scopes_enabled", MEMBER_DATA_SCOPES))
+        return PolicyDecision(OUTCOME_ALLOW, topic["key"], "follow-up", f"Follows the message before it, about '{topic['label']}'.",
+                              retrieval_scopes=tuple(dict.fromkeys(topic.get("retrieval_scopes", []))),
+                              member_data_scopes=tuple(s for s in dict.fromkeys(topic.get("member_data_scopes", [])) if s in enabled_scopes),
+                              policy_version=self.version)
+
     def evaluate(self, message: str) -> PolicyDecision:
         text = normalise(message)
         if not text:

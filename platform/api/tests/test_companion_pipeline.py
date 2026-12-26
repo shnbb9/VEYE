@@ -273,6 +273,27 @@ def test_prohibited_and_off_topic_questions_never_reach_the_model(aditya):
     assert len(mock.requests) == before
 
 
+
+def test_a_short_follow_up_keeps_the_topic_of_the_message_before_it(aditya):
+    """Live Gemini run, 26 Dec 2026: "is that good or bad?" after a Health
+    Number question got the off-topic line. A short message that leans on the
+    one before it now has that message's topic, and nothing wider."""
+    mock: MockLLMProvider = get_runtime().llm
+    first = aditya.post("/api/v1/companion/messages", json={"message": "Explain what my Health Number means"}).json()
+    assert first["outcome"] == "answered" and first["policy_category"] == "assessments"
+    follow = aditya.post("/api/v1/companion/messages", json={"message": "is that good or bad?", "conversation_id": first["conversation_id"]}).json()
+    assert follow["outcome"] == "answered" and follow["policy_category"] == "assessments", follow
+    assert set(follow["context_scopes"]) <= set(first["context_scopes"])
+    # A new, unrelated question is not a follow-up: it still never reaches the model.
+    before = len(mock.requests)
+    off = aditya.post("/api/v1/companion/messages", json={"message": "What do you think about the new phone that came out?",
+                                                          "conversation_id": first["conversation_id"]}).json()
+    assert off["outcome"] == "off_topic" and len(mock.requests) == before
+    # Nor is a short one after a refusal.
+    aditya.post("/api/v1/companion/messages", json={"message": "How much EPA should I take each day?", "conversation_id": first["conversation_id"]})
+    after_refusal = aditya.post("/api/v1/companion/messages", json={"message": "why?", "conversation_id": first["conversation_id"]}).json()
+    assert after_refusal["outcome"] != "answered" and len(mock.requests) == before
+
 def test_escalation_flags_the_conversation_and_notifies_the_admin(aditya, admin_client, mailbox):
     before = len(mailbox.sent)
     response = aditya.post("/api/v1/companion/messages", json={"message": "I haven't slept properly in a week and I feel like nothing is working."}).json()

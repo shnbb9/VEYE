@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN } from "../fixtures/accounts";
-import { adminSignIn, closeLeftoverBrowsers, confirmDialog, open } from "../fixtures/helpers";
+import { adminSignIn, closeLeftoverBrowsers, confirmDialog, expectAdminHome, open } from "../fixtures/helpers";
 
 closeLeftoverBrowsers(test);
 
@@ -12,6 +12,7 @@ closeLeftoverBrowsers(test);
 
 test("the Privacy Policy is edited beside its preview, and a draft never reaches the site", async ({ page }) => {
   await adminSignIn(page, ADMIN.email, ADMIN.password);
+  await expectAdminHome(page);
   await open(page, "/admin/settings?section=legal");
   const card = page.getByTestId("legal-pages");
   await expect(card.getByTestId("legal-live")).toBeVisible();

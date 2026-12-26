@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN } from "../fixtures/accounts";
-import { adminSignIn, closeLeftoverBrowsers, confirmDialog, open } from "../fixtures/helpers";
+import { adminSignIn, closeLeftoverBrowsers, confirmDialog, expectAdminHome, open } from "../fixtures/helpers";
 
 closeLeftoverBrowsers(test);
 
@@ -10,6 +10,7 @@ closeLeftoverBrowsers(test);
 
 test("a Content entry being written is asked about before it closes, and comes back after the page goes away", async ({ page }) => {
   await adminSignIn(page, ADMIN.email, ADMIN.password);
+  await expectAdminHome(page);
   await open(page, "/admin/content?group=help_faq");
   await page.getByRole("button", { name: "New entry" }).first().click();
   const title = `Draft kept ${Date.now()}`;

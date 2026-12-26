@@ -13,6 +13,8 @@ service assembles."""
 
 from __future__ import annotations
 
+import re
+
 import logging
 import time
 from dataclasses import dataclass, field, replace
@@ -127,6 +129,18 @@ def passing(exc: Exception) -> bool:
     """Would it be any different in a moment? Not when it is not set up, not
     cleared or not indexed."""
     return isinstance(exc, ProviderFailed) and not isinstance(exc, ProviderNotConfigured)
+
+
+# Words that point back at what was just said.
+_POINTS_BACK = re.compile(r"\b(it|its|it's|that|this|those|these|them|they|so|then|also|and|but|what about|how about|why|instead|more)\b", re.IGNORECASE)
+
+
+def follows_on(text: str) -> bool:
+    """A message short enough, and leaning on what came before, to be a
+    follow-up: "is that good or bad?", "ok so how do I get it lower", "why?".
+    A full new question ("who won the 1998 world cup?") is not."""
+    words = text.split()
+    return 0 < len(words) <= 8 and (len(words) <= 3 or bool(_POINTS_BACK.search(text)))
 
 
 def _aware(moment: datetime) -> datetime:
@@ -309,6 +323,8 @@ class CompanionService:
 
         # 2. Policy gate (deterministic, audited).
         decision = self._decide(assessment)
+        if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
+            decision = self._follow_up(conversation.id, text, now) or decision
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -407,6 +423,22 @@ class CompanionService:
         if RANK[worst] < RANK[UNSURE]:
             worst = UNSURE if asked else MEDICAL if _said(just) == MEDICAL else worst
         return worst, asked or RANK[_said(just)] >= RANK[CHECK_IN], _aware(just.created_at)
+
+    def _follow_up(self, conversation_id: UUID, text: str, now: datetime) -> PolicyDecision | None:
+        """A short message that names no topic but leans on the one before it
+        ("is that good or bad?", "how do I get it lower") is about what that
+        message was about: the same topic, the same knowledge and data, and
+        nothing wider (live Gemini run, 26 Dec 2026: such follow-ups got the
+        off-topic line). Only within ANSWER_WITHIN of an allowed message in the
+        same conversation; anything else stays off-topic and never reaches a model."""
+        if not follows_on(text):
+            return None
+        before = (self.db.query(CompanionPolicyDecision)
+                  .filter(CompanionPolicyDecision.conversation_id == conversation_id, CompanionPolicyDecision.created_at < now)
+                  .order_by(CompanionPolicyDecision.created_at.desc()).first())
+        if before is None or before.outcome != OUTCOME_ALLOW or now - _aware(before.created_at) > ANSWER_WITHIN:
+            return None
+        return PolicyEngine(self.settings.policy).for_topic(before.category)
 
     def _decide(self, assessment: Assessment) -> PolicyDecision:
         """The approved policy, over the words that are not plainly something
