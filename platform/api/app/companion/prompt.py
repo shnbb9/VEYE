@@ -36,6 +36,13 @@ NO_FEATURES_RULE = "- Do not suggest parts of Veye unless the member asks where 
 PROGRESS_RULE = ("- If MEMBER CONTEXT shows something going well and it bears on the question, say so once, in a few words. Do not praise what is not there, "
                  "and do not call a result good or bad beyond what MEMBER CONTEXT says.")
 NO_PROGRESS_RULE = "- Do not bring up the member's progress unless they ask about it."
+OPEN_RULE = ("- This message is not about one of Veye's topics. Answer it anyway, like a friendly person in a chat, in your own words and briefly; "
+             "never with a stock refusal, and never the same opening twice in a conversation. Small talk, thanks, a joke or a question about you "
+             "gets a light, warm reply: you are Sprout, Veye's companion program, not a person. If they ask for something Veye does not do "
+             "(writing code, sport, news, homework, maths), say so lightly and differently each time, and offer one specific thing you can do "
+             "with them instead, named from VEYE FEATURES (for example planning meals they enjoy or taking a short quiz). If they write in another "
+             "language, answer in that language. Never state facts that are not in the APPROVED KNOWLEDGE, never invent a study, source or "
+             "number, and never write code.")
 
 # A passage cannot open a section of the prompt, pose as another source or
 # carry a token that Veye fills in.
@@ -70,7 +77,8 @@ class PromptBuilder:
         knowledge = "\n".join(knowledge_lines).strip() or "(none retrieved for this topic)"
         context_lines = context.lines() or ["(no member context permitted for this topic)"]
 
-        rules = "\n".join((RULES, FEATURES_RULE if features else NO_FEATURES_RULE, PROGRESS_RULE if encourage else NO_PROGRESS_RULE))
+        rules = "\n".join((RULES, FEATURES_RULE if features else NO_FEATURES_RULE, PROGRESS_RULE if encourage else NO_PROGRESS_RULE,
+                           *([OPEN_RULE] if decision.category == "conversation" else [])))
         listed = "## VEYE FEATURES\n" + "\n".join(features) + "\n\n" if features else ""
         where = "## APPLICATION STATE\n" + "\n".join(state) + "\n\n" if state else ""
 

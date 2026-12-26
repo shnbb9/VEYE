@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.models import UserAccount
@@ -325,6 +325,12 @@ class CompanionService:
         decision = self._decide(assessment)
         if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
             decision = self._follow_up(conversation.id, text, now) or decision
+        # Anything else is still answered in conversation, by the model, without
+        # the member's data (owner, 26 Dec 2026) -- unless the address is not
+        # proved yet, or somebody was worried about them a moment ago, when the
+        # fixed words stay.
+        if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified and not self._worried_lately(principal.member_id, now):
+            decision = PolicyEngine(self.settings.policy).open_conversation()
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -424,6 +430,23 @@ class CompanionService:
             worst = UNSURE if asked else MEDICAL if _said(just) == MEDICAL else worst
         return worst, asked or RANK[_said(just)] >= RANK[CHECK_IN], _aware(just.created_at)
 
+    def _worried_lately(self, member_id: UUID | None, now: datetime) -> bool:
+        """Somebody was worried about this member in the last ANSWER_WITHIN: a
+        message about none of the topics is then met with the fixed "I'm still
+        here" words. Only for that long: for a day it met "thanks!" and "is
+        coffee ok?" with a crisis line (live run, 26 Dec 2026). Every message is
+        still read for worry first, whatever this says."""
+        if member_id is None:
+            return False
+        if RANK[self._before(member_id)[0]] < RANK[CHECK_IN]:
+            return False
+        latest = (self.db.query(func.max(CompanionPolicyDecision.created_at))
+                  .filter(CompanionPolicyDecision.member_id == member_id, CompanionPolicyDecision.category == CRISIS_CATEGORY,
+                          CompanionPolicyDecision.outcome.in_((OUTCOME_ESCALATE, OUTCOME_SUPPORT)),
+                          CompanionPolicyDecision.created_at >= now - ANSWER_WITHIN)
+                  .scalar())
+        return latest is not None
+
     def _follow_up(self, conversation_id: UUID, text: str, now: datetime) -> PolicyDecision | None:
         """A short message that names no topic but leans on the one before it
         ("is that good or bad?", "how do I get it lower") is about what that
@@ -436,7 +459,15 @@ class CompanionService:
         before = (self.db.query(CompanionPolicyDecision)
                   .filter(CompanionPolicyDecision.conversation_id == conversation_id, CompanionPolicyDecision.created_at < now)
                   .order_by(CompanionPolicyDecision.created_at.desc()).first())
-        if before is None or before.outcome != OUTCOME_ALLOW or now - _aware(before.created_at) > ANSWER_WITHIN:
+        if before is None or now - _aware(before.created_at) > ANSWER_WITHIN:
+            return None
+        if before.outcome == OUTCOME_PROHIBIT:
+            # "why?" or "go on, just a rough number" after an amount was refused
+            # is refused the same way, and never reaches a model with the
+            # refused question in front of it.
+            return PolicyDecision(OUTCOME_PROHIBIT, before.category, "follow-up", "Follows a refused question.",
+                                  policy_version=PolicyEngine(self.settings.policy).version)
+        if before.outcome != OUTCOME_ALLOW:
             return None
         return PolicyEngine(self.settings.policy).for_topic(before.category)
 

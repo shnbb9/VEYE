@@ -20,6 +20,11 @@ OUTCOME_ALLOW = "allow"
 OUTCOME_PROHIBIT = "prohibit"
 OUTCOME_ESCALATE = "escalate"
 OUTCOME_OFF_TOPIC = "off_topic"
+# A message about none of the listed topics is still answered, by the model, in
+# conversation (owner, 26 Dec 2026: "it should always flow like a conversation"):
+# with Veye's approved knowledge and the list of what Veye offers, and none of the
+# member's own data. Every rule above it (crisis, escalation, amounts) runs first.
+OPEN_CONVERSATION = "conversation"
 # Answered with kind, fixed words, and nobody is told.
 OUTCOME_SUPPORT = "support"
 
@@ -158,6 +163,14 @@ class PolicyEngine:
     def __init__(self, policy: dict | None = None) -> None:
         self.policy = policy or default_policy()
         self.version = str(self.policy.get("version") or POLICY_VERSION)
+
+    def open_conversation(self) -> PolicyDecision:
+        """What a message that names no listed topic is answered under: every
+        allowed topic's approved knowledge, and no member data at all."""
+        allowed = [t for t in self.policy.get("topics", []) if t.get("allowed", True)]
+        retrieval = tuple(dict.fromkeys(scope for t in allowed for scope in t.get("retrieval_scopes", [])))
+        return PolicyDecision(OUTCOME_ALLOW, OPEN_CONVERSATION, "open", "No listed topic: answered in conversation, without member data.",
+                              retrieval_scopes=retrieval, member_data_scopes=(), policy_version=self.version)
 
     def for_topic(self, key: str | None) -> PolicyDecision | None:
         """The decision an allowed topic gives, for a follow-up that names no
