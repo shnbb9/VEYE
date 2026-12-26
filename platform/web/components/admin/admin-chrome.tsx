@@ -47,7 +47,7 @@ export const ADVANCED_NAV = [
   { key: "retrieval-diagnostics", label: "Retrieval Diagnostics", href: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { key: "safety-analytics", label: "Safety Analytics", href: "/admin/companion/settings/advanced/safety-analytics" },
   { key: "provider-status", label: "Provider Status", href: "/admin/companion/settings/advanced/provider-status" },
-  { key: "audit", label: "Audit", href: "/admin/companion/settings/advanced/audit" },
+  { key: "audit", label: "Companion audit", href: "/admin/companion/settings/advanced/audit" },
 ] as const;
 
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {

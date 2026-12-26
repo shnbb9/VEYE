@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { ask, type Question } from "@/components/confirm-dialog";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
@@ -11,6 +11,8 @@ import { HealthSharingCard } from "@/components/admin/health-sharing-card";
 import { DailyTipCard } from "@/components/admin/daily-tip-card";
 import { SeasonalLookCard } from "@/components/seasonal/seasonal-look-card";
 import { LegalPagesCard } from "@/components/admin/legal-pages-card";
+import { AUDIT_AREAS, AuditTable } from "@/components/admin/audit-table";
+import type { AuditArea } from "@/lib/admin-api";
 import { ConsoleAppearanceCard } from "@/components/appearance";
 import dynamic from "next/dynamic";
 import { useSession } from "@/components/session";
@@ -58,6 +60,7 @@ const MODES = [
   { key: "seasonal", label: "Seasonal look", href: "/admin/settings?section=seasonal" },
   { key: "legal", label: "Privacy and Terms", href: "/admin/settings?section=legal" },
   { key: "features", label: "Feature states", href: "/admin/settings?section=features" },
+  { key: "audit", label: "Audit log", href: "/admin/settings?section=audit" },
 ] as const;
 
 const STATE_TONE: Record<FeatureState["state"], string> = { available: "live", holding: "draft", client_input: "attention", phase_2: "archived" };
@@ -66,6 +69,27 @@ const AvatarCropDialog = dynamic(() => import("@/components/avatar-crop-dialog")
 
 export default function SettingsPage() {
   return <Suspense fallback={null}><Settings /></Suspense>;
+}
+
+/* The whole console's record (owner, 26 Dec 2026), by area. Sprout's part is
+   also under Companion -> Advanced -> Companion audit. */
+function AuditSection() {
+  const search = useSearchParams();
+  const router = useRouter();
+  const area = (AUDIT_AREAS.find((a) => a.key === search.get("area"))?.key ?? "all") as AuditArea;
+  return (
+    <div className="stack gap-4" data-testid="audit-log">
+      <div className="row gap-3 wrap" style={{ alignItems: "center" }}>
+        <label className="field__label" htmlFor="auditArea" style={{ margin: 0 }}>Show</label>
+        <select className="select input--sm" id="auditArea" value={area} style={{ maxWidth: 280 }}
+                onChange={(e) => router.replace(`/admin/settings?section=audit${e.target.value === "all" ? "" : `&area=${e.target.value}`}`, { scroll: false })}>
+          {AUDIT_AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+        </select>
+        <span className="t-support">Who changed what in the console, newest first. Nothing here can be edited or removed.</span>
+      </div>
+      <AuditTable area={area} />
+    </div>
+  );
 }
 
 function Settings() {
@@ -81,6 +105,7 @@ function Settings() {
       {mode === "seasonal" && <SeasonalLookCard />}
       {mode === "legal" && <LegalPagesCard />}
       {mode === "features" && <FeaturesSection />}
+      {mode === "audit" && <AuditSection />}
     </div>
   );
 }

@@ -25,7 +25,8 @@ export const ADVANCED_NAV = [
   { label: "Retrieval Diagnostics", path: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { label: "Safety Analytics", path: "/admin/companion/settings/advanced/safety-analytics" },
   { label: "Provider Status", path: "/admin/companion/settings/advanced/provider-status" },
-  { label: "Audit", path: "/admin/companion/settings/advanced/audit" },
+  { label: "Companion audit", path: "/admin/companion/settings/advanced/audit" },
+  { label: "Audit log", path: "/admin/settings?section=audit" },
 ];
 export const MEMBER_NAV = [
   { label: "Dashboard", path: "/app" },
