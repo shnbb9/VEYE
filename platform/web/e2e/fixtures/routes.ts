@@ -26,7 +26,6 @@ export const ADVANCED_NAV = [
   { label: "Safety Analytics", path: "/admin/companion/settings/advanced/safety-analytics" },
   { label: "Provider Status", path: "/admin/companion/settings/advanced/provider-status" },
   { label: "Companion audit", path: "/admin/companion/settings/advanced/audit" },
-  { label: "Audit log", path: "/admin/settings?section=audit" },
 ];
 export const MEMBER_NAV = [
   { label: "Dashboard", path: "/app" },
@@ -51,7 +50,7 @@ export const ADMIN_DEEP = [
   "/admin/assessments/health_number", "/admin/assessments/body_composition", "/admin/assessments/blood_markers",
   "/admin/assessments/health_assessment", "/admin/assessments/simple_quiz",
   "/admin/requests?view=all", "/admin/requests?view=resolved", "/admin/care?kind=supplement", "/admin/content?group=member_copy",
-  "/admin/settings?section=product", "/admin/settings?section=features",
+  "/admin/settings?section=product", "/admin/settings?section=features", "/admin/settings?section=audit", "/admin/settings?section=legal",
   // Architecture V2: the Members area's two new views.
   "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/requests?view=awaiting_reply",
   "/admin/members/prospects", "/admin/members/deletions",
