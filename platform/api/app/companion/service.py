@@ -376,6 +376,10 @@ class CompanionService:
             trace.retrieved_sources = [p.provenance() for p in passages]
             if worried:
                 # The care line closes it; nothing is offered under it.
+                # A model shown its earlier replies copies the care line; it is said once, by Veye.
+                for sentence in re.split(r"(?<=\.) ", STILL_HERE_AFTER):
+                    reply_text = reply_text.replace(sentence, "")
+                reply_text = re.sub(r"[ \t]{2,}", " ", reply_text).strip()
                 reply_text = f"{reply_text} {STILL_HERE_AFTER}" if outcome == OUTCOME_ANSWERED else STILL_HERE
                 extra = {**extra, "actions": []}
             if kind:
