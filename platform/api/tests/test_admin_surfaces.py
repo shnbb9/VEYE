@@ -227,6 +227,21 @@ def test_audit_log_is_paged_and_reports_the_whole_total(admin_client):
     assert beyond["rows"] == [] and beyond["total"] == first["total"]
 
 
+
+def test_the_audit_log_can_be_read_by_area(admin_client):
+    """Owner, 26 Dec 2026: the whole record under Settings, and Sprout's own
+    actions on their own under Companion."""
+    admin_client.post("/api/v1/admin/companion/knowledge-sources", json=_source_payload(title="Area note"))
+    admin_client.put("/api/v1/admin/settings/seasonal", json={"mode": "off"})
+    everything = admin_client.get("/api/v1/admin/companion/advanced/audit", params={"limit": 500}).json()
+    companion = admin_client.get("/api/v1/admin/companion/advanced/audit", params={"limit": 500, "area": "companion"}).json()
+    settings_only = admin_client.get("/api/v1/admin/companion/advanced/audit", params={"limit": 500, "area": "settings"}).json()
+    actions = {r["action"] for r in companion["rows"]}
+    assert "knowledge_source.created" in actions and not any(a.startswith("settings.seasonal") for a in actions)
+    assert companion["total"] < everything["total"]
+    assert all(r["action"].startswith("settings.") and r["entity_type"] != "companion_settings" for r in settings_only["rows"])
+    assert admin_client.get("/api/v1/admin/companion/advanced/audit", params={"area": "anything"}).status_code == 422
+
 def test_feedback_excerpt_marks_a_reply_it_has_cut():
     """A reviewer must be able to tell a short reply from a shortened one.
 
