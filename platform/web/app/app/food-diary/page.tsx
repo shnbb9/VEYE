@@ -288,7 +288,7 @@ function FoodDiary() {
 
   function takePhoto(blob: Blob, name: string) {
     setError("");
-    if (!PHOTO_TYPES.includes(blob.type)) { setError("Please choose a JPG, PNG or WebP image."); return; }
+    if (!PHOTO_TYPES.includes(blob.type)) { setError("That file is not a JPG, PNG or WebP picture. Please choose a photo in one of those formats."); return; }
     if (blob.size > PHOTO_MAX_BYTES) { setError("The photo is too large. Please use an image under 10 MB."); return; }
     clearPending();
     setPending({ blob, name, url: URL.createObjectURL(blob) });
@@ -451,7 +451,10 @@ function FoodDiary() {
             {(pending || link.trim() || (editingMeal?.photo_version && !dropPhoto) || dropPhoto) && (
               <div className="fdx-photo-preview" data-testid="diary-photo-pending">
                 {pending ? (
-                  <><img src={pending.url} alt="The photo for this meal" /><p>Added when you {editing ? "update" : "add"} the entry.</p>
+                  <>{/* A file named .jpg that is not a picture cannot be shown: it is put away and
+                      said plainly, rather than left as a broken image (human test F13, 26 Dec 2026). */}
+                  <img src={pending.url} alt="The photo for this meal"
+                         onError={() => { clearPending(); setError("That file could not be opened as a picture, even though its name looks like one. Please choose a JPG, PNG or WebP photo."); }} /><p>Added when you {editing ? "update" : "add"} the entry.</p>
                     <button className="fdx-photo-clear" type="button" onClick={clearPending}>Remove</button></>
                 ) : link.trim() ? (
                   <><p>Veye fetches the picture at this link and keeps its own copy when you {editing ? "update" : "add"} the entry.</p>

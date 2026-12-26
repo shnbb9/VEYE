@@ -153,7 +153,11 @@ test.describe("Food Diary photos", () => {
     await signUpMember(page, freshMember("photo"));
     await open(page, "/app/food-diary");
     await page.getByTestId("diary-photo-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-    await expect(page.locator("#fdxErr")).toHaveText("Please choose a JPG, PNG or WebP image.");
+    await expect(page.locator("#fdxErr")).toHaveText("That file is not a JPG, PNG or WebP picture. Please choose a photo in one of those formats.");
+    // A file named .jpg that is not a picture: no broken preview, and the reason said (human test F13).
+    await page.getByTestId("diary-photo-file").setInputFiles({ name: "fake.jpg", mimeType: "image/jpeg", buffer: Buffer.from("this is not a picture") });
+    await expect(page.locator("#fdxErr")).toContainText("could not be opened as a picture");
+    await expect(page.getByTestId("diary-photo-pending")).toHaveCount(0);
     await page.getByTestId("diary-photo-file").setInputFiles({ name: "huge.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(10_000_001) });
     await expect(page.locator("#fdxErr")).toHaveText("The photo is too large. Please use an image under 10 MB.");
     await expect(page.getByTestId("diary-photo-pending")).toHaveCount(0);
