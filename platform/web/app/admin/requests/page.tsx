@@ -197,7 +197,8 @@ function Requests() {
     <div className="page">
       <PageHead title="Requests & Inbox" desc="One simple place for Contact Us messages, Help questions and Join Beta submissions."
                 crumbs={[{ label: "Home", href: "/admin" }, { label: "Requests & Inbox" }]} />
-      {error && <p className="errorbar">{error}</p>}
+      {/* With a request open, the error shows once, beside its buttons (request-action-error). */}
+      {error && !item && <p className="errorbar">{error}</p>}
 
       <section className="lead">
         <div><h2>Member requests</h2><p>Start with the newest messages, answer from the request itself, mark what you are handling and resolve when done. Every reply you send is emailed to the person and kept here.</p></div>
