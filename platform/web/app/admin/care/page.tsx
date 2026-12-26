@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { ask } from "@/components/confirm-dialog";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
 import { Drawer, Field } from "@/components/admin/drawer";
 import {
@@ -89,6 +89,17 @@ function CareStudio() {
   }
 
   const setForm = (patch: Partial<CareItemInput>) => setEditing((current) => current ? { ...current, form: { ...current.form, ...patch } } : current);
+  // Typed changes are asked about before the editor closes, by Escape, the
+  // scrim, the close button or Cancel (human test, 26 Dec 2026).
+  const openedForm = useRef<string | null>(null);
+  if (editing && openedForm.current === null) openedForm.current = JSON.stringify(editing.form);
+  if (!editing && openedForm.current !== null) openedForm.current = null;
+  const dirty = editing !== null && openedForm.current !== null && JSON.stringify(editing.form) !== openedForm.current;
+  async function closeEditor() {
+    if (dirty && !(await ask({ title: "Discard your changes?", text: "What you typed in this panel has not been saved.",
+      confirm: "Discard changes", cancel: "Keep editing", danger: true }))) return;
+    setEditing(null);
+  }
 
   return (
     <div className="page">
@@ -141,9 +152,9 @@ function CareStudio() {
       </div>
 
       {editing && (
-        <Drawer eyebrow="Care Studio" title={editing.item ? `Edit · ${editing.item.title}` : `New ${CARE_ITEM_LABELS[kind]} item`} onClose={() => setEditing(null)}
+        <Drawer eyebrow="Care Studio" title={editing.item ? `Edit · ${editing.item.title}` : `New ${CARE_ITEM_LABELS[kind]} item`} onClose={() => void closeEditor()}
                 desc={editing.item ? `${editing.item.status} · last updated ${fmtDate(editing.item.updated_at)}` : "Saved as a draft; publish it when it is ready."}
-                foot={<><button className="btn btn--primary" type="button" disabled={busy} onClick={save} data-testid="care-save">{busy ? "Saving…" : editing.item ? "Save changes" : "Create draft"}</button><button className="btn btn--ghost" type="button" onClick={() => setEditing(null)}>Cancel</button>{formError && <span className="field__error" style={{ marginLeft: "auto" }}>{formError}</span>}</>}>
+                foot={<><button className="btn btn--primary" type="button" disabled={busy} onClick={save} data-testid="care-save">{busy ? "Saving…" : editing.item ? "Save changes" : "Create draft"}</button><button className="btn btn--ghost" type="button" onClick={() => void closeEditor()}>Cancel</button>{formError && <span className="field__error" style={{ marginLeft: "auto" }}>{formError}</span>}</>}>
           <div className="stack gap-5">
             <Field id="ci-kind" label="Area"><select className="select" id="ci-kind" value={editing.form.kind} onChange={(e) => setForm({ kind: e.target.value as CareKind })}>{CARE_KINDS.map((k) => <option key={k} value={k}>{CARE_KIND_LABELS[k]}</option>)}</select></Field>
             <Field id="ci-title" label="Title"><input className="input" id="ci-title" value={editing.form.title} onChange={(e) => setForm({ title: e.target.value })} /></Field>

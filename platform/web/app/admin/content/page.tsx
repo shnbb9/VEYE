@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ask } from "@/components/confirm-dialog";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
 import { Drawer, Field } from "@/components/admin/drawer";
 import {
@@ -90,6 +90,17 @@ function Content() {
   }
 
   const setForm = (patch: Partial<ContentEntryInput>) => setEditing((current) => current ? { ...current, form: { ...current.form, ...patch } } : current);
+  // Typed changes are asked about before the editor closes, by Escape, the
+  // scrim, the close button or Cancel (human test, 26 Dec 2026).
+  const openedForm = useRef<string | null>(null);
+  if (editing && openedForm.current === null) openedForm.current = JSON.stringify(editing.form);
+  if (!editing && openedForm.current !== null) openedForm.current = null;
+  const dirty = editing !== null && openedForm.current !== null && JSON.stringify(editing.form) !== openedForm.current;
+  async function closeEditor() {
+    if (dirty && !(await ask({ title: "Discard your changes?", text: "What you typed in this panel has not been saved.",
+      confirm: "Discard changes", cancel: "Keep editing", danger: true }))) return;
+    setEditing(null);
+  }
 
   return (
     <div className="page">
@@ -157,9 +168,9 @@ function Content() {
       </div>
 
       {editing && (
-        <Drawer eyebrow="Content" title={editing.entry ? `Edit · ${editing.entry.title}` : "New entry"} onClose={() => setEditing(null)}
+        <Drawer eyebrow="Content" title={editing.entry ? `Edit · ${editing.entry.title}` : "New entry"} onClose={() => void closeEditor()}
                 desc={editing.entry ? `${editing.entry.status} · ${editing.entry.source ?? ""}` : "Saved as a draft; publish it when it is ready."}
-                foot={<><button className="btn btn--primary" type="button" disabled={busy} onClick={save} data-testid="content-save">{busy ? "Saving…" : editing.entry ? "Save changes" : "Create draft"}</button><button className="btn btn--ghost" type="button" onClick={() => setEditing(null)}>Cancel</button>{formError && <span className="field__error" style={{ marginLeft: "auto" }}>{formError}</span>}</>}>
+                foot={<><button className="btn btn--primary" type="button" disabled={busy} onClick={save} data-testid="content-save">{busy ? "Saving…" : editing.entry ? "Save changes" : "Create draft"}</button><button className="btn btn--ghost" type="button" onClick={() => void closeEditor()}>Cancel</button>{formError && <span className="field__error" style={{ marginLeft: "auto" }}>{formError}</span>}</>}>
           <div className="stack gap-5">
             <Field id="ce-group" label="Group"><select className="select" id="ce-group" value={editing.form.group} onChange={(e) => setForm({ group: e.target.value as ContentGroup })}>{CONTENT_GROUPS.map((g) => <option key={g} value={g}>{CONTENT_GROUP_LABELS[g]}</option>)}</select></Field>
             <Field id="ce-title" label={editing.form.group === "help_faq" ? "Question" : "Title"}><input className="input" id="ce-title" value={editing.form.title} onChange={(e) => setForm({ title: e.target.value })} /></Field>
