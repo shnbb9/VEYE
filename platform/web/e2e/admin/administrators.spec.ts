@@ -104,7 +104,7 @@ test.describe.serial("Administrators", () => {
     await open(page, "/admin/settings?section=administrators");
     const accepted = page.getByTestId("admins-table").locator("tr", { hasText: invited.email });
     await expect(accepted).toContainText("Accepted");
-    await expect(accepted).toContainText("signed in now");
+    await expect(accepted).toContainText(/open session/);
     // The audit entry the invitation wrote is readable beside the control.
     const activity = page.getByTestId("admins-activity");
     await expect(activity).toContainText("Invited to the console");

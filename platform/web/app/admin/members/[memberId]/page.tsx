@@ -432,7 +432,7 @@ function Member360View() {
                 <dt>Member portal</dt><dd>Yes — this account owns a member profile</dd>
                 <dt>Admin console</dt><dd>{member.account.admin_access ? "Yes — managed under Settings → Administrators" : "No"}</dd>
                 <dt>Status</dt><dd>{member.account.is_active ? "Active" : `Deactivated${member.account.deactivated_at ? ` on ${fmtDate(member.account.deactivated_at)}` : ""}`}{member.account.is_synthetic ? " · synthetic local demo account" : ""}</dd>
-                <dt>Signed in now</dt><dd>{member.account.active_sessions === 0 ? "No live session" : `${member.account.active_sessions} session${member.account.active_sessions === 1 ? "" : "s"}`}{member.account.last_session_at ? ` · last seen ${fmtDate(member.account.last_session_at)}` : ""}</dd>
+                <dt>Open sessions</dt><dd>{member.account.active_sessions === 0 ? "None" : `${member.account.active_sessions} session${member.account.active_sessions === 1 ? "" : "s"}`}{member.account.last_session_at ? ` · last seen ${fmtDate(member.account.last_session_at)}` : ""}</dd>
                 <dt>Joined</dt><dd>{fmtDate(profile.joined_at)}</dd>
                 <dt>Last active</dt><dd>{profile.last_active_at ? fmtDate(profile.last_active_at) : "Never"}</dd>
               </dl>

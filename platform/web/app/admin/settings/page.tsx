@@ -568,7 +568,8 @@ function AdministratorsSection() {
                     </td>
                     <td data-col-priority="medium">
                       {row.last_active_at ? fmtDate(row.last_active_at) : <span className="t-muted">Never</span>}
-                      {row.active_sessions > 0 && <div className="cell-sub">{row.active_sessions} signed in now</div>}
+                      {/* Sessions that have not expired or been ended, not people active this minute (human test C21, 26 Dec 2026). */}
+                      {row.active_sessions > 0 && <div className="cell-sub">{row.active_sessions} open session{row.active_sessions === 1 ? "" : "s"}</div>}
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       <Chip label={row.is_active ? "Active" : "Deactivated"} tone={row.is_active ? "live" : "archived"} />
