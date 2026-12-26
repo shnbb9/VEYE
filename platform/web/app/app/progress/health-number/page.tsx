@@ -4,6 +4,8 @@ import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/member/member-chrome";
+import { useSession } from "@/components/session";
+import { clearDraft, draftKey, readDraft } from "@/lib/drafts";
 import { calculateHealthNumber, getHealthNumberHistory, type HealthNumberHistory, type HealthNumberHistoryItem } from "@/lib/api";
 import {
   RETAKE_QUESTIONS, RETAKE_YES_NO, retakeAnswered, retakeToApi, type RetakeAnswer,
@@ -31,7 +33,7 @@ function trendNote(history: HealthNumberHistoryItem[]): string {
   const current = numbers[numbers.length - 1], previous = numbers[numbers.length - 2];
   if (current < previous) return `You are improving — congratulations. Your number moved from ${displayHealthNumber(previous)} to ${displayHealthNumber(current)}, and lower is better on this scale.`;
   if (current === previous) return `Holding steady at ${displayHealthNumber(current)} — that is good. Lower is better on this scale.`;
-  return `Your number moved up from ${displayHealthNumber(previous)} to ${displayHealthNumber(current)}. Lower is better on this scale — the areas highlighted above are the place to start.`;
+  return `Your number moved up from ${displayHealthNumber(previous)} to ${displayHealthNumber(current)}. Lower is better on this scale.`;
 }
 
 function HealthNumberView() {
@@ -50,14 +52,30 @@ function HealthNumberView() {
   const [other, setOther] = useState<string[]>(blankOther);
   const [busy, setBusy] = useState(false);
   const numericInput = useRef<HTMLInputElement>(null);
+  // Answers kept in this tab for this member: a refresh or a trip away resumes
+  // at the same question, as the first assessment does (human test, 26 Dec 2026).
+  const memberId = useSession().member?.id;
+  const keptKey = draftKey("health-number-retake", memberId);
   useAssessmentStart("health_number", mode === "wizard" && answers.some((item) => (Array.isArray(item) ? item.length > 0 : item !== null && item !== undefined && item !== "")));
 
   const start = useCallback(() => {
-    setAnswers(blankAnswers());
-    setOther(blankOther());
-    setStep(0);
+    const kept = readDraft<{ step: number; answers: RetakeAnswer[]; other: string[] }>(keptKey);
+    const usable = kept && Array.isArray(kept.answers) && kept.answers.length === blankAnswers().length
+      && Array.isArray(kept.other) && kept.other.length === blankOther().length;
+    setAnswers(usable ? kept.answers : blankAnswers());
+    setOther(usable ? kept.other : blankOther());
+    setStep(usable ? Math.min(Math.max(0, Number(kept.step) || 0), blankAnswers().length - 1) : 0);
     setMode("wizard");
-  }, []);
+  }, [keptKey]);
+
+  useEffect(() => {
+    if (mode !== "wizard" || !keptKey) return;
+    const any = answers.some((item) => (Array.isArray(item) ? item.length > 0 : item !== null && item !== undefined && item !== ""));
+    try {
+      if (any) sessionStorage.setItem(keptKey, JSON.stringify({ step, answers, other }));
+      else sessionStorage.removeItem(keptKey);
+    } catch { /* storage refused: it still works, without resuming */ }
+  }, [mode, keptKey, step, answers, other]);
 
   useEffect(() => {
     let alive = true;
@@ -119,6 +137,7 @@ function HealthNumberView() {
     setBusy(true);
     try {
       await calculateHealthNumber(retakeToApi(answers, other));
+      clearDraft(keptKey);
       const history = await getHealthNumberHistory();
       setData(history);
       setLoadError("");

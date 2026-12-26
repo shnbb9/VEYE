@@ -620,26 +620,26 @@ function AssessmentsTab({ member }: { member: Member360 }) {
     <div className="stack gap-5">
       <div className="notice notice--quiet"><Icon name="lock" size={18} /><div>Historical results are read-only. Each row is the calculation as it was saved on that day (with its calculation version); nothing here is re-scored.</div></div>
 
-      <ResultCard title="Health Number" description="12 questions · 1–10, lower is better." count={member.health_number.length}
+      <ResultCard title="Health Number" description="12 questions · 1–10, lower is better." shared={member.shares_health_data} count={member.health_number.length}
         head={["Date", "Number", "Band", "Category", "Version"]}
         rows={member.health_number.map((r) => [fmtDate(r.completed_at), Number(r.displayed_score).toFixed(1), r.status, r.category, r.calculation_version])} />
 
-      <ResultCard title="Body Composition" description="Standard BMI plus the client's body-fat tables." count={member.body_composition.length}
+      <ResultCard title="Body Composition" description="Standard BMI plus the client's body-fat tables." shared={member.shares_health_data} count={member.body_composition.length}
         head={["Date", "Sex", "BMI", "Body fat", "Fat mass", "Lean mass", "Version"]}
         rows={member.body_composition.map((r) => [fmtDate(r.completed_at), r.sex, r.bmi === null ? "—" : String(r.bmi), r.body_fat_available ? `${r.body_fat_percent}%` : (r.unavailable_reason ? "not available" : "—"), r.fat_mass_lb === null ? "—" : `${r.fat_mass_lb} lb`, r.lean_mass_lb === null ? "—" : `${r.lean_mass_lb} lb`, r.calculation_version])} />
 
-      <ResultCard title="Blood Markers" description="Ratios with goal flags and the client's supplement suggestion." count={member.blood_markers.length}
+      <ResultCard title="Blood Markers" description="Ratios with goal flags and the client's supplement suggestion." shared={member.shares_health_data} count={member.blood_markers.length}
         head={["Date", "TG/HDL", "HOMA-IR", "AA/EPA", "HbA1c", "In range", "Suggestion", "Version"]}
         rows={member.blood_markers.map((r) => {
           const flags = Object.values(r.in_range).filter((v) => v !== null);
           return [fmtDate(r.completed_at), fmtNum(r.tg_hdl), fmtNum(r.homa_ir), fmtNum(r.aa_epa), r.markers.hba1c === null || r.markers.hba1c === undefined ? "—" : `${r.markers.hba1c}%`, `${flags.filter(Boolean).length} of ${flags.length}`, r.recommendation.state === "ok" ? `EPA/DHA ${r.recommendation.epa_dha_dose}` : r.recommendation.state === "review" ? "requires review" : "—", r.calculation_version];
         })} />
 
-      <ResultCard title="Health Assessment" description="11 questions scoring 1–3 · total 11–33, lower is better · EPA/DHA suggestion by score." count={member.health_assessment.length}
+      <ResultCard title="Health Assessment" description="11 questions scoring 1–3 · total 11–33, lower is better · EPA/DHA suggestion by score." shared={member.shares_health_data} count={member.health_assessment.length}
         head={["Date", "Total", "Band", "EPA/DHA", "Version"]}
         rows={member.health_assessment.map((r) => [fmtDate(r.completed_at), `${r.total} / 33`, r.status, r.epa_dha_dose, r.calculation_version])} />
 
-      <ResultCard title="Simple Quiz" description="8 yes/no questions · a dated count. Never creates or changes a Health Number." count={member.simple_quiz.length}
+      <ResultCard title="Simple Quiz" description="8 yes/no questions · a dated count. Never creates or changes a Health Number." shared={member.shares_health_data} count={member.simple_quiz.length}
         head={["Date", "Result", "Yes", "No", "Version"]}
         rows={member.simple_quiz.map((r) => [fmtDate(r.completed_at), r.summary, String(r.yes_count), String(r.no_count), r.calculation_version])} />
     </div>
@@ -650,17 +650,19 @@ function fmtNum(value: number | null): string {
   return value === null || value === undefined ? "—" : Number(value).toFixed(2);
 }
 
-function ResultCard({ title, description, count, head, rows }: { title: string; description: string; count: number; head: string[]; rows: string[][] }) {
+/* While the member does not share, the API sends no results: the card says so,
+   never "0 results · Not started" (human test, 26 Dec 2026). */
+function ResultCard({ title, description, count, head, rows, shared }: { title: string; description: string; count: number; head: string[]; rows: string[][]; shared: boolean }) {
   return (
     <div className="card" data-testid={`m360-${title.toLowerCase().replace(/\s+/g, "-")}`}>
-      <div className="card__head"><div><h2 className="card__title">{title}</h2><p className="t-support">{description}</p></div><span className="tag">{count} result{count === 1 ? "" : "s"} · System managed</span></div>
+      <div className="card__head"><div><h2 className="card__title">{title}</h2><p className="t-support">{description}</p></div><span className="tag">{shared ? `${count} result${count === 1 ? "" : "s"}` : "Not shared"} · System managed</span></div>
       <div className="card__body card__body--flush">
         {rows.length ? (
           <div className="table-wrap"><table className="table table--compact">
             <thead><tr>{head.map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>
             <tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
           </table></div>
-        ) : <p className="t-support" style={{ padding: 20 }}>Not started.</p>}
+        ) : <p className="t-support" style={{ padding: 20 }}>{shared ? "Not started." : "Not shared."}</p>}
       </div>
     </div>
   );

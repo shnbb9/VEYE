@@ -118,6 +118,8 @@ export default function BloodMarkersPage() {
     try {
       const saved = await calculateBloodMarkers(input);
       setHistory((current) => ({ member_id: saved.member_id, latest: saved, history: [saved, ...(current?.history ?? [])] }));
+      // Then read it back: a result saved meanwhile in another window belongs in the list too (human test, 26 Dec 2026).
+      void getBloodMarkersHistory().then(setHistory).catch(() => undefined);
       setForm(EMPTY);
       setPreview(null);
       setTab("history");
@@ -277,8 +279,13 @@ function HistoryPane({ entries }: { entries: BloodMarkersHistoryItem[] }) {
                 const p = prev ? valueOf(prev, row.key) : null;
                 let trend = "", dir = "flat";
                 if (hasValue && p !== null && p !== undefined && Number.isFinite(p) && v !== p) {
-                  const improved = v < (p as number);          // lower is better on all four lines
-                  dir = improved ? "down" : "up"; trend = improved ? "↓" : "↑";
+                  // The arrow says which way the number moved; its colour says whether that is
+                  // better. Better is nearer the goal zone: HbA1c and AA/EPA have a range, so
+                  // leaving it is never shown as an improvement (human test, 26 Dec 2026).
+                  const away = (x: number) => (x < row.zone[0] ? row.zone[0] - x : x > row.zone[1] ? x - row.zone[1] : 0);
+                  const before = away(p as number), now = away(v);
+                  trend = v < (p as number) ? "↓" : "↑";
+                  dir = now < before ? "down" : now > before ? "up" : "flat";
                 }
                 const src = row.key === "aa_epa" && latest.aa_epa_source
                   ? <span className="range-src">{latest.aa_epa_source === "calculated" ? "calculated from AA and EPA" : "entered from lab report"}</span> : null;

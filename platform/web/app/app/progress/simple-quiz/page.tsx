@@ -60,6 +60,8 @@ export default function SimpleQuizPage() {
     try {
       const saved = await calculateSimpleQuiz(answers);
       setHistory((current) => ({ member_id: saved.member_id, latest: saved, history: [saved, ...(current?.history ?? [])] }));
+      // Then read it back: a result saved meanwhile in another window belongs in the list too (human test, 26 Dec 2026).
+      void getSimpleQuizHistory().then(setHistory).catch(() => undefined);
       setMode("result");
       scrollToTop();
     } catch (reason) {

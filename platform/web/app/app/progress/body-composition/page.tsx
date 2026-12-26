@@ -109,6 +109,8 @@ export default function BodyCompositionPage() {
       const { sex: _sex, ...measurements } = input;
       const saved = { ...result, measurements };
       setHistory((current) => ({ member_id: saved.member_id, latest: saved, history: [saved, ...(current?.history ?? [])] }));
+      // Then read it back: a result saved meanwhile in another window belongs in the list too (human test, 26 Dec 2026).
+      void getBodyCompositionHistory().then(setHistory).catch(() => undefined);
       setShowResult(true);
       setTouched(false);
       scrollToTop();
@@ -261,7 +263,8 @@ function Trend({ history }: { history: BodyCompositionHistoryItem[] }) {
   if (hist.length >= 2) {
     const lastX = x(vals.length - 1), lastY = y(vals[vals.length - 1]);
     const last = vals[vals.length - 1], prev = vals[vals.length - 2];
-    const dy = last === prev ? 0 : (last > prev ? -7 : 7);
+    // Up on the screen is a smaller y: a rise draws the arrow up (human test, 26 Dec 2026).
+    const dy = last === prev ? 0 : (last > prev ? 7 : -7);
     const ax = Math.min(W - 6, lastX + 16);
     const ay = lastY - dy;
     arrow = <>
