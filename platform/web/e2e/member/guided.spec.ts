@@ -58,6 +58,10 @@ test.describe.serial("Guided experiences", () => {
     // Pause, then resume from the dashboard card.
     await page.getByRole("button", { name: "Pause" }).click();
     await expect(page.getByText(/Paused\./)).toBeVisible();
+    // A reload keeps the guide's part of the conversation (human test F4, 26 Dec 2026).
+    await page.reload();
+    await expect(page.getByText(/Paused\./)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("I want to be sure I follow you")).toBeVisible();
     await open(page, "/app");
     await expect(page.getByRole("button", { name: /Continue the introduction/ })).toBeVisible();
     await page.getByRole("button", { name: /Continue the introduction/ }).click();

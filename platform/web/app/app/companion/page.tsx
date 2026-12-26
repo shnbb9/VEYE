@@ -15,7 +15,7 @@ import {
 import { prefersReducedMotion } from "@/lib/member-format";
 import { soundsUrgent, URGENT_UNREACHABLE } from "@/lib/urgent";
 import { ApiError, SubmissionKey } from "@/lib/api";
-import { draftKey, useDraft } from "@/lib/drafts";
+import { clearDraft, draftKey, readDraft, useDraft } from "@/lib/drafts";
 
 /* The approved Veye Companion view (build/dashboard.html, #view-bot): hero
    with the status pill, the full-width chat panel, quick replies, and the
@@ -122,7 +122,16 @@ function CompanionView() {
     load.then((data) => {
       if (cancelled) return;
       setSession(data);
-      setRows(data.conversation.messages.map((m) => ({ ...m, typed: true })));
+      // A guide's messages live only in this tab (they are not conversation
+      // messages), so a reload put them away mid-guide (human test F4, 26 Dec
+      // 2026). The thread kept here comes back only while it still holds every
+      // message the server has, so it can never show a conversation that moved on.
+      const kept = readDraft<Row[]>(draftKey("sprout-thread", member?.id, data.conversation.id));
+      const serverRows = data.conversation.messages.map((m) => ({ ...m, typed: true }));
+      const keptIds = new Set((kept ?? []).map((row) => row.id));
+      setRows(kept && kept.some((row) => row.guided) && serverRows.every((row) => keptIds.has(row.id))
+        ? kept.map((row) => ({ ...row, typed: true, pending: false }))
+        : serverRows);
       setEarlier({ more: answerHasEarlier(data), busy: false, error: "" });
     }).catch((reason) => {
       if (cancelled) return;
@@ -183,6 +192,17 @@ function CompanionView() {
   }, [menuOpen]);
 
   useEffect(() => () => { if (pendingNav.current) window.clearTimeout(pendingNav.current); }, []);
+
+  // Keep the thread in this tab while a guide's messages are in it; cleared at
+  // sign-out with every draft (lib/drafts.ts), and when nothing guided is left.
+  const threadId = session?.conversation.id;
+  useEffect(() => {
+    if (!threadId) return;
+    const key = draftKey("sprout-thread", member?.id, threadId);
+    if (!key) return;
+    if (!rows.some((row) => row.guided)) { clearDraft(key); return; }
+    try { sessionStorage.setItem(key, JSON.stringify(rows.filter((row) => !row.pending).slice(-120))); } catch { /* the thread still works, without the safety net */ }
+  }, [rows, threadId, member?.id]);
 
   /* ---------------- guided experiences ---------------- */
   function applyStep(next: Step, echo?: string) {
