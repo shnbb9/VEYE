@@ -90,7 +90,7 @@ def day_feedback(meals: list[tuple[MacroEstimate, list[str]]]) -> str:
     """The "Give me feedback" text over a day's saved entries, in screen order.
     Each meal is (its macro estimate, its feelings in the order chosen)."""
     if not meals:
-        return "Nothing is logged for this day yet — add a meal on the left and ask again."
+        return "Nothing is logged for this day yet — add a meal and ask again."
     p = sum(m.protein_g for m, _ in meals)
     c = sum(m.carbs_g for m, _ in meals)
     f = sum(m.fat_g for m, _ in meals)

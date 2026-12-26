@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Answers, HealthResult, NO_OTHER_PLANS, SCREENS, Screen, TOTAL_QUESTIONS, YesNo,
-  initialAnswers, isAnswered, questionReached, toApiAnswers,
+  initialAnswers, isAnswered, questionReached, sleepHoursValid, toApiAnswers,
 } from "@/lib/health-number";
 import { ApiError, postJson } from "@/lib/api";
 import { ASSESSMENT_PROGRESS_KEY, PENDING_ANSWERS_KEY, PREFILL_EMAIL_KEY } from "@/lib/auth-keys";
@@ -173,7 +173,8 @@ export default function Onboarding() {
 
   function prev() {
     if (phase === "result") return;          // the header back control is hidden on the result
-    if (idx > 0) setIdx(idx - 1); else router.push("/");
+    // A signed-in member came from the portal and goes back to it, not to the public site (human test, 26 Dec 2026).
+    if (idx > 0) setIdx(idx - 1); else router.push(session.status === "ready" && session.member !== null ? "/app" : "/");
   }
 
   function signUp() {
@@ -396,7 +397,11 @@ function Question({ screen, answers, update }: { screen: Screen; answers: Answer
         <div className="sleep-q"><h3>Do you sleep well?</h3><YesNoRow sub="well" value={sleep.well} onChange={(value) => setSleep("well", value)} /></div>
         <div className="sleep-q"><h3>How many hours do you sleep per night?</h3>
           <div style={{ textAlign: "center" }}>
-            <input className="num-input" aria-label="Hours of sleep per night" inputMode="decimal" placeholder="Enter sleep hours" value={sleep.hours} onChange={(event) => setSleep("hours", event.target.value)} />
+            <input className="num-input" aria-label="Hours of sleep per night" aria-describedby="sleepHoursHint" aria-invalid={sleep.hours.trim() !== "" && !sleepHoursValid(sleep.hours)} inputMode="decimal" placeholder="Enter sleep hours" value={sleep.hours} onChange={(event) => setSleep("hours", event.target.value)} />
+            {/* Why Next stays off, said beside the box (human test, 26 Dec 2026). */}
+            {sleep.hours.trim() !== "" && !sleepHoursValid(sleep.hours)
+              ? <p id="sleepHoursHint" className="field-hint field-hint--error" role="status" style={{ marginTop: 8, color: "#9a3b26" }}>Enter hours as a number from 0 to 24, such as 7 or 7.5.</p>
+              : <span id="sleepHoursHint" hidden />}
           </div>
         </div>
       </>

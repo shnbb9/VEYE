@@ -857,3 +857,17 @@ a.progress-hero__guide { line-height: normal; }
 .settings-appearance__opt input:checked + .settings-appearance__face b::after { content: " \2713"; }
 .settings-appearance__opt input:focus-visible + .settings-appearance__face { outline: 2px solid #446514; outline-offset: 2px; }
 @media (max-width: 600px) { .settings-appearance { grid-template-columns: minmax(0, 1fr); } }
+
+/* The guide's own row wraps on a phone instead of scrolling under a fade: its
+   main button read "Continue: Introductio…" at 360 and 412 (human test, 26 Dec 2026). */
+@media (max-width: 760px) {
+  #guidedOffer { flex-wrap: wrap; overflow-x: visible; -webkit-mask-image: none; mask-image: none; }
+  #guidedOffer .qr-btn { flex: 0 1 auto; white-space: normal; }
+}
+
+/* The last card on a long page met the bottom of a phone's screen with no room
+   under it (human test, 26 Dec 2026). Sprout's own layout keeps its spacing. */
+@media (max-width: 600px) {
+  .main:not(.main--chat) > .content { padding-bottom: calc(36px + env(safe-area-inset-bottom, 0px)); }
+  .main:not(.main--chat) > .content::after { content: ""; display: block; flex: none; height: 1px; }
+}

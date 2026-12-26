@@ -510,7 +510,8 @@ function CompanionView() {
             </div>
           )}
 
-          <div className={`quick-replies${showQuick ? "" : " hidden"}`} id="quickReplies">
+          {/* Hidden means out of reach too: Tab skipped past nothing visible (human test, 26 Dec 2026). */}
+          <div className={`quick-replies${showQuick ? "" : " hidden"}`} id="quickReplies" inert={!showQuick || undefined} aria-hidden={!showQuick || undefined}>
             <span className="qr-label">Try asking:</span>
             {(session?.quick_prompts ?? []).map((prompt) => (
               <button key={prompt.id} className="qr-btn" type="button" disabled={unverified} onClick={() => void send(prompt.prompt)}>{prompt.label}</button>

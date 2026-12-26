@@ -28,7 +28,7 @@ const MEMBER_FONTS =
 const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
 // The last is generated from the first two (theme/build.mjs) and applies only
 // under html[data-theme="dark"]: the approved sheets are untouched.
-const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=2", "/theme/member-dark.css?v=1"];
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=3", "/theme/member-dark.css?v=1"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);
@@ -121,6 +121,16 @@ function MemberFrame({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [navOpen]);
+  // Focus goes into the open drawer and back to the menu button when it
+  // closes; the page behind is inert meanwhile, so Tab cannot reach it
+  // (human test, 26 Dec 2026).
+  const navToggle = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (navOpen) document.querySelector<HTMLElement>("#memberSidebar .sidebar-nav a")?.focus();
+    else if (wasOpen.current) navToggle.current?.focus({ preventScroll: true });
+    wasOpen.current = navOpen;
+  }, [navOpen]);
 
   async function logOut() {
     // End the MEMBER session on the server, then a full navigation to the
@@ -133,7 +143,10 @@ function MemberFrame({ children }: { children: ReactNode }) {
       <div className="top-strip" />
 
       <div className={`app${navOpen ? " is-nav-open" : ""}`}>
-        <aside className="sidebar" id="memberSidebar" aria-label="Member menu">
+        {/* A tap on a link closes the drawer at once, so the tap visibly took
+            while the next page loads. */}
+        <aside className="sidebar" id="memberSidebar" aria-label="Member menu"
+               onClick={(event) => { if (navOpen && (event.target as Element).closest("a")) setNavOpen(false); }}>
           <Link href="/" className="sidebar-logo" title="Back to site">
             <img src="/VeyeLogo.png" alt="Veye" className="sidebar-logo-img" />
           </Link>
@@ -162,9 +175,9 @@ function MemberFrame({ children }: { children: ReactNode }) {
 
         {/* Sprout keeps its bar and heading still and scrolls only the conversation
             (owner, 24 Dec 2026); every other page scrolls as a page. */}
-        <main className={`main${pathname?.startsWith("/app/companion") ? " main--chat" : ""}`}>
+        <main className={`main${pathname?.startsWith("/app/companion") ? " main--chat" : ""}`} inert={navOpen || undefined}>
           <header className="topbar">
-            <button type="button" className="icon-btn nav-toggle" aria-label={navOpen ? "Close the menu" : "Open the menu"}
+            <button type="button" ref={navToggle} className="icon-btn nav-toggle" aria-label={navOpen ? "Close the menu" : "Open the menu"}
                     aria-expanded={navOpen} aria-controls="memberSidebar" onClick={() => setNavOpen((open) => !open)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>

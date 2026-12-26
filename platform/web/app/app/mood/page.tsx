@@ -41,6 +41,16 @@ export default function MoodPage() {
   const [picker, setPicker] = useState<{ dateKey: string } | null>(null);
   const [noteModal, setNoteModal] = useState<{ dateKey: string; mood: Mood; note: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  // A typed note is asked about before Escape, Cancel or a tap outside drops
+  // it (human test, 26 Dec 2026).
+  const noteOpenedWith = useRef<string | null>(null);
+  if (noteModal && noteOpenedWith.current === null) noteOpenedWith.current = noteModal.note;
+  if (!noteModal && noteOpenedWith.current !== null) noteOpenedWith.current = null;
+  async function closeNote() {
+    if (noteModal && noteModal.note.trim() !== (noteOpenedWith.current ?? "").trim()
+      && !(await ask({ title: "Discard your note?", text: "What you typed has not been saved.", confirm: "Discard note", cancel: "Keep writing", danger: true }))) return;
+    setNoteModal(null);
+  }
   const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
   const todayKey = localDateKey();
 
@@ -139,9 +149,16 @@ export default function MoodPage() {
         </div>
       </div>
 
-      {error && <p className="chat-error" role="alert">{error}</p>}
+      {/* A failed read says so and can be tried again; the calendar under it is
+          dimmed, because an empty month there would read as "no moods" (human test, 26 Dec 2026). */}
+      {error && (
+        <div className="chat-error" role="alert" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }} data-testid="mood-load-error">
+          <span>{error} Your moods for this month are not shown.</span>
+          <button className="btn-ghost" type="button" onClick={() => void load()} data-testid="mood-retry">Try again</button>
+        </div>
+      )}
 
-      <div className="mood-grid">
+      <div className="mood-grid" style={error ? { opacity: 0.45 } : undefined} aria-busy={error ? true : undefined}>
         <div className="mood-cal-card fade-in d2">
           <div className="cal-head">
             <button className="cal-nav" type="button" aria-label="Previous month" onClick={() => setMonth(new Date(y, m - 1, 1))}>
@@ -243,9 +260,9 @@ export default function MoodPage() {
       </ModalPortal>
 
       {/* Note entry */}
-      <ModalPortal id="moodNoteModal" open={!!noteModal} onBackdrop={() => setNoteModal(null)}>
+      <ModalPortal id="moodNoteModal" open={!!noteModal} onBackdrop={() => void closeNote()}>
         {noteModal && <NoteModal modal={noteModal} todayKey={todayKey} saving={saving} onChange={(note) => setNoteModal({ ...noteModal, note })}
-                                 onCancel={() => setNoteModal(null)} onSave={() => void save(noteModal.dateKey, noteModal.mood, noteModal.note)} />}
+                                 onCancel={() => void closeNote()} onSave={() => void save(noteModal.dateKey, noteModal.mood, noteModal.note)} />}
       </ModalPortal>
     </>
   );

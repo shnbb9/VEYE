@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ask } from "@/components/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { MemberAppearanceCard } from "@/components/appearance";
@@ -154,8 +155,12 @@ function SettingsView() {
 
   useEffect(() => () => { if (cropping?.file) URL.revokeObjectURL(cropping.src); }, [cropping]);
 
+  // Focus goes back to the button that opened the editor (human test, 26 Dec 2026).
+  const photoOpener = useRef<HTMLElement | null>(null);
   function closeCropper() {
     setCropping(null);
+    const back = photoOpener.current?.isConnected ? photoOpener.current : document.querySelector<HTMLElement>(".settings-photo-btn");
+    requestAnimationFrame(() => back?.focus());
   }
 
   async function saveCrop(square: PhotoCrop) {
@@ -168,6 +173,9 @@ function SettingsView() {
   }
 
   async function dropPhoto() {
+    // Asked first, like every other removal in the portal (human test, 26 Dec 2026).
+    if (!(await ask({ title: "Remove your profile photo?", text: "Your initial is shown in its place. You can add a photo again at any time.",
+      confirm: "Remove photo", cancel: "Keep it", danger: true }))) return;
     setBusy("photo");
     try {
       await removePhoto();
@@ -207,11 +215,11 @@ function SettingsView() {
               <MemberAvatar account={account} className="settings-photo" size="large" testId="settings-photo" />
               <input ref={fileRef} id="settingsPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden
                      onChange={(event) => choosePhoto(event.target.files?.[0])} data-testid="settings-photo-input" />
-              <button className="settings-photo-btn" type="button" disabled={busy === "photo"} onClick={() => fileRef.current?.click()}>
+              <button className="settings-photo-btn" type="button" disabled={busy === "photo"} onClick={(event) => { photoOpener.current = event.currentTarget; fileRef.current?.click(); }}>
                 {busy === "photo" ? "Saving…" : "Change photo"}
               </button>
               {account.photo_version && account.photo_crop && (
-                <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={adjustPhoto} data-testid="settings-photo-adjust">Adjust photo</button>
+                <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={(event) => { photoOpener.current = event.currentTarget; adjustPhoto(); }} data-testid="settings-photo-adjust">Adjust photo</button>
               )}
               {account.photo_version && (
                 <button className="settings-photo-remove" type="button" disabled={busy === "photo"} onClick={() => void dropPhoto()}>Remove photo</button>
@@ -469,7 +477,8 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
               <li key={row.id} data-testid={row.current ? "session-current" : "session-other"}>
                 <b>{row.portal === "admin" ? "Admin console" : "Member application"}</b>
                 {row.current && <span className="settings-session-tag">this device</span>}
-                <small>Last used {new Date(row.last_seen_at).toLocaleString()}{row.remember ? " · stays signed in" : ""}</small>
+                {/* When each session began tells otherwise identical rows apart (human test, 26 Dec 2026). */}
+                <small>Signed in {new Date(row.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · last used {new Date(row.last_seen_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}{row.remember ? " · stays signed in" : ""}</small>
               </li>
             ))}
             {sessions.length > 5 && <li className="settings-session-more">and {sessions.length - 5} more</li>}

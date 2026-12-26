@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADITYA, ADMIN, DUAL, MAYA, freshMember } from "../fixtures/accounts";
-import { adminSignIn, expectAdminHome, expectMemberDashboard, memberSignIn, open, portalSessions, signUpMember } from "../fixtures/helpers";
+import { adminSignIn, confirmDialog, expectAdminHome, expectMemberDashboard, memberSignIn, open, portalSessions, signUpMember } from "../fixtures/helpers";
 
 // A real 1×1 PNG. The server decodes and rebuilds every upload (V2 §5.3);
 // the fixture here before had a bad IDAT checksum that magic-byte sniffing
@@ -87,6 +87,7 @@ test.describe("Settings profile identity", () => {
     await open(page, "/app/settings");
     await expect(page.getByTestId("settings-photo")).toHaveAttribute("data-has-photo", "true");
     await page.getByRole("button", { name: "Remove photo" }).click();
+    await confirmDialog(page);
     await expect(page.getByTestId("settings-photo")).toHaveAttribute("data-has-photo", "false");
     await expect(page.getByTestId("topbar-avatar")).toHaveText("E");
 
