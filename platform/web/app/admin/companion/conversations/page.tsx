@@ -122,7 +122,7 @@ function Conversations() {
 
         <div className="card">
           {!detail ? (
-            <div className="card__body"><EmptyState icon="messages" title="Nothing selected" msg="Pick a conversation on the left." /></div>
+            <div className="card__body"><EmptyState icon="messages" title="Nothing selected" msg="Pick a conversation from the list." /></div>
           ) : (
             <>
               <div className="card__head">

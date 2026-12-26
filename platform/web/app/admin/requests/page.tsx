@@ -267,7 +267,7 @@ function Requests() {
         </div>
 
         <div className="card" id="rqDetail" data-testid="request-detail">
-          {!item && <div className="card__body"><EmptyState icon="inbox" title="Nothing selected" msg="Pick a request on the left." /></div>}
+          {!item && <div className="card__body"><EmptyState icon="inbox" title="Nothing selected" msg="Pick a request from the list." /></div>}
           {item && (
             <>
               <div className="card__head">

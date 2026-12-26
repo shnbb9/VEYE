@@ -63,7 +63,7 @@ export default function ProspectsPage() {
           <div>
             {page.saving_enabled
               ? <>Visitors can save a result for <strong>{page.retention_label}</strong>.</>
-              : <>Saving is <strong>off</strong> ({page.retention_label}): the result gate shows the number without storing anything.</>}{" "}
+              : <>Saving is <strong>off</strong>: visitors see their number, and nothing is stored.</>}{" "}
             Change it in <Link href="/admin/settings?section=product#privacy-prospects">Settings → Product settings → Privacy &amp; prospects</Link>.
             {counts.expiring_within_7_days ? ` ${counts.expiring_within_7_days} saved result(s) expire within 7 days.` : ""}
           </div>
