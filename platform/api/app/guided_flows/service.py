@@ -35,6 +35,7 @@ from app.companion.providers.llm import DataClassification, classify_for
 from app.companion.privacy import OutboundPrivacyFilter, known_identifiers_for
 from app.guided_flows.interpreter import Interpretation, interpret, is_a_question
 from app.guided_flows.member_state import MemberStateService
+from app.members.models import Member
 from app.guided_flows.models import (
     SESSION_COMPLETED, SESSION_IN_PROGRESS, SESSION_PAUSED, SESSION_SKIPPED, STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_DRAFT,
     GuidedFlow, MemberGuidedFlowSession,
@@ -139,6 +140,11 @@ class GuidedFlowService:
                 session.answers = {**session.answers, "resumed_at": _now().isoformat()}
             return self._render(session, resumed=True)
         flow = self.active_flow(key)  # a new session always needs an Active flow
+        # Tapped twice, the second start waits here for the first and resumes it.
+        self.db.query(Member.id).filter(Member.id == principal.member_id).with_for_update().one()
+        now = self.latest_session(principal, key)
+        if now is not None and now.status in (SESSION_IN_PROGRESS, SESSION_PAUSED):
+            return self._render(now, resumed=True)
         definition = self.definition_for(flow)
         session = MemberGuidedFlowSession(member_id=principal.member_id, flow_id=flow.id, flow_key=flow.key, flow_version=flow.version,
                                           current_node=definition.start, answers={"history": [], "questions_asked": 0, "pauses": 0},
