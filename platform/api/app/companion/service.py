@@ -341,7 +341,8 @@ class CompanionService:
         if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
             decision = self._follow_up(conversation.id, text, now) or decision
         elif decision.outcome == OUTCOME_ALLOW and decision.matched_rule in SAYS_HOW and decision.hits == {USING_VEYE: 1} and not features.asked_about(text):
-            decision = self._follow_up(conversation.id, text, now) or decision
+            # "How do I ..." alone is not about the app: "how do I make broccoli less boring".
+            decision = self._follow_up(conversation.id, text, now) or PolicyEngine(self.settings.policy).said_otherwise(text) or decision
         # Anything else is still answered in conversation, by the model, without
         # the member's data (owner, 26 Dec 2026) -- unless the address is not
         # proved yet, or somebody was worried about them a moment ago, when the
@@ -624,12 +625,12 @@ class CompanionService:
         # not just offered one: pointing somewhere in every reply is what made
         # it read like an advertisement (live run, 28 Dec 2026).
         lately = [said for role, said in history[-4:] if role == "member"]
-        asked = (bool(features.asked_about(text)) or decision.matched_rule in SAYS_HOW
+        asked = (bool(features.asked_about(text))
                  # "can I add a photo?", after "how do I log a meal"
                  or (bool(lately) and bool(features.asked_about(lately[-1])) and len(text.split()) <= 8 and bool(_ASKS.match(text)) and not foods.about_food(text)))
         pointed = any(features.mentioned(said) for role, said in history[-4:] if role == "sprout")
         # Nor about food, which Sprout answers itself.
-        offer = self.options["feature_recommendations"] and (asked or not (pointed or decision.category == FOOD))
+        offer = self.options["feature_recommendations"] and (asked or decision.matched_rule in SAYS_HOW or not (pointed or decision.category == FOOD))
         in_play = " ".join([*lately, text]) if follows_on(text) else text
         request = builder.build(
             decision=decision, passages=passages, context=context, history=history, message=text,

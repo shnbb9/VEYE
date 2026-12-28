@@ -43,6 +43,15 @@ ASK = "/api/v1/companion/messages"
 ADVANCED = "/api/v1/admin/companion/advanced"
 
 
+@pytest.fixture(autouse=True)
+def _no_floor_for_a_double(monkeypatch):
+    """The floor was measured on Google's own vectors. The ones here are made
+    up under the same index name, and their scores mean nothing beside it."""
+    from app.knowledge import relevance
+
+    monkeypatch.delitem(relevance.MEASURED, "gemini-embedding-001@256/vertex")
+
+
 class FakeGoogle:
     """Vectors of another kind: the local ones, back to front."""
 

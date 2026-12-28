@@ -25,6 +25,15 @@ from tests import gemini_scenarios as scenarios
 from tests.gemini_scenarios import Heard
 
 
+@pytest.fixture(autouse=True)
+def _no_floor_for_a_double(monkeypatch):
+    """The floor was measured on Google's own vectors. The ones here are made
+    up under the same index name, and their scores mean nothing beside it."""
+    from app.knowledge import relevance
+
+    monkeypatch.delitem(relevance.MEASURED, "gemini-embedding-001@256/vertex")
+
+
 class Google:
     """generate_content and embed_content, as the SDK answers them."""
 

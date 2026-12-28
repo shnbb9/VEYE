@@ -16,6 +16,8 @@ from app.companion.distress import normalise
 from app.food_choices.checklist import CATEGORIES
 
 MOST_NAMED = 6
+# What a food is made from that somebody with an allergy would want to know.
+_MADE_FROM = {"Tahini": "It is made from sesame seeds; some people with a nut allergy react to sesame.", "Hummus": "It has sesame (tahini) in it."}
 STANDS = {"best": "rated Best", "fair": "rated Fair", "poor": "rated Limit", "avoid": "one to avoid"}
 # The two carbohydrate portals are named for where their foods stand.
 PORTAL_STANDS = {"favorable_carbs": "favorable", "unfavorable_carbs": "unfavorable, to eat in moderation"}
@@ -106,7 +108,8 @@ def about_food(text: str) -> bool:
 def prompt_lines(text: str) -> list[str]:
     """What the list says about the foods in play, and the foods it rates Best
     to build an idea from."""
-    lines = [f"- {item}: {stands} ({label})." for item, stands, label in named(text)]
+    lines = [f"- {item}: {stands} ({label})." + (f" {_MADE_FROM[item]}" if item in _MADE_FROM else "")
+             for item, stands, label in named(text)]
     for category in CATEGORIES:
         good = [_plain(item) for group in category.groups if category.key == "favorable_carbs" or group.tier == "best" for item in group.items]
         if good:

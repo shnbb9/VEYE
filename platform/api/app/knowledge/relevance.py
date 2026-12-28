@@ -27,6 +27,11 @@ MEASURED: dict[str, float] = {
     # and not meaning, so the rest share a word; most of those are off topic
     # and never get as far as a search.
     "veye-hashing-256": 0.17,
+    # 28 Dec 2026, on Vertex AI as the staging service itself: finds the
+    # answering passage for 45 of 45 questions, twelve of them as people type
+    # ("im new here what now"), and first for 39. This keeps all 45 and leaves
+    # out everything for 18 of 27 that have no answer; 0.72 would lose one.
+    "gemini-embedding-001@256/vertex": 0.70,
 }
 
 # Two passages this alike say the same thing twice (share of their words in common).

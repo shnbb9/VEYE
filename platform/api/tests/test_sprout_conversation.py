@@ -168,3 +168,17 @@ def test_the_model_is_told_what_to_keep_out_of_an_idea_and_that_the_quiz_is_sepa
 def test_somebody_who_has_not_turned_personalization_on_is_told_where(chat):
     _, prompt = chat("what does my number mean")
     assert "in Settings, under Your privacy choices" in prompt
+
+
+def test_how_do_i_is_not_always_about_the_app(chat):
+    _, prompt = chat("how do i make broccoli less boring")
+    assert "## TOPIC\nfood" in prompt and "- Broccoli: favorable" in prompt and "## VEYE FEATURES" not in prompt
+    _, prompt = chat("how do i change my password")
+    assert "## TOPIC\nusing_veye" in prompt
+
+
+def test_what_a_food_is_made_from_goes_with_that_food_only(chat):
+    _, prompt = chat("im allergic to nuts, is tahini ok")
+    assert "- Tahini: rated Best (Fats). It is made from sesame seeds" in prompt
+    _, prompt = chat("im allergic to eggs, breakfast ideas?")
+    assert "sesame" not in prompt

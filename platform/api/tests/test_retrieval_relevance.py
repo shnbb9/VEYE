@@ -36,9 +36,9 @@ def test_the_floor_keeps_every_answer_and_leaves_out_most_of_what_is_not_one(cli
 
 def test_an_index_nobody_has_measured_refuses_nothing(monkeypatch):
     assert relevance.floor_for(HashingEmbeddingProvider(256).index) == relevance.MEASURED["veye-hashing-256"]
-    assert relevance.floor_for("gemini-embedding-001@256/vertex") is None
+    assert relevance.floor_for("a-model-nobody-measured@256/vertex") is None
     monkeypatch.setattr(settings, "retrieval_min_score", 0.4)
-    assert relevance.floor_for("gemini-embedding-001@256/vertex") == 0.4
+    assert relevance.floor_for("a-model-nobody-measured@256/vertex") == 0.4
 
 
 def test_two_passages_that_say_the_same_are_one():
