@@ -30,6 +30,7 @@ from app.core.runtime import Runtime
 from app.knowledge.samples import SAMPLE_QUESTIONS
 from app.knowledge.service import IndexNotReady, KnowledgeService
 from app.observability.masking import KnownIdentifiers
+from app.usage import meter
 
 TESTED = "ai_provider.tested"
 # Two people pressing the button, or one pressing it twice, is one test.
@@ -110,7 +111,8 @@ def configuration(runtime: Runtime) -> str:
 def _timed(check: Check, ask) -> object | None:
     started = time.perf_counter()
     try:
-        answer = ask()
+        with meter.counted_as(meter.PROVIDER_TEST):
+            answer = ask()
     except Exception as exc:  # whatever it is, the page says which kind
         check.status, check.category = FAILED, getattr(exc, "category", "provider_error")
         answer = None

@@ -27,10 +27,12 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import Future
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Callable, TypeVar
 
 from app.companion.providers.llm import ProviderFailed, ProviderNotConfigured
+from app.usage import meter
 
 log = logging.getLogger("veye.companion.google")
 
@@ -59,7 +61,8 @@ _MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{0,60}$")
 # US dollars for a million tokens, as published on 25 Nov 2026
 # (aistudio.google.com/docs/pricing, cloud.google.com/vertex-ai/pricing):
 # (from, input, output). Output includes the model's own thinking. For working
-# out what a test cost, never for a bill.
+# out about what something cost (the AI usage screen, a test), never for a bill.
+PRICES_READ = date(2026, 11, 25)
 NEW_YEAR = date(2027, 1, 1)
 PRICES: dict[str, tuple[tuple[date, float, float], ...]] = {
     "gemini-3.8-flash": ((date(2026, 9, 2), 0.75, 3.75), (NEW_YEAR, 1.50, 7.50)),
@@ -187,6 +190,30 @@ def estimated_cost(model: str, input_tokens: int | None, output_tokens: int | No
         return None
     dollars = ((input_tokens or 0) * price[0] + (output_tokens or 0) * price[1]) / 1_000_000
     return round(dollars * (REGIONAL if location in ("us", "eu") else 1.0), 8)
+
+
+def _tokens(value) -> int | None:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+@dataclass(frozen=True)
+class Used:
+    """What Google says one answer used. None is "did not say", never nothing."""
+    read: int | None = None
+    wrote: int | None = None        # the thinking is part of it, because it is billed
+    thinking: int | None = None
+
+
+def used_by(answer) -> Used:
+    """Read from the answer itself, whichever kind of model gave it."""
+    usage = getattr(answer, "usage_metadata", None)
+    if usage is not None:
+        thinking, written = _tokens(getattr(usage, "thoughts_token_count", None)), _tokens(getattr(usage, "candidates_token_count", None))
+        return Used(_tokens(getattr(usage, "prompt_token_count", None)),
+                    None if written is None and thinking is None else (written or 0) + (thinking or 0), thinking)
+    counted = [_tokens(getattr(getattr(item, "statistics", None), "token_count", None)) for item in getattr(answer, "embeddings", None) or []]
+    known = [count for count in counted if count is not None]
+    return Used(sum(known) if counted and len(known) == len(counted) else None)
 
 
 # ---- whose identity ------------------------------------------------------------------------
@@ -345,10 +372,19 @@ class GoogleBackend:
         return genai.Client(vertexai=True, project=self.project, location=self.location, credentials=credentials, **shared)
 
     # ---- a call ---------------------------------------------------------------
-    def call(self, send: Callable[[Any, int], T]) -> tuple[T, int]:
+    def call(self, send: Callable[[Any, int], T], *, answered: Callable[[T], bool] = lambda _: True) -> tuple[T, int]:
         """`send(client, timeout_ms)`, and how many times it took. Tried once
         more when Google says to and there is time, never longer than one
-        answer was allowed to take."""
+        answer was allowed to take.
+
+        Every use of a Google model comes through here, so this is where it is
+        counted: each time it was tried, before anything is made of what came
+        back. `answered` says whether that is an answer; one that was cut short
+        was paid for too."""
+        with meter.together():
+            return self._call(send, answered)
+
+    def _call(self, send: Callable[[Any, int], T], answered: Callable[[T], bool]) -> tuple[T, int]:
         until = self._clock() + self.timeout_seconds
         failure: GoogleCallFailed | ProviderNotConfigured | None = None
         for attempt in range(1, ATTEMPTS + 1):
@@ -362,7 +398,13 @@ class GoogleBackend:
                 failure = explain(exc, self)
             else:
                 self.last = "ok"
+                self.spent(used_by(answer), failed=not answered(answer))
                 return answer, attempt
+            if isinstance(failure, GoogleCallFailed):
+                # Google does not charge for an error. One that was still being
+                # written when we stopped waiting may be charged for.
+                known = None if isinstance(failure, TimedOut) else 0
+                meter.count(self.counted_under, self.model, input_tokens=known, output_tokens=known, cost_usd=known, failed=True)
             self.last = getattr(failure, "category", "provider_not_configured")
             if self._identity is not None and isinstance(failure, NotAuthenticated):
                 self._identity.forget()             # looked for again, not refused for good
@@ -376,18 +418,26 @@ class GoogleBackend:
         assert failure is not None
         raise failure
 
-    def spent(self, input_tokens: int | None, output_tokens: int | None) -> float | None:
-        """Count what a call used, and what it came to at the published price.
-        Not reported is not nothing: the total is then not known either."""
-        cost = None
-        if input_tokens is not None or output_tokens is not None:
-            cost = estimated_cost(self.model, input_tokens, output_tokens, location=self.location or "global")
+    def cost_of(self, used: Used) -> float | None:
+        """At the published price. Not reported is not nothing: what it came to
+        is then not known either."""
+        if used.read is None and used.wrote is None:
+            return None
+        return estimated_cost(self.model, used.read, used.wrote, location=self.location or "global")
+
+    def spent(self, used: Used, *, failed: bool = False) -> None:
+        """Count what a call used: for this process, and in the day's total."""
+        cost = self.cost_of(used)
         with self._lock:
             self.calls += 1
-            self.input_tokens += input_tokens or 0
-            self.output_tokens += output_tokens or 0
+            self.input_tokens += used.read or 0
+            self.output_tokens += used.wrote or 0
             self.estimated_cost_usd = None if cost is None or self.estimated_cost_usd is None else round(self.estimated_cost_usd + cost, 8)
-        return cost
+        meter.count(self.counted_under, self.model, input_tokens=used.read, output_tokens=used.wrote, cost_usd=cost, failed=failed)
+
+    @property
+    def counted_under(self) -> str:
+        return f"google-{self.kind}"
 
     # ---- what may be shown ----------------------------------------------------
     def describe(self) -> dict[str, object]:

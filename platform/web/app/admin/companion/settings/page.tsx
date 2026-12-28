@@ -82,7 +82,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="card">
-            <div className="card__head"><div><h2 className="card__title">What Companion says</h2></div></div>
+            <div className="card__head"><div><h2 className="card__title">What Companion says</h2><p className="t-support">What Sprout says when somebody may not be safe is under <Link href="/admin/settings?section=words">Settings, Safety and permission words</Link>.</p></div></div>
             <div className="card__body stack gap-5">
               {text("name", "Companion name", "Shown in the member chat header.", 1)}
               {text("welcome", "Opening message (first visit)", "The first thing a member reads when they open Companion.")}

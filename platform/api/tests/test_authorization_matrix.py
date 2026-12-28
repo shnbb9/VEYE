@@ -66,8 +66,12 @@ PUBLIC_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/settings/support"),
     # Which winter decoration the pages wear, if any. Nothing about anybody.
     ("GET", "/api/v1/settings/seasonal"),
+    # Whether the public forms carry the "are you human" check, and its public key.
+    ("GET", "/api/v1/human-check"),
     # The published Privacy Policy and Terms: public pages (policies/legal.py).
     ("GET", "/api/v1/legal/{page}"),
+    # The small print on the sign-up page, once it is published (words/signup.py).
+    ("GET", "/api/v1/words/signup"),
     # The public assessment scores before an account exists, and stores nothing.
     ("POST", "/api/v1/health-number/preview"),
     # Contact Us / Help / Join Beta from the public site.

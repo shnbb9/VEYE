@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from app.db.session import SessionLocal
 from app.food.models import FoodDiaryEntry
-from app.food_choices import catalog
 from app.main import app
 from tests.conftest import MEMBER_PASSWORD, sign_in, sign_up, verify_member_email
 
@@ -58,8 +57,8 @@ def test_a_figure_stored_before_the_switch_is_never_sent(member_client):
 
 # ---------------------------------------------------------------- row 24
 def test_the_download_carries_food_choices_and_sprout_conversations_as_the_member_saw_them(member_client):
-    saved = member_client.put("/api/v1/members/me/food-choices/selections",
-                              json={"sex": catalog.SEXES[0], "selections": {}, "write_ins": {}})
+    saved = member_client.put("/api/v1/members/me/food-choices/checklist",
+                              json={"selections": {"proteins": ["Fish"]}, "custom": {}, "gotit": {}})
     assert saved.status_code == 200, saved.text
     verify_member_email(member_client)  # Sprout writes for a proved address only (24 Dec 2026)
     sent = member_client.post("/api/v1/companion/messages", json={"message": "What is a good breakfast?"})
@@ -70,7 +69,7 @@ def test_the_download_carries_food_choices_and_sprout_conversations_as_the_membe
     assert rated.status_code == 200, rated.text
 
     export = member_client.get(EXPORT).json()
-    assert export["food_choices"]["selections"][0]["sex"] == catalog.SEXES[0]
+    assert export["food_choices"]["selections"][0]["checklist"]["selections"]["proteins"] == ["Fish"]
     assert "how_to_plans" in export["food_choices"]
     [conversation] = export["sprout_conversations"]
     said = conversation["messages"]

@@ -40,6 +40,7 @@ from app.companion.models import MemberPersonalTip
 from app.companion.policy import POLICY_VERSION, PolicyDecision
 from app.companion.providers.llm import DataClassification, LLMMessage, LLMRequest, classify_for, leaves_veye
 from app.sprout_permission.service import SproutPermissionService
+from app.usage import limits, meter
 
 log = logging.getLogger("veye.companion.tip")
 
@@ -188,7 +189,7 @@ class PersonalTipService:
 
         if self.limiter is not None and self.subject:
             refusal = self.limiter.check("personal_tip", subject=self.subject)
-            if refusal is not None:
+            if refusal is not None or limits.all_spent(self.db):
                 # Keep whatever they have rather than failing the dashboard
                 # over a nicety.
                 if row is not None and self._acceptable(row.text):
@@ -198,7 +199,8 @@ class PersonalTipService:
             self.limiter.record("personal_tip", subject=self.subject)
 
         self.db.commit()                                # no connection is held while a model is asked
-        text = self._write(context, classify_for(principal))
+        with meter.counted_as(meter.PERSONAL_TIP, member_id):
+            text = self._write(context, classify_for(principal))
         # Asked again after the model answered, and held until this is saved.
         if not permission.personalizes(member_id, hold=True):
             permission.forget_kept(member_id)

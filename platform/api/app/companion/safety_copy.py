@@ -1,9 +1,14 @@
 """What Sprout says when somebody may not be all right.
 
-Fixed words, not a model's and not a console setting. They never diagnose,
-never give an amount or first-aid instructions, never claim to be a clinician,
-never say anybody is watching, and never give a telephone number unless the
-country is known and the number has been checked.
+Fixed words, never a model's. They never diagnose, never give an amount or
+first-aid instructions, never claim to be a clinician, never say anybody is
+watching, and never give a telephone number unless the country is known and the
+number has been checked.
+
+These are the words Veye was built with. An administrator may publish others
+(owner, 28 Dec 2026: Settings -> Safety and permission words); `app/words`
+checks them against the same rules and hands them over as `SafetyWords`. Which
+text is said, and who is told, is decided here and in `service.py`, never there.
 
 ENGINEERING DRAFT, pending Cara's clinical and legal approval, like the decision
 about who is told and how (see `distress.hand_over` and the escalation email).
@@ -11,6 +16,10 @@ Bump SAFETY_COPY_VERSION with any change: it is stored with every reply.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from app.companion.distress import (
     CHECK_IN,
@@ -134,27 +143,66 @@ UNSURE_LINE = ("If any of that was about not feeling safe, or about someone who 
 MEDICAL_CARE = "If you feel unwell now, please contact a doctor or your local emergency services."
 
 
-def urgent_words(assessment: Assessment, *, marked: bool, country: str | None = None) -> str:
+# ---- every text by name ---------------------------------------------------------------
+# The names the console and the published words use. The words are the ones above.
+
+BUILT_IN: Mapping[str, str] = MappingProxyType({
+    "imminent_self": _SELF_WORDS[IMMINENT], "self_harm_self": _SELF_WORDS[SELF_HARM], "check_in_self": _SELF_WORDS[CHECK_IN],
+    "medical_self": _SELF_WORDS[MEDICAL],
+    "imminent_other": _OTHER_WORDS[IMMINENT], "self_harm_other": _OTHER_WORDS[SELF_HARM], "medical_other": _OTHER_WORDS[MEDICAL],
+    "harming": _HARMING_WORDS, "harmed": _HARMED_WORDS, "past": _PAST_WORDS,
+    "information": _INFORMATION, "medical_information": _MEDICAL_INFORMATION,
+    "hurt_too": _HURT_TOO, "program": PROGRAM, "marked": MARKED, "not_watched": NOT_WATCHED,
+    "unsure_question": UNSURE_QUESTION, "unsure_line": UNSURE_LINE,
+    "steadier": STEADIER, "still_here": STILL_HERE, "still_here_after": STILL_HERE_AFTER, "medical_care": MEDICAL_CARE,
+    "distress": DISTRESS_WORDS, "grief": GRIEF_WORDS, "ask_the_team": ASK_THE_TEAM, "support": SUPPORT,
+    "acknowledge_anxious": ACKNOWLEDGE["anxious"], "acknowledge_sad": ACKNOWLEDGE["sad"],
+    "acknowledge_frustrated": ACKNOWLEDGE["frustrated"], "acknowledge_stressed": ACKNOWLEDGE["stressed"],
+})
+
+
+@dataclass(frozen=True)
+class SafetyWords:
+    """One complete set of the texts, and the version kept with every reply."""
+
+    texts: Mapping[str, str] = field(default_factory=lambda: BUILT_IN)
+    version: str = SAFETY_COPY_VERSION
+
+    def __getitem__(self, key: str) -> str:
+        # A text that is not in the set is said in the words Veye was built with.
+        return self.texts.get(key) or BUILT_IN[key]
+
+    def acknowledge(self, feeling: str | None) -> str:
+        return self[f"acknowledge_{feeling}"] if feeling in ACKNOWLEDGE else ""
+
+
+BUILT = SafetyWords()
+
+
+def text_for(assessment: Assessment) -> str:
+    """Which text somebody who may not be safe is answered with. The choice is
+    made here, whatever the words say."""
+    if assessment.harming:
+        return "harming"
+    if assessment.harmed:
+        return "harmed"
+    if assessment.about == UNCLEAR:
+        return "medical_information" if assessment.level == MEDICAL else "information"
+    if assessment.past:
+        return "past"
+    if assessment.about == OTHER:
+        return {IMMINENT: "imminent_other", SELF_HARM: "self_harm_other", CHECK_IN: "self_harm_other", MEDICAL: "medical_other"}[assessment.level]
+    assert assessment.about == SELF
+    return {IMMINENT: "imminent_self", SELF_HARM: "self_harm_self", CHECK_IN: "check_in_self", MEDICAL: "medical_self"}[assessment.level]
+
+
+def urgent_words(assessment: Assessment, *, marked: bool, country: str | None = None, words: SafetyWords = BUILT) -> str:
     """The reply when somebody may not be safe. `marked` says whether the
     conversation really was marked for the team: the words claim nothing else."""
-    if assessment.harming:
-        words = _HARMING_WORDS
-    elif assessment.harmed:
-        words = _HARMED_WORDS
-    elif assessment.about == UNCLEAR:
-        words = _MEDICAL_INFORMATION if assessment.level == MEDICAL else _INFORMATION
-    elif assessment.past:
-        words = _PAST_WORDS
-    elif assessment.about == OTHER:
-        words = _OTHER_WORDS[assessment.level]
-    else:
-        assert assessment.about == SELF
-        words = _SELF_WORDS[assessment.level]
-    return " ".join(part for part in (words, _HURT_TOO if assessment.hurt else "", resources_for(country), PROGRAM, MARKED if marked else "") if part)
+    return " ".join(part for part in (words[text_for(assessment)], words["hurt_too"] if assessment.hurt else "", resources_for(country),
+                                      words["program"], words["marked"] if marked else "") if part)
 
 
-def distress_words(assessment: Assessment) -> str:
+def distress_words(assessment: Assessment, *, words: SafetyWords = BUILT) -> str:
     """Heavy, with no sign of danger, and not handed to anybody."""
-    if assessment.about == OTHER:
-        return f"{GRIEF_WORDS} {ASK_THE_TEAM}"
-    return f"{DISTRESS_WORDS} {ASK_THE_TEAM}"
+    return f"{words['grief' if assessment.about == OTHER else 'distress']} {words['ask_the_team']}"

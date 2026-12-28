@@ -1,5 +1,6 @@
 import { apiJson, postJson } from "@/lib/api";
 import { toApiAnswers, type Answers, type HealthResult } from "@/lib/health-number";
+import type { HumanHeaders } from "@/lib/human-check";
 
 /* A visitor's saved result before sign-up (architecture V2 §2). Tokens are
    capabilities: they travel in request bodies, never in a URL the browser
@@ -32,19 +33,20 @@ export type CaptureResponse = {
 
 export const getSavingPolicy = () => apiJson<SavingPolicy>("/api/v1/prospects/policy");
 
-export function captureAssessment(input: { email: string; answers: Answers; notice: CaptureNotice; idempotencyKey: string }) {
+export function captureAssessment(input: { email: string; answers: Answers; notice: CaptureNotice; idempotencyKey: string }, human?: HumanHeaders) {
   return postJson<CaptureResponse>("/api/v1/prospects/assessment", {
     email: input.email,
     answers: toApiAnswers(input.answers),
     consent: { agreed: true, notice_version: input.notice.version, notice_hash: input.notice.hash },
     idempotency_key: input.idempotencyKey,
-  });
+  }, "POST", undefined, human);
 }
 
 export const savedResultStatus = (token: string) => postJson<SavedStatus>("/api/v1/prospects/status", { token });
 export const confirmSavedResult = (token: string) => postJson<SavedStatus>("/api/v1/prospects/confirm", { token });
 export const eraseSavedResult = (token: string) => postJson<{ erased: boolean; message: string }>("/api/v1/prospects/erase", { token });
-export const recoverSavedResult = (email: string) => postJson<{ accepted: boolean; message: string }>("/api/v1/prospects/recover", { email });
+export const recoverSavedResult = (email: string, human?: HumanHeaders) =>
+  postJson<{ accepted: boolean; message: string }>("/api/v1/prospects/recover", { email }, "POST", undefined, human);
 export const claimSavedResult = (token: string) =>
   postJson<{ attempt_id: string; deduplicated: boolean; already_claimed: boolean }>("/api/v1/members/me/saved-results/claim", { token });
 

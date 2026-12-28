@@ -2,9 +2,11 @@
 
 "Is pasta bad for me?" used to be met with "look in Food Choices", though the
 approved list says exactly where pasta stands (live run, 28 Dec 2026). The
-lists are food_choices/checklist.py, the only copy, and nothing is added to
-them here: a food that is not on them has no rating, and Sprout says so. No
-portion and no amount goes with a food, because Sprout never gives one.
+lists are the client's: the four checklists members see (checklist.py), and
+the foods that only her fuller list has (catalog.py: oatmeal, barley, okra...).
+Where both have a food they agree, and a test holds them to it. Nothing is
+added here: a food on neither has no rating, and Sprout says so. No portion and
+no amount goes with a food, because Sprout never gives one.
 """
 
 from __future__ import annotations
@@ -13,11 +15,13 @@ import re
 from functools import lru_cache
 
 from app.companion.distress import normalise
+from app.food_choices import catalog
 from app.food_choices.checklist import CATEGORIES
 
 MOST_NAMED = 6
 # What a food is made from that somebody with an allergy would want to know.
-_MADE_FROM = {"Tahini": "It is made from sesame seeds; some people with a nut allergy react to sesame.", "Hummus": "It has sesame (tahini) in it."}
+_MADE_FROM = {"Tahini": "It is made from sesame seeds; some people with a nut allergy react to sesame.", "Hummus": "It has sesame (tahini) in it.",
+              "Slow cooked oatmeal": "That is slow cooked oatmeal; instant oats have no rating."}
 STANDS = {"best": "rated Best", "fair": "rated Fair", "poor": "rated Limit", "avoid": "one to avoid"}
 # The two carbohydrate portals are named for where their foods stand.
 PORTAL_STANDS = {"favorable_carbs": "favorable", "unfavorable_carbs": "unfavorable, to eat in moderation"}
@@ -28,7 +32,17 @@ _JOINED: dict[str, tuple[str, ...]] = {
     "Soy burgers/dogs/sausage": ("soy burger", "soy dog", "soy sausage"),
     "Pork/beef bacon": ("bacon", "pork bacon", "beef bacon"),
     "Chicken/turkey dark meat": ("dark meat", "chicken thigh", "chicken leg", "turkey leg"),
-    "Green/wax beans": ("green bean", "wax bean", "string bean"),
+    "Green/wax beans": ("green bean", "wax bean", "waxed bean", "string bean"),
+}
+# Foods of the fuller list that the checklists do not have, by her name for
+# them, and how they are said. A test finds any that is missing here.
+_ONLY_IN_FULL: dict[str, tuple[str, ...]] = {
+    "Leeks": ("leek",), "Okra": ("okra",), "Sauerkraut": ("sauerkraut",),
+    "Collard greens": ("collard green", "collards"), "Radishes": ("radish",), "Swiss chard": ("swiss chard", "chard"), "Turnips": ("turnip",),
+    "Yellow (summer) squash": ("yellow squash", "summer squash"), "Barley": ("barley",),
+    "Slow cooked oatmeal": ("slow cooked oatmeal", "slow cooked oats", "steel cut oats", "oatmeal", "oats", "porridge"),
+    "Lemon": ("lemon",), "Lime": ("lime",), "Cornstarch": ("cornstarch", "corn starch"),
+    "Fruit cocktail": ("fruit cocktail",), "Corned beef (lean)": ("corned beef",),
 }
 # What people call a food that the list names differently.
 _ALSO: dict[str, tuple[str, ...]] = {
@@ -46,7 +60,7 @@ _ALSO: dict[str, tuple[str, ...]] = {
 # Words of eating that are no food of the list's: the talk is about food all
 # the same, with no rating to give.
 _EATING = re.compile(r"(?<![a-z])(?:starving|starved|famished|peckish|crav\w+|munchies|appetite|pizza|burgers?|sandwich(?:es)?|salads?|soups?|chocolate|coffee|"
-                     r"tea|yog(?:h)?urt|milk|cheese|smoothies?|desserts?|ice cream|kombucha|sushi|oats|oatmeal|porridge|shrimp|prawns?|seafood|curry|tacos?|burritos?|ramen|seeds?|herbs?|"
+                     r"tea|yog(?:h)?urt|milk|cheese|smoothies?|desserts?|ice cream|kombucha|sushi|shrimp|prawns?|seafood|curry|tacos?|burritos?|ramen|seeds?|herbs?|"
                      r"takeaway|takeout|drinks?|sugar|nuts?|vegan|vegetarian|cooking|"
                      r"cenar?|desayun\w+|almuerzo|almorzar|comida|comer|merienda|hambre|manger|d[iî]ner|repas|d[eé]jeuner|faim)(?![a-z])")
 # "Fish oil" is a supplement; the others are not the food whose name they carry.
@@ -73,6 +87,12 @@ def _either_number(word: str) -> str:
     return re.escape(word[:-1]) + "s?" if word.endswith("s") and not word.endswith("ss") else one + "(?:s|es)?"
 
 
+def _stands_in_full(food: catalog.FoodItem) -> str:
+    if food.group == catalog.CARBOHYDRATE:
+        return PORTAL_STANDS["favorable_carbs" if food.favorable else "unfavorable_carbs"]
+    return STANDS["best" if food.tier.endswith("best") and not food.tier.startswith("second") else "poor" if food.tier == "poor" else "fair"]
+
+
 @lru_cache(maxsize=1)
 def _table() -> tuple[tuple[re.Pattern[str], tuple[tuple[str, str, str], ...]], ...]:
     """(how it is said, what the list has by that name), longest first, so that
@@ -84,6 +104,11 @@ def _table() -> tuple[tuple[re.Pattern[str], tuple[tuple[str, str, str], ...]], 
             for item in group.items:
                 for word in dict.fromkeys((*_said(item), *_ALSO.get(item, ()))):
                     rows.setdefault(word, []).append((item, PORTAL_STANDS.get(category.key) or STANDS[group.tier], category.label))
+    for name, words in _ONLY_IN_FULL.items():
+        food = catalog.find(name)
+        assert food is not None, name
+        for word in words:
+            rows.setdefault(word, []).append((name, _stands_in_full(food), catalog.TIER_LABELS[food.group][food.tier]))
     return tuple((re.compile(rf"(?<![a-z]){_either_number(word)}(?![a-z])"), tuple(rows[word])) for word in sorted(rows, key=lambda word: -len(word)))
 
 
@@ -112,6 +137,8 @@ def prompt_lines(text: str) -> list[str]:
              for item, stands, label in named(text)]
     for category in CATEGORIES:
         good = [_plain(item) for group in category.groups if category.key == "favorable_carbs" or group.tier == "best" for item in group.items]
+        if category.key == "favorable_carbs":
+            good += [_plain(name) for name in _ONLY_IN_FULL if (food := catalog.find(name)) is not None and food.favorable]
         if good:
             lines.append(f"- Good choices, {category.label}: {', '.join(good)}.")
     # Always there: without it carrots were offered as a good snack.

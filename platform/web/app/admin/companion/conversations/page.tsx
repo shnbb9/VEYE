@@ -154,7 +154,7 @@ function Conversations() {
                     {message.role === "sprout" && (
                       <div className="msg__sources">
                         {message.sources.length > 0 && <>Sources · {message.sources.length}: {message.sources.map((s) => `${s.title} v${s.source_version}`).join(", ")} · </>}
-                        {message.provider ? `${message.provider}${message.model ? ` · ${message.model}` : ""} · ${message.latency_ms ?? 0} ms · safety ${message.safety_result ?? "—"}` : "no model call"}
+                        {message.provider ? `${message.provider}${message.model ? ` · ${message.model}` : ""} · ${message.latency_ms ?? 0} ms · safety ${message.safety_result ?? "—"}` : `no model call${message.safety_result ? ` · fixed words ${message.safety_result}` : ""}`}
                         {message.feedback && <> · feedback: {message.feedback.rating.replace("_", " ")}{message.feedback.reason ? ` (${message.feedback.reason})` : ""}</>}
                       </div>
                     )}

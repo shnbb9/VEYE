@@ -290,6 +290,7 @@ def test_the_clients_own_documents_never_leave_through_an_api_key():
 
 
 def test_whose_passages_they_are_is_said_by_the_source_and_survives_the_privacy_filter():
+    from dataclasses import replace
     from types import SimpleNamespace
 
     from app.companion.context import MemberContext
@@ -489,3 +490,20 @@ def test_the_staging_runtime_builds_sprout_on_the_developer_key_and_production_c
     monkeypatch.setenv("K_SERVICE", "veye-staging")
     off = build_sprout_llm(Settings(**{**hosted, "sprout_staging_developer_key": False}))
     assert not isinstance(off, GeminiLLMProvider)
+
+
+def test_a_prompt_that_says_there_is_no_member_context_carries_none():
+    """The console's own end-to-end check asks as nobody. The line that says
+    there is nothing was read as something, so the check failed on Vertex while
+    everything worked (staging, 29 Dec 2026)."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app.companion.context import MemberContext
+    from app.companion.prompt import PromptBuilder
+    from app.companion.providers.gemini import carries_member_data
+
+    built = PromptBuilder().build(decision=SimpleNamespace(category="help", policy_version="1"), passages=[], context=MemberContext(scopes=()),
+                                  history=[], message="What is a Health Number?", classification=DataClassification.GENERAL)
+    assert not carries_member_data(built)
+    assert carries_member_data(replace(built, system=built.system + "- Health Number: 4.0 (December 2026)\n"))

@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
 
+from app.usage import meter
+
 
 class DataClassification(str, Enum):
     """What kind of person's data this prompt carries.
@@ -148,6 +150,10 @@ class ClientContentNotAllowed(ProviderNotConfigured):
     category = "client_content_not_allowed"
 
 
+# What a prompt says where a member's own summaries would be, when there are none.
+NO_MEMBER_CONTEXT = "(no member context permitted for this topic)"
+
+
 def carries_passages(request: LLMRequest) -> bool:
     """Is there a passage of approved knowledge in this prompt? Read from the
     prompt, for a caller that did not say whose the passages are."""
@@ -212,6 +218,9 @@ class MockLLMProvider:
     def complete(self, request: LLMRequest) -> LLMResponse:
         started = time.perf_counter()
         self.requests.append(request)
+        # Counted, so that the usage screen can be tried without a model. It
+        # read nothing and cost nothing.
+        meter.count(self.name, self.model, input_tokens=0, output_tokens=0, cost_usd=0.0)
         if len(self.requests) > self.KEEP_REQUESTS:
             del self.requests[: len(self.requests) - self.KEEP_REQUESTS]
         user_turn = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
@@ -267,12 +276,18 @@ class GroqLLMProvider:
         started = time.perf_counter()
         messages = [{"role": "system", "content": request.system}]
         messages += [{"role": m.role, "content": m.content} for m in request.messages]
-        completion = self._client.chat.completions.create(
-            model=self.model, messages=messages,  # type: ignore[arg-type]  # plain role and content, as the SDK takes them
-            max_tokens=request.max_tokens, temperature=request.temperature,
-        )
-        choice = completion.choices[0]
+        try:
+            completion = self._client.chat.completions.create(
+                model=self.model, messages=messages,  # type: ignore[arg-type]  # plain role and content, as the SDK takes them
+                max_tokens=request.max_tokens, temperature=request.temperature,
+            )
+        except Exception:
+            meter.count(self.name, self.model, input_tokens=None, output_tokens=None, cost_usd=None, failed=True)
+            raise
         usage = getattr(completion, "usage", None)
+        # VEYE holds no prices of Groq's, so what it cost is not known.
+        meter.count(self.name, self.model, input_tokens=getattr(usage, "prompt_tokens", None), output_tokens=getattr(usage, "completion_tokens", None), cost_usd=None)
+        choice = completion.choices[0]
         return LLMResponse(
             text=(choice.message.content or "").strip(), provider=self.name, model=getattr(completion, "model", self.model),
             input_tokens=getattr(usage, "prompt_tokens", None), output_tokens=getattr(usage, "completion_tokens", None),

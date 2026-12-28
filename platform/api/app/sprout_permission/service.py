@@ -26,7 +26,7 @@ from app.sprout_permission.models import (
     MemberSproutPermission,
     MemberSproutPermissionEvent,
 )
-from app.sprout_permission.terms import SproutTerms
+from app.sprout_permission.terms import SproutTerms, agreed_scopes
 
 
 class SproutPermissionService:
@@ -61,6 +61,13 @@ class SproutPermissionService:
         if hold:
             query = query.with_for_update(read=True, of=MemberSproutPermission)
         return query.scalar() == STATE_ON
+
+    def agreed_to(self, member_id: UUID) -> frozenset[str]:
+        """The summaries this member agreed Sprout may use, by the words they
+        said yes to. Read now, like the choice itself."""
+        label = (self.db.query(MemberSproutPermission.policy_version)
+                 .filter(MemberSproutPermission.member_id == member_id, MemberSproutPermission.state == STATE_ON).scalar())
+        return agreed_scopes(label) if label is not None else frozenset()
 
     # ---- transitions ---------------------------------------------------------
     def grant(self, member_id: UUID, *, by_user_id: UUID, by_name: str, terms: SproutTerms) -> MemberSproutPermission:

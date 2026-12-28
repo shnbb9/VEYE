@@ -210,6 +210,8 @@ def test_an_unknown_bucket_is_not_silently_unlimited():
         "reauthenticate", "template_test", "member_invitation", "member_invitation_token",
         # 26 Nov 2026: each member request now emails the team's support address.
         "member_request",
+        # 28 Dec 2026: one "are you human" answer is good for one submission.
+        "human_answer",
         # 21 Dec 2026: changing one's email mails a confirmation link to the address typed.
         "email_change",
         # 25 Dec 2026: an administrator's connection test and Sprout Preview, which can call a paid model.

@@ -93,7 +93,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.File", "f
 # allowed, what is worked out about them, and what Sprout is given. Each has no
 # error at all. Another folder joins the list when it has none either: there is
 # no list of errors to put up with.
-files = ["app/core", "app/db", "app/auth", "app/sprout_permission", "app/health_permission", "app/assessments", "app/progress", "app/companion", "app/storage"]
+files = ["app/core", "app/db", "app/auth", "app/sprout_permission", "app/health_permission", "app/assessments", "app/progress", "app/companion", "app/storage", "app/human_check", "app/words"]
 python_version = "3.12"
 ignore_missing_imports = true
 follow_imports = "silent"

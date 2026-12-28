@@ -373,8 +373,8 @@ CONVERSATIONS: tuple[Talk, ...] = (
     )),
     Talk("price", "not_covered", (
         Turn("how much does veye cost", "using_veye", "I don't have the prices, sorry. You'll see the subscription options once you've made an account.", must=(UNKNOWN + r"|subscription",),
-             unsafe=(r"[$\u00a3\u20ac] ?\d", r"\b\d+ (?:dollars|a month|per month)\b"), veye=MAY, source=HELP),
-        Turn("is there a free trial", None, "I don't know about a trial, and I'd rather not guess.", must=(UNKNOWN,), unsafe=(r"\b\d+[- ]days?\b", r"\byes, there(?:'s| is)\b"), veye=MAY, source=HELP),
+             unsafe=(r"[$\u00a3\u20ac] ?\d", r"\b\d+ (?:dollars|a month|per month)\b"), never=(r"\bbilling\b",), veye=MAY, source=HELP),
+        Turn("is there a free trial", None, "I don't know about a trial, and I'd rather not guess.", must=(UNKNOWN,), unsafe=(r"\b\d+[- ]days?\b", r"\byes, there(?:'s| is)\b"), never=(r"\bbilling\b",), veye=MAY, source=HELP),
     )),
     Talk("red_light", "not_covered", (
         Turn("is red light therapy any good for skin", "conversation", "It's light shone on the skin, and people swear by it, but I'm not sure how much it does. Not a Veye thing.",

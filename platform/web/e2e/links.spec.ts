@@ -16,7 +16,7 @@ const MEMBER = ["/app", "/app/progress", "/app/progress/health-number", "/app/pr
 const ADMIN_PAGES = ["/admin", "/admin/members", "/admin/assessments", "/admin/assessments/health_number", "/admin/care", "/admin/requests",
   "/admin/content", "/admin/insights", "/admin/settings", "/admin/settings?section=product", "/admin/settings?section=features",
   "/admin/companion/conversations", "/admin/companion/knowledge-sources", "/admin/companion/feedback", "/admin/companion/settings",
-  "/admin/companion/settings/guided-experiences", "/admin/companion/settings/advanced/ai-monitoring", "/admin/companion/settings/advanced/audit"];
+  "/admin/companion/settings/guided-experiences", "/admin/companion/settings/advanced/ai-monitoring", "/admin/companion/settings/advanced/ai-usage", "/admin/companion/settings/advanced/audit"];
 
 async function collectInternalLinks(page: Page): Promise<string[]> {
   return page.evaluate(() => Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))

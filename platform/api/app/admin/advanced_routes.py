@@ -364,7 +364,7 @@ def preview(payload: PreviewIn, request: Request, principal: CurrentPrincipal = 
 # Settings; Sprout's own actions are also shown on their own under Companion).
 AUDIT_AREAS: dict[str, tuple[str, ...]] = {
     "companion": ("knowledge_source.", "knowledge_document.", "conversation.", "feedback.", "guided_flow.", "sprout.",
-                  "daily_tip.", "ai_trace_retention.", "conversation_retention."),
+                  "daily_tip.", "ai_trace_retention.", "conversation_retention.", "ai_usage."),
     "members": ("member.", "member_account.", "member_invitation.", "health.", "health_permission.", "prospect.", "erasure.", "account."),
     "content": ("content.", "care.", "fitness."),
     "requests": ("requests.",),

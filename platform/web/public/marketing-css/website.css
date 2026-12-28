@@ -201,7 +201,6 @@ body.site {
 
 /* ---------------- As seen in ---------------- */
 .press { background: var(--w-bg); padding: 24px 0; overflow: hidden; }
-.press__img { display: block; width: 100%; max-width: 1440px; margin: 0 auto; }
 
 /* ---------------- How it works ---------------- */
 .howto { background: var(--w-howto-bg); padding: 116px 0 96px; position: relative; overflow: hidden; }

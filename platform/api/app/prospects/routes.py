@@ -27,6 +27,7 @@ from app.auth.schemas import EmailAddress
 from app.core.rate_limit import RateLimiter, client_address
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import SessionLocal, get_db
+from app.human_check.guard import answer_from, confirm_person
 from app.jobs.runner import latest_run, run_job
 from app.members.models import Member
 from app.notifications import templates
@@ -279,9 +280,11 @@ def saving_policy(db: Session = Depends(get_db), runtime: Runtime = Depends(get_
 @public_router.post("/assessment", response_model=CaptureOut, status_code=status.HTTP_201_CREATED)
 def capture(payload: CaptureIn, request: Request, db: Session = Depends(get_db),
             runtime: Runtime = Depends(get_runtime)) -> CaptureOut:
+    human = answer_from(request, db, runtime)
     # Unlimited, this is a way to make Veye email strangers.
     limiter = RateLimiter(db, runtime.settings)
     limiter.enforce("prospect_capture", subject=f"ip:{client_address(request)}")
+    confirm_person(human, db, runtime)
     # ...and per address typed (hashed, as recovery does), so one mailbox is
     # not sent a confirmation from every caller there is.
     address_key = hashlib.sha256(str(payload.email).strip().lower().encode()).hexdigest()[:32]
@@ -370,8 +373,10 @@ def recover(payload: RecoverIn, request: Request, db: Session = Depends(get_db),
     """From another device: email new links to the address's live records.
     Same answer either way, and limited per caller AND per address (hashed,
     so the limiter does not become a list of probed addresses)."""
+    human = answer_from(request, db, runtime)
     limiter = RateLimiter(db, runtime.settings)
     limiter.enforce("prospect_recover", subject=f"ip:{client_address(request)}")
+    confirm_person(human, db, runtime)
     address_key = hashlib.sha256(str(payload.email).strip().lower().encode()).hexdigest()[:32]
     limiter.enforce("prospect_recover_address", subject=f"addr:{address_key}")
     service = _service(db, runtime)

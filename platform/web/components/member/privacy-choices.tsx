@@ -5,6 +5,7 @@ import { Fold } from "@/components/motion";
 import { useEffect, useState } from "react";
 import { ask } from "@/components/confirm-dialog";
 import { useToast } from "@/components/member/member-chrome";
+import { SproutTermsText, WordsText } from "@/components/member/permission-terms";
 import { resendVerification } from "@/lib/auth-api";
 import {
   getHealthPermission, getSproutPermission, revokeHealthPermission, turnOffSprout, turnOnSprout,
@@ -108,6 +109,11 @@ function TeamSharing() {
           )}
 
           <div className="choice__actions">
+            {permission.asked_again && (
+              <Link className="settings-save" href="/app/sharing-request" data-testid="health-sharing-read-again">
+                Read the new words <span aria-hidden="true">&rarr;</span>
+              </Link>
+            )}
             {!sharing && (
               <Link className="settings-save" href={reviewHref} data-testid="health-sharing-review">
                 {asked ? "Review the request" : "Review and decide"} <span aria-hidden="true">&rarr;</span>
@@ -207,11 +213,12 @@ function SproutPersonalization() {
           )}
           {older && (
             <p className="settings-help" data-testid="sprout-older-terms">
-              You agreed to an earlier version of these words. Sprout keeps to what you agreed to then. The new version also
-              covers your Health Assessment and Simple Quiz: see what Sprout uses, and agree again if you want those included.
+              {permission.adds?.length === 0
+                ? "The words about what Sprout uses have changed since you agreed to them. Sprout keeps to what you agreed to until you have read the new ones and agreed again: see what Sprout uses."
+                : "You agreed to an earlier version of these words. Sprout keeps to what you agreed to then. The new version also covers your Health Assessment and Simple Quiz: see what Sprout uses, and agree again if you want those included."}
             </p>
           )}
-          <p className="settings-help">{terms.separate}</p>
+          <WordsText className="settings-help" html={terms.html?.separate} text={terms.separate} />
 
           <div className="choice__actions">
             <button className={on ? "settings-outline" : "settings-save"} type="button" aria-expanded={open} aria-controls="sproutTerms"
@@ -227,17 +234,7 @@ function SproutPersonalization() {
           </div>
 
           <Fold className="choice__panel" id="sproutTerms" open={open} data-testid="sprout-terms">
-            <h4>Why</h4>
-            <p>{terms.purpose} <b>{terms.recipient}</b></p>
-            <h4>{on ? "What Sprout uses" : "What Sprout would use"}</h4>
-            <ul>{terms.information.map((item) => <li key={item}>{item}</li>)}</ul>
-            <p>{terms.never}</p>
-            <h4>An outside AI company</h4>
-            <p>{terms.outside_ai}</p>
-            <h4>For how long</h4>
-            <p>{terms.expiry_rule} {terms.withdrawal}</p>
-            <h4>When it is off</h4>
-            <p>{terms.without}</p>
+            <SproutTermsText terms={terms} on={on} />
             <p className="choice__meta">Version {terms.version} ({terms.label})</p>
             {older && permission.email_verified && (
               <div className="consent__choices" role="group" aria-label="Your choice">

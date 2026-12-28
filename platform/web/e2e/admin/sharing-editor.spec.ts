@@ -191,24 +191,24 @@ test.describe("health sharing settings in the browser", () => {
       await page.getByTestId("sharing-allow").click();
       await expect(page.getByTestId("sharing-request-decided")).toContainText("Shared with the Veye team");
 
-      // The console changes why the records are shared.
+      // The console changes why the records are shared, on the one screen for
+      // words of this weight (owner, 28 Dec 2026). Settings leads there.
       await open(admin, "/admin/settings?section=product");
-      const terms = admin.getByTestId("sharing-terms");
-      await terms.getByTestId("terms-purpose").fill(`${original.terms.value.purpose} (e2e change ${Date.now().toString(36)})`);
-      await terms.getByTestId("terms-preview").click();
-      await expect(terms.getByTestId("terms-preview-panel")).toContainText("Material change");
-      await terms.getByTestId("terms-save").click();
-      await expect(terms.getByTestId("terms-note")).toContainText("Draft saved");
-      // Preview again after saving, so the publish step knows it is material.
-      await terms.getByTestId("terms-preview").click();
-      await expect(terms.getByTestId("terms-preview-panel")).toContainText("Material change");
-      const published = admin.waitForResponse((r) => r.url().endsWith(`${SETTINGS}/terms/publish`));
-      await terms.getByTestId("terms-publish").click();
+      await admin.getByTestId("sharing-terms-open").click();
+      const words = admin.getByTestId("words-editor");
+      const purpose = `${original.terms.value.purpose} (e2e change ${Date.now().toString(36)})`;
+      await words.getByTestId("words-purpose").fill(purpose);
+      await expect(words.getByTestId("words-preview")).toContainText(purpose);
+      await expect(words.getByTestId("words-members-asked")).toContainText("asked to read the new words");
+      await expect(words.getByTestId("words-ready")).toContainText("can be published");
+      const published = admin.waitForResponse((r) => r.url().endsWith("/api/v1/admin/words/team_sharing/publish"));
+      await words.getByTestId("words-publish").click();
       const asked = await confirmDialog(admin);
-      const after = (await (await published).json()) as Settings;
-      expect(asked).toContain("This changes who receives the records or why");
-      expect(after.terms.version).toBe(original.terms.version + 1);
-      await expect(terms.getByTestId("terms-note")).toContainText(`Published as version ${after.terms.version}`);
+      expect((await published).status()).toBe(200);
+      expect(asked).toContain("said yes to the words in use");
+      const after = await adminApi<Settings>(admin, "GET", SETTINGS);
+      expect(after.terms.version).toBeGreaterThan(original.terms.version);
+      await expect(words.getByTestId("words-note")).toContainText("Published");
 
       // The member's decision stands, and Settings says it was made against earlier words.
       await open(page, "/app/settings");
@@ -218,6 +218,15 @@ test.describe("health sharing settings in the browser", () => {
       const history = page.getByTestId("health-sharing-history");
       await expect(history).toContainText("asked to see your results");
       await expect(history).toContainText("You started sharing your results");
+
+      // They are asked again, and agreeing is a decision of its own.
+      await page.getByTestId("health-sharing-read-again").click();
+      await expect(page.getByTestId("sharing-request-again")).toBeVisible();
+      await expect(page.getByTestId("sharing-request")).toContainText(purpose);
+      await page.getByTestId("sharing-agree-updated").click();
+      await expect(page.getByTestId("sharing-request-decided")).toContainText("Shared with the Veye team");
+      await open(page, "/app/settings");
+      await expect(page.getByTestId("health-sharing-older-terms")).toHaveCount(0);
     } finally {
       await restoreTerms(admin, original);
     }

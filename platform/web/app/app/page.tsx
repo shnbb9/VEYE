@@ -13,6 +13,7 @@ import { displayHealthNumber, prefersReducedMotion } from "@/lib/member-format";
 import { useToast } from "@/components/member/member-chrome";
 import { ContactUsDialog } from "@/components/member/contact-us-dialog";
 import { TrackerCards } from "@/components/member/tracker-cards";
+import { WordsToReadNotice } from "@/components/member/words-to-read";
 import { useSession } from "@/components/session";
 
 /* The approved Dashboard (build/dashboard.html, #view-dashboard): three fixed
@@ -119,6 +120,8 @@ export default function MemberDashboard() {
       <div className="welcome fade-in">
         <h1>{isNew ? "Welcome" : "Welcome back"}{firstName ? ` ${firstName}` : ""}</h1>
       </div>
+
+      <WordsToReadNotice />
 
       <div className="grid">
         {/* ============ COLUMN 1: HEALTH NUMBER ============ */}

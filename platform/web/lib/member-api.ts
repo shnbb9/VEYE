@@ -6,6 +6,7 @@ import type { Appearance } from "@/lib/appearance";
 import type { Account } from "@/lib/auth-api";
 import { apiJson, ME, postJson, SLOW_TIMEOUT_MS } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
+import type { HumanHeaders } from "@/lib/human-check";
 
 /* ---- profile ------------------------------------------------------------- */
 
@@ -139,8 +140,8 @@ export const myRequests = () => apiJson<MemberRequest[]>(`/api/v1/members/${ME}/
 // stays in RequestKind because requests already held are still read.
 export const sendMemberRequest = (input: { kind: Exclude<RequestKind, "join_beta">; subject?: string; message?: string; page?: string }) =>
   postJson<Submitted>(`/api/v1/members/${ME}/requests`, input);
-export const sendPublicRequest = (input: { kind: "contact_us" | "help_question"; name?: string; email?: string | null; subject?: string; message: string; page?: string }) =>
-  postJson<Submitted>("/api/v1/requests", input);
+export const sendPublicRequest = (input: { kind: "contact_us" | "help_question"; name?: string; email?: string | null; subject?: string; message: string; page?: string }, human?: HumanHeaders) =>
+  postJson<Submitted>("/api/v1/requests", input, "POST", undefined, human);
 
 /* ---- published content + support details --------------------------------- */
 
@@ -164,6 +165,8 @@ export type SharingTerms = {
   summary_html: string; summary_text: string; details_html: string;
   purpose: string; recipient: string; categories: string[]; companion_use: string;
   expiry_rule: string; withdrawal: string; not_covered: string; decline_effect: string;
+  /** The same texts with their formatting, when published words have any. */
+  html?: Partial<Record<"companion_use" | "withdrawal" | "not_covered" | "decline_effect", string>>;
 };
 export type HealthPermission = {
   state: "not_requested" | "requested" | "granted" | "declined" | "revoked";
@@ -171,6 +174,8 @@ export type HealthPermission = {
   shares_health_data: boolean;
   policy_version: string;
   current_policy_version: string;
+  /** Sharing, under words that have been changed since: asked to read the new ones. */
+  asked_again?: boolean;
   explanation: string;
   requested_at: string | null;
   requested_by_name: string;
@@ -197,6 +202,8 @@ export const revokeHealthPermission = () => postJson<HealthPermission>(`${PERMIS
 export type SproutTerms = {
   version: number; label: string; hash: string; title: string; purpose: string; recipient: string; information: string[];
   never: string; separate: string; outside_ai: string; withdrawal: string; without: string; expiry_rule: string;
+  /** The same texts with their formatting, when published words have any. */
+  html?: Partial<Record<"never" | "separate" | "outside_ai" | "withdrawal" | "without", string>>;
 };
 export type SproutPermissionEvent = { id: string; from_state: string; to_state: string; policy_version: string; terms_version: number | null; created_at: string };
 export type SproutPermission = {
@@ -210,6 +217,10 @@ export type SproutPermission = {
   email_verified: boolean;
   events: SproutPermissionEvent[];
   was_combined: boolean;
+  /** On, under words that have been changed since: asked to read the new ones. */
+  asked_again?: boolean;
+  /** What the words of now cover and theirs did not. */
+  adds?: string[];
 };
 const SPROUT = `/api/v1/members/${ME}/sprout-permission`;
 export const getSproutPermission = () => apiJson<SproutPermission>(SPROUT);
@@ -217,6 +228,10 @@ export const getSproutPermission = () => apiJson<SproutPermission>(SPROUT);
 export const turnOnSprout = (terms: SproutTerms) =>
   postJson<SproutPermission>(`${SPROUT}/grant`, { terms_version: terms.version, terms_hash: terms.hash });
 export const turnOffSprout = () => postJson<SproutPermission>(`${SPROUT}/revoke`, {});
+
+/** Permissions given under words that have been changed since. */
+export type WordsToRead = { key: "sprout_permission" | "team_sharing"; label: string };
+export const getWordsToRead = () => apiJson<{ items: WordsToRead[] }>("/api/v1/words/to-read");
 
 /* The dashboard's Personal tip: written by Sprout from the member's own
    summaries, cached per member, and regenerated only when their data moves.
@@ -259,70 +274,6 @@ const FOOD_CHECKLIST = `/api/v1/members/${ME}/food-choices/checklist`;
 export const getFoodChecklistCatalog = () => apiJson<FoodChecklistCatalog>(`${FOOD_CHECKLIST}/catalog`);
 export const getFoodChecklist = () => apiJson<FoodChecklist>(FOOD_CHECKLIST);
 export const saveFoodChecklist = (input: FoodChecklistInput) => postJson<FoodChecklist>(FOOD_CHECKLIST, input, "PUT");
-
-/* The HOW TO meal builder's lists and plan. Kept with its API, but not on the
-   member screen since 14 Nov 2026. Every tier, portion and rule comes from
-   the API, which reads them from one transcribed source (`app/food_choices/`). */
-
-export type FoodSex = "woman" | "man";
-export type FoodOccasion = "meal" | "snack";
-
-export type FoodChoiceItem = {
-  name: string;
-  tier: string;
-  tier_label: string;
-  /** The source's own wording, or null where it states no amount. */
-  portion: string | null;
-  favorable: boolean | null;
-  source_ref: string;
-};
-export type FoodChoiceTier = { tier: string; label: string; allowance: string | null; foods: FoodChoiceItem[] };
-export type FoodChoiceGroup = { group: "protein" | "carbohydrate" | "fat"; tiers: FoodChoiceTier[] };
-export type FoodChoiceCatalog = {
-  sex: FoodSex; source: string; groups: FoodChoiceGroup[]; notes: Record<string, string>;
-};
-
-export type FoodChoiceSelections = {
-  sex: string;
-  selections: Record<string, string[]>;
-  write_ins: Record<string, string[]>;
-  write_in_note: string;
-};
-export type FoodChoiceSelectionsInput = {
-  sex?: string;
-  selections?: Record<string, string[]>;
-  write_ins?: Record<string, string[]>;
-};
-
-export type HowToPrompt = {
-  step: string; text: string; answer: "time" | "choice" | "foods" | "none";
-  options: string[]; notes: string[]; recap: string[]; candidates: string[]; source_ref: string;
-};
-export type HowToOccasion = {
-  kind: FoodOccasion; at: string | null; at_label: string | null; confirmed: boolean;
-  proteins: string[]; carbohydrates: string[]; fats: string[];
-};
-export type HowToPlan = {
-  id: string; sex: FoodSex; step: string;
-  wake: string | null; wake_label: string | null;
-  bedtime: string | null; bedtime_label: string | null;
-  done_eating_reason: string; occasions: HowToOccasion[]; prompt: HowToPrompt; complete: boolean;
-};
-export type HowToAnswer = { time?: string; choice?: string; foods?: string[]; cooked?: boolean };
-
-const FOOD_CHOICES = `/api/v1/members/${ME}/food-choices`;
-
-export const getFoodCatalog = (sex: FoodSex, occasion: FoodOccasion = "meal") =>
-  apiJson<FoodChoiceCatalog>(`${FOOD_CHOICES}/catalog?sex=${sex}&occasion=${occasion}`);
-export const getFoodSelections = () => apiJson<FoodChoiceSelections>(`${FOOD_CHOICES}/selections`);
-export const saveFoodSelections = (input: FoodChoiceSelectionsInput) =>
-  postJson<FoodChoiceSelections>(`${FOOD_CHOICES}/selections`, input, "PUT");
-
-export const getHowToPlan = () => apiJson<HowToPlan | null>(`${FOOD_CHOICES}/how-to`);
-export const startHowToPlan = (sex: FoodSex) => postJson<HowToPlan>(`${FOOD_CHOICES}/how-to`, { sex });
-export const answerHowToPlan = (answer: HowToAnswer) =>
-  postJson<HowToPlan>(`${FOOD_CHOICES}/how-to/answer`, answer);
-export const discardHowToPlan = () => apiJson<void>(`${FOOD_CHOICES}/how-to`, { method: "DELETE" });
 
 /* ---- the Fitness library (15 Nov 2026) ----------------------------------- */
 /* Videos the console adds per goal: one main video, the rest nine to a page.

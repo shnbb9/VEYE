@@ -9,7 +9,7 @@ import { adminSignIn, expectAdminHome, open, sendAs, signUpMember } from "./fixt
 const SIZES = [[320, 568], [360, 740], [390, 844], [414, 896], [768, 1024], [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080], [844, 390]] as const;
 const ADMIN_PAGES = ["/admin/companion/knowledge-sources", "/admin/companion/settings", "/admin/companion/settings/guided-experiences",
   "/admin/companion/settings/advanced/preview", "/admin/companion/settings/advanced/provider-status",
-  "/admin/companion/settings/advanced/retrieval-diagnostics", "/admin/companion/settings/advanced/ai-monitoring"];
+  "/admin/companion/settings/advanced/retrieval-diagnostics", "/admin/companion/settings/advanced/ai-monitoring", "/admin/companion/settings/advanced/ai-usage"];
 
 /** What is past the edge at this size, by name: the page itself, if it scrolls
  *  sideways, with what makes it, and any control in `scope` outside the window.

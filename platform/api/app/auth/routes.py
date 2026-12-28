@@ -42,6 +42,7 @@ from app.auth.housekeeping import after_successful_sign_in
 from app.auth.throttle import SignInThrottle
 from app.members.service import photo_crop, photo_version
 from app.core.runtime import Runtime, get_runtime
+from app.human_check.guard import answer_from, confirm_person
 from app.db.session import get_db
 from app.notifications.service import NotificationService
 
@@ -71,6 +72,7 @@ def sign_up(
     """202 {"status": "verification_sent"}, whatever the address: a new one,
     an account never verified, or a verified account. Nobody is signed in;
     the member signs in once the emailed link has proven the address."""
+    human = answer_from(request, db, runtime)
     # Unlimited, this endpoint is a way to post mail to strangers.
     limiter = RateLimiter(db)
     limiter.enforce("signup", subject=f"ip:{network_of(client_address(request))}")
@@ -79,6 +81,7 @@ def sign_up(
     db.commit()
     if payload.confirm_password is not None and payload.confirm_password != payload.password:
         raise HTTPException(status_code=422, detail="The two passwords do not match.")
+    confirm_person(human, db, runtime)
     try:
         user = auth.sign_up(
             SignUpInput(first_name=payload.first_name, last_name=payload.last_name, email=payload.email,
@@ -335,7 +338,7 @@ def resend_verification(
     request: Request, background: BackgroundTasks,
     payload: ResendVerificationRequest | None = Body(default=None),
     principal: CurrentPrincipal | None = Depends(get_member_principal), db: Session = Depends(get_db),
-    auth: AuthService = Depends(get_auth_service),
+    auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ):
     """Signed in: the link is sent now and the answer says whether it went
     (200, a delivery). Signed out, with {"email"}: 202 {"status":
@@ -343,7 +346,7 @@ def resend_verification(
     not — and a link is queued only for a member account never verified,
     sent after the answer. Limited per caller and per address (hashed)."""
     if principal is None:
-        return _resend_signed_out(payload, request, background, db, auth)
+        return _resend_signed_out(payload, request, background, db, auth, runtime)
     RateLimiter(db).enforce("resend_verification", subject=str(principal.user_id),
                             address=client_address(request))
     user = db.get(UserAccount, principal.user_id)
@@ -359,11 +362,13 @@ def resend_verification(
 
 
 def _resend_signed_out(payload: ResendVerificationRequest | None, request: Request, background: BackgroundTasks,
-                       db: Session, auth: AuthService) -> JSONResponse:
+                       db: Session, auth: AuthService, runtime: Runtime) -> JSONResponse:
     if payload is None or not payload.email:
         raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    human = answer_from(request, db, runtime)
     limiter = RateLimiter(db)
     limiter.enforce("resend_verification", subject=f"ip:{network_of(client_address(request))}")
+    confirm_person(human, db, runtime)
     # Per address too, hashed so the table is not a list of probed addresses.
     address_key = hashlib.sha256(normalise_email(payload.email).encode()).hexdigest()[:32]
     limiter.enforce("resend_verification", subject=f"addr:{address_key}")
@@ -381,10 +386,12 @@ def forgot_password(
     payload: ForgotPasswordRequest, request: Request, background: BackgroundTasks, db: Session = Depends(get_db),
     auth: AuthService = Depends(get_auth_service), runtime: Runtime = Depends(get_runtime),
 ) -> ForgotPasswordResponse:
+    human = answer_from(request, db, runtime)
     # Keyed on the caller, never on the address they typed: a table of probed
     # addresses is exactly what this must not become.
     limiter = RateLimiter(db)
     limiter.enforce("forgot_password", subject=f"ip:{network_of(client_address(request))}")
+    confirm_person(human, db, runtime)
     # ...and on the account, by its id, so one mailbox is not flooded from
     # many callers. Over that, the answer is the unknown-address answer.
     auth.request_password_reset(payload.email, portal=payload.portal, limiter=limiter)

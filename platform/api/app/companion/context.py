@@ -25,7 +25,7 @@ from app.progress.body_composition.repository import body_composition_history
 from app.progress.health_assessment.repository import health_assessment_history
 from app.progress.simple_quiz.repository import simple_quiz_history
 from app.sprout_permission.service import SproutPermissionService
-from app.sprout_permission.terms import ADDED_IN_V2, COVERS_OUTSIDE_AI, POLICY_VERSION
+from app.sprout_permission.terms import COVERS_OUTSIDE_AI, current_terms
 
 
 ResultTrend = Literal["improved", "higher", "unchanged", "first"]
@@ -239,6 +239,12 @@ class ApplicationState(_Summary):
         return out
 
 
+# Where each summary goes.
+_FIELDS = {"health_number_summary": "health_number", "body_composition_summary": "body_composition", "blood_marker_summary": "blood_markers",
+           "mood_summary": "mood", "food_pattern_summary": "food_pattern", "health_assessment_summary": "health_assessment",
+           "simple_quiz_summary": "simple_quiz"}
+
+
 def _month(value: datetime) -> str:
     return value.strftime("%Y-%m")
 
@@ -262,7 +268,7 @@ class MemberContextService:
         if outside and not COVERS_OUTSIDE_AI:
             return False
         # Agreed to earlier words, which said it was not covered: not covered.
-        return SproutPermissionService(self.db).personalizes(principal.member_id, hold=hold, under=POLICY_VERSION if outside else None)
+        return SproutPermissionService(self.db).personalizes(principal.member_id, hold=hold, under=current_terms(self.db).label if outside else None)
 
     def application_state(self, principal: CurrentPrincipal, *, returning: bool, with_saved: bool) -> ApplicationState:
         """`with_saved`: the question is one that it helps with. What a member
@@ -306,16 +312,20 @@ class MemberContextService:
             withheld = UnavailableSummary(
                 reason="the member has not turned on Sprout personalization, so Sprout answers without their health information; "
                        "they can turn it on in Settings, under Your privacy choices")
-            for scope, field in (("health_number_summary", "health_number"),
-                                 ("body_composition_summary", "body_composition"),
-                                 ("blood_marker_summary", "blood_markers"),
-                                 ("mood_summary", "mood"),
-                                 ("food_pattern_summary", "food_pattern"),
-                                 ("health_assessment_summary", "health_assessment"),
-                                 ("simple_quiz_summary", "simple_quiz")):
+            for scope, field in _FIELDS.items():
                 if scope in allowed:
                     context[field] = withheld
             return MemberContext(**context)
+        # What the words they agreed to did not name is not used, however the
+        # words read now (sprout_permission/terms.py, agreed_scopes).
+        agreed = SproutPermissionService(self.db).agreed_to(member_id)
+        if any(scope not in agreed for scope in allowed):
+            not_agreed = UnavailableSummary(reason="not covered by the words this member agreed to; they can turn personalization on again in Settings to include it")
+            for scope in allowed:
+                if scope not in agreed:
+                    context[_FIELDS[scope]] = not_agreed
+            allowed = [scope for scope in allowed if scope in agreed]
+            context["scopes"] = tuple(allowed)
         if "health_number_summary" in allowed:
             history = health_number_history(self.db, member_id)
             if history:
@@ -358,15 +368,6 @@ class MemberContextService:
                 )
             else:
                 context["blood_markers"] = UnavailableSummary(reason="no Blood Test Markers saved yet")
-        # Agreed to the first version of the words: the summaries added since
-        # were not in what they read, so they are not used (terms ADDED_IN_V2).
-        if any(scope in allowed for scope in ADDED_IN_V2) and not SproutPermissionService(self.db).personalizes(member_id, under=POLICY_VERSION):
-            not_agreed = UnavailableSummary(reason="not covered by the words this member agreed to; they can turn personalization on again in Settings to include it")
-            for scope, field in (("health_assessment_summary", "health_assessment"), ("simple_quiz_summary", "simple_quiz")):
-                if scope in allowed:
-                    context[field] = not_agreed
-            allowed = [scope for scope in allowed if scope not in ADDED_IN_V2]
-            context["scopes"] = tuple(allowed)
         if "health_assessment_summary" in allowed:
             longer = health_assessment_history(self.db, member_id)
             if longer:

@@ -13,8 +13,11 @@ entry gets no tier, no portion and no favourable/unfavourable verdict. It is
 kept so Cara can see what people are adding, and so the member's list is their
 own. It never reaches the rules engine.
 
-`member_how_to_plans` holds one HOW TO conversation as the JSON state the
-state machine in `how_to.py` produces, so a plan survives a page reload.
+The step-by-step meal builder was removed on 28 Dec 2026 (owner). It alone
+wrote `member_how_to_plans` and the fields `sex`, `selections` and `write_ins`
+below. They are still read, exported and erased, because an old account may hold
+something; the table and the fields go in a migration once staging is known to
+have none.
 
 `member_food_selections.checklist` is the screen the member actually uses
 since 14 Nov 2026: the approved prototype's four checklists (`checklist.py`),
@@ -66,7 +69,7 @@ class MemberFoodSelection(Base):
 class MemberHowToPlan(Base):
     """One HOW TO conversation.
 
-    `state` is `how_to.HowTo.to_dict()`. The newest row with no `completed_at`
+    Nothing writes this any more (see above). The newest row with no `completed_at`
     is the plan in progress; there is at most one, because starting a new one
     finishes the old.
     """

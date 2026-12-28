@@ -34,25 +34,23 @@ from app.health_permission.models import (
     MemberHealthPermission,
 )
 from app.health_permission.policy import (
-    CATEGORIES,
-    COMPANION_USE,
     CTA_LABEL,
-    EXPIRY_RULE,
-    NOT_COVERED,
     NOTIFICATION_KEY,
     RESEND_CHOICES,
     TEMPLATE_KEY,
     TEMPLATE_VARIABLES,
     TERMS_KEY,
     TERMS_VARIABLES,
-    WITHDRAWAL,
     NotificationValue,
     TemplateValue,
     TermsValue,
+    changed_since,
     current_notification,
     current_template,
     current_terms,
+    dump,
     is_material_change,
+    refuse_if_wrong,
     terms_hash,
 )
 from app.health_permission.requests import SharingRequestError, SharingRequests, review_link
@@ -108,6 +106,12 @@ def _terms_out(db: Session) -> TermsOut:
     return TermsOut(**terms.rendered({"organization_name": "Veye", "support_email": _support(db) or "the Veye team"}))
 
 
+def _explanation(terms: TermsOut) -> str:
+    """The paragraph beside the choice, once the fixed words have been edited:
+    made of them, so that it cannot go on saying the earlier ones."""
+    return " ".join(" ".join(part.split()) for part in (terms.summary_text, terms.not_covered, terms.companion_use, terms.withdrawal))
+
+
 def _event_out(e) -> HealthPermissionEventOut:
     return HealthPermissionEventOut(
         id=e.id, from_state=e.from_state, to_state=e.to_state, actor=e.actor, actor_name=e.actor_name,
@@ -119,10 +123,12 @@ def _event_out(e) -> HealthPermissionEventOut:
 def permission_out(row: MemberHealthPermission, *, include_events: bool, db: Session | None = None,
                    include_terms: bool = False) -> HealthPermissionOut:
     current = POLICY_VERSION
-    terms = None
+    terms, explanation = None, EXPLANATION
     if db is not None:
         latest = current_terms(db)
         current = latest.label
+        if latest.value.fixed is not None:
+            explanation = _explanation(_terms_out(db))
         if include_terms:
             terms = _terms_out(db)
     open_request = None
@@ -134,7 +140,7 @@ def permission_out(row: MemberHealthPermission, *, include_events: bool, db: Ses
         state=row.state, state_label=STATE_LABELS.get(row.state, row.state),
         shares_health_data=row.shares_health_data,
         policy_version=row.policy_version or "", current_policy_version=current,
-        explanation=EXPLANATION,
+        explanation=explanation, asked_again=row.shares_health_data and changed_since(row.policy_version or "", current),
         requested_at=row.requested_at, requested_by_name=row.requested_by_name or "",
         decided_at=row.decided_at, revoked_at=row.revoked_at,
         events=[_event_out(e) for e in (row.events if include_events else [])],
@@ -385,6 +391,7 @@ def sharing_settings(db: Session = Depends(get_db)) -> dict:
     notification = current_notification(db)
     template, template_version = current_template(db)
     terms = current_terms(db)
+    rendered = terms.rendered({})
     return {
         "notification": {"mode": notification.mode, "resend_interval_hours": notification.resend_interval_hours,
                          "sender_name": notification.sender_name, "version": notification.version,
@@ -395,11 +402,10 @@ def sharing_settings(db: Session = Depends(get_db)) -> dict:
         "template": {"value": template.model_dump(mode="json"), "version": template_version,
                      "draft": _draft(db, TEMPLATE_KEY), "history": _version_rows(db, TEMPLATE_KEY),
                      "variables": sorted(TEMPLATE_VARIABLES), "cta_label": CTA_LABEL},
-        "terms": {"value": terms.value.model_dump(mode="json"), "version": terms.version, "label": terms.label,
+        "terms": {"value": dump(terms.value), "version": terms.version, "label": terms.label,
                   "hash": terms.hash, "draft": _draft(db, TERMS_KEY), "history": _version_rows(db, TERMS_KEY),
                   "variables": sorted(TERMS_VARIABLES),
-                  "locked": {"categories": list(CATEGORIES), "companion_use": COMPANION_USE, "expiry_rule": EXPIRY_RULE,
-                             "withdrawal": WITHDRAWAL, "not_covered": NOT_COVERED}},
+                  "locked": {name: rendered[name] for name in ("categories", "companion_use", "expiry_rule", "withdrawal", "not_covered")}},
         "status": "Engineering draft wording, pending owner and counsel approval. Whether VEYE needs a formal "
                   "authorization rather than this consent is a legal question nobody has answered yet.",
     }
@@ -481,11 +487,22 @@ def publish_template(principal: CurrentPrincipal = Depends(require_admin), db: S
     return sharing_settings(db)
 
 
+def _terms_value(db: Session, payload: TermsIn) -> TermsValue:
+    """What was sent, with the words of the locked elements as they are when the
+    screen did not send them: leaving them out does not take them back."""
+    value = _validated(TermsValue, payload)
+    if value.fixed is None:
+        draft = PolicyStore(db).draft(TERMS_KEY)
+        kept = TermsValue.model_validate(draft.value) if draft is not None else current_terms(db).value
+        value.fixed = kept.fixed
+    return value
+
+
 @settings_router.put("/terms/draft")
 def save_terms_draft(payload: TermsIn, principal: CurrentPrincipal = Depends(require_admin),
                      db: Session = Depends(get_db)) -> dict:
-    value = _validated(TermsValue, payload)
-    PolicyStore(db).save_draft(TERMS_KEY, value.model_dump(mode="json"), by=Actor(principal.user_id, principal.display_name))
+    value = _terms_value(db, payload)
+    PolicyStore(db).save_draft(TERMS_KEY, dump(value), by=Actor(principal.user_id, principal.display_name))
     db.commit()
     return sharing_settings(db)
 
@@ -499,7 +516,7 @@ def discard_terms_draft(db: Session = Depends(get_db)) -> dict:
 
 @settings_router.post("/terms/preview")
 def preview_terms(payload: TermsIn, db: Session = Depends(get_db)) -> dict:
-    value = _validated(TermsValue, payload)
+    value = _terms_value(db, payload)
     from app.health_permission.policy import Terms
 
     preview = Terms(value=value, version=current_terms(db).version + 1, published_at=None, published_by="", hash=terms_hash(value))
@@ -513,9 +530,13 @@ def publish_terms(principal: CurrentPrincipal = Depends(require_admin), db: Sess
     if draft is None:
         raise HTTPException(status_code=409, detail="There is no draft to publish. Save a draft first.")
     value = TermsValue.model_validate(draft.value)
+    try:
+        refuse_if_wrong(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     material = is_material_change(current_terms(db).value, value)
     try:
-        row = PolicyStore(db).publish(TERMS_KEY, value.model_dump(mode="json"), by=Actor(principal.user_id, principal.display_name),
+        row = PolicyStore(db).publish(TERMS_KEY, dump(value), by=Actor(principal.user_id, principal.display_name),
                                       note="Material change: purpose or recipient changed." if material else None)
     except PolicyConflict as exc:
         raise HTTPException(status_code=409, detail="Someone else published at the same moment. Reload and try again.") from exc

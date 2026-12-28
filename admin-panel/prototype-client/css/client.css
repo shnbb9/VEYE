@@ -30,7 +30,6 @@
    somewhere unfinished. It reads as available-but-not-yet, never as broken. */
 [data-phase2] { cursor: pointer; }
 .tile[data-phase2], .feature.is-locked { background: var(--surface-soft); }
-.tile[data-phase2] .tile__icon { background: var(--cream-warm-2); color: #8A6A2A; }
 
 /* ------------------------------------------------------------ global search -- */
 .results {
@@ -39,24 +38,6 @@
   border-radius: var(--r-card); box-shadow: var(--shadow-overlay);
   padding: var(--s-2); z-index: var(--z-dropdown); max-height: 60vh; overflow-y: auto;
 }
-.results__row {
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 9px var(--s-4); border-radius: var(--r-sm);
-  text-decoration: none; color: inherit;
-}
-.results__row:hover, .results__row:focus-visible { background: var(--tint-lime); }
-.results__label { font-size: var(--fs-body); font-weight: 600; color: var(--text-strong); }
-.results__sub { font-size: var(--fs-chip); color: var(--text-muted); }
-.results__none { padding: var(--s-4); font-size: var(--fs-support); color: var(--text-muted); }
-
-/* --------------------------------------------------------------- help modal -- */
-.helpgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
-.helpcard {
-  padding: var(--s-4) var(--s-5); border: 1px solid var(--line);
-  border-radius: var(--r-field); background: var(--surface-softer);
-}
-.helpcard h3 { font-size: var(--fs-body-lg); margin-bottom: 4px; }
-@media (max-width: 640px) { .helpgrid { grid-template-columns: minmax(0, 1fr); } }
 
 /* =========================================================================
    SIGN IN
@@ -170,7 +151,6 @@ body.is-auth-screen .topbar { display: none !important; }
 }
 .hgrid--flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.62fr); }
 /* The trend is the anchor; the priority rail beside it is deliberately narrow. */
-.hgrid--anchor { grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); }
 @media (max-width: 1120px) { .hgrid, .hgrid--flip, .hgrid--anchor { grid-template-columns: minmax(0, 1fr); } }
 
 /* Four figures as a 2x2 block on a phone rather than four full-width cards,
@@ -196,18 +176,11 @@ body.is-auth-screen .topbar { display: none !important; }
   background: var(--surface-card); border: 1px solid var(--line);
   border-radius: var(--r-card);
 }
-.summary__line { margin-top: var(--s-2); font-size: var(--fs-body-lg); color: var(--text-body); line-height: 1.55; }
-.summary__figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
-.summary__go { display: flex; flex-direction: column; gap: var(--s-2); }
-.summary__go .btn { justify-content: space-between; gap: var(--s-3); }
 @media (max-width: 1120px) {
   .summary { grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
-  .summary__go { flex-direction: row; flex-wrap: wrap; }
 }
 @media (max-width: 640px) {
   .summary { padding: var(--s-5); }
-  .summary__figs { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
-  .summary__go .btn { flex: 1 1 100%; }
 }
 
 /* Three headline figures, set as one band rather than three cards. */
@@ -232,61 +205,11 @@ body.is-auth-screen .topbar { display: none !important; }
   .kpi:first-child { border-top: 0; }
 }
 
-/* The onboarding funnel: a set of tapering bars that read as a drop-off. */
-.funnel { display: flex; flex-direction: column; gap: var(--s-3); }
-.fstep { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: baseline; }
-.fstep__label { font-size: var(--fs-support); color: var(--text-body); }
-.fstep__n {
-  font-family: var(--font-display); font-weight: 600; font-size: var(--fs-body);
-  color: var(--text-strong); font-variant-numeric: tabular-nums;
-}
-.fstep__bar {
-  grid-column: 1 / -1; height: 26px; border-radius: var(--r-sm);
-  background: var(--tint-neutral); overflow: hidden; display: block;
-}
-.fstep__fill {
-  display: block; height: 100%; border-radius: var(--r-sm);
-  background: linear-gradient(90deg, var(--green-medium), var(--sage));
-}
-/* The attention hue is a fill colour: as 13px text on white it measures 2.29:1.
-   The deeper amber used for attention copy elsewhere measures 5.24:1. */
-.fstep__drop { grid-column: 1 / -1; font-size: var(--fs-chip); color: #96601F; font-weight: 600; }
-
-/* Priority list on Home. */
-.attn { display: flex; flex-direction: column; }
-.attn__row {
-  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto;
-  gap: var(--s-4); align-items: center; width: 100%; text-align: left;
-  padding: var(--s-4) var(--s-6); border: 0; border-top: 1px solid var(--line);
-  background: transparent; text-decoration: none; color: inherit;
-}
-.attn__row:first-child { border-top: 0; }
-.attn__row:hover { background: var(--surface-softer); }
-.attn__dot {
-  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--tint-neutral); color: var(--text-muted);
-}
-.attn__dot--high { background: var(--tint-significant); color: #A03A29; }
-.attn__dot--medium { background: var(--tint-attention); color: #96601F; }
-/* Both are spans inside a span, so they must be told to stack. Left inline they
-   run together on one line — "New blood results to look at Cara Morgan". */
-.attn__title { display: block; font-weight: 600; color: var(--text-strong); font-size: var(--fs-body); }
-.attn__meta { display: block; margin-top: 2px; font-size: var(--fs-support); color: var(--text-muted); }
-
 /* =========================================================================
    CHARTS
    Every chart on every screen carries a table or text alternative underneath,
    inside a <details> so it never competes with the picture.
    ========================================================================= */
-.chartbox { position: relative; }
-.lchart { width: 100%; height: 230px; display: block; overflow: visible; }
-.lchart--sm { height: 150px; }
-.lchart .grid-line { stroke: var(--line); stroke-width: 1; }
-.lchart .area { fill: url(#veyeArea); }
-.lchart .line { fill: none; stroke: var(--green-primary); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.lchart .line--alt { stroke: var(--status-info); stroke-width: 2; stroke-dasharray: 5 5; }
-.lchart .dot { fill: var(--surface-card); stroke: var(--green-primary); stroke-width: 2; }
-.lchart .axis-label { font-size: 11px; fill: var(--text-muted); font-family: var(--font-body); }
 
 .bars { display: flex; flex-direction: column; gap: var(--s-3); }
 .bar { display: grid; grid-template-columns: 148px minmax(0, 1fr) 52px; gap: var(--s-4); align-items: center; }
@@ -294,9 +217,6 @@ body.is-auth-screen .topbar { display: none !important; }
 .bar__track { display: block; height: 14px; border-radius: var(--r-pill); background: var(--tint-neutral); overflow: hidden; }
 .bar__fill { display: block; height: 100%; min-height: 14px; border-radius: var(--r-pill); background: var(--sage); }
 .bar__fill--deep { background: var(--green-medium); }
-.bar__fill--warn { background: var(--status-attention); }
-.bar__fill--risk { background: var(--status-significant); }
-.bar__fill--info { background: var(--status-info); }
 .bar__n {
   text-align: right; font-family: var(--font-display); font-weight: 600;
   font-size: var(--fs-support); color: var(--text-strong); font-variant-numeric: tabular-nums;
@@ -308,8 +228,6 @@ body.is-auth-screen .topbar { display: none !important; }
 .col { flex: 1 1 0; min-width: 6px; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
 .col__bar { display: block; border-radius: 4px 4px 0 0; background: var(--sage); min-height: 3px; }
 .col__bar--now { background: var(--green-primary); }
-.colaxis { display: flex; gap: 6px; margin-top: var(--s-2); }
-.colaxis span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 11px; color: var(--text-muted); }
 
 .chart-alt { margin-top: var(--s-4); border-top: 1px solid var(--line); padding-top: var(--s-3); }
 .chart-alt > summary {
@@ -383,20 +301,8 @@ body.is-auth-screen .topbar { display: none !important; }
 /* Feature availability rows. */
 .feature { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-4); align-items: center; padding: var(--s-4) var(--s-6); border-top: 1px solid var(--line); }
 .feature:first-child { border-top: 0; }
-.feature__name { font-weight: 600; color: var(--text-strong); display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
-.feature__desc { margin-top: 2px; font-size: var(--fs-support); color: var(--text-muted); }
-
-/* Legal document body preview. */
-.doctext {
-  white-space: pre-wrap; font-size: var(--fs-support); line-height: 1.65;
-  color: var(--text-body); background: var(--surface-softer);
-  border: 1px solid var(--line); border-radius: var(--r-field);
-  padding: var(--s-5); max-height: 340px; overflow-y: auto;
-}
 
 /* Profile layout. */
-.prof { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: var(--grid-gutter); align-items: start; }
-@media (max-width: 1120px) { .prof { grid-template-columns: minmax(0, 1fr); } }
 .avatarbig {
   width: 84px; height: 84px; border-radius: 50%; flex: 0 0 auto;
   display: grid; place-items: center; background: var(--tint-lime); color: var(--green-primary);
@@ -426,25 +332,9 @@ body.is-auth-screen .topbar { display: none !important; }
    decoration, and carry meaning only if the emoji font cooperates. These use the
    console's own icon set, a tinted surface, a title and hidden text — so the
    meaning survives without colour, without emoji and without a mouse. */
-.moodrow { display: flex; flex-wrap: wrap; gap: 4px; }
-.moodday {
-  width: 26px; height: 26px; border-radius: var(--r-sm); flex: 0 0 auto;
-  display: grid; place-items: center;
-  background: var(--tint-neutral); border: 1px solid var(--line);
-  color: var(--text-muted);
-}
-.moodday--5 { background: var(--tint-positive); border-color: #A8CE85; color: #3D5B12; }
 .moodday--4 { background: #F0F7E4; border-color: #CFE3B4; color: #47651C; }
-.moodday--3 { background: var(--tint-neutral); border-color: var(--line-strong); color: var(--text-muted); }
-.moodday--2 { background: var(--tint-attention); border-color: #E7BE8A; color: #8A5A1B; }
-.moodday--1 { background: var(--tint-significant); border-color: #E5A99B; color: #9A3625; }
 /* A key, because a row of coloured squares means nothing on its own. */
-.moodkey {
-  display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5);
-  margin-top: var(--s-4); font-size: var(--fs-chip); color: var(--text-muted);
-}
 .moodkey__item { display: inline-flex; align-items: center; gap: 6px; }
-.moodkey .moodday { width: 20px; height: 20px; }
 
 /* A disclosure that opens reference detail without adding a card. */
 .disclose > summary {
@@ -513,7 +403,6 @@ body.is-auth-screen .topbar { display: none !important; }
    left as a row the facts list was squeezed to 87px and spilled the page. */
 .m360__who { display: block; min-width: 0; }
 .m360__hn { text-align: left; }
-.m360__actions { justify-content: flex-start; }
 
 /* ---------------------------------------------------------- narrow widths -- */
 @media (max-width: 900px) {
@@ -521,10 +410,6 @@ body.is-auth-screen .topbar { display: none !important; }
      At phone width that track resolves to the dial's natural size and pushes
      the row past the viewport, which is what dragged `.facts` out with it. */
   .m360 { grid-template-columns: minmax(0, 1fr); padding: var(--s-5); }
-  .review3 { grid-template-columns: minmax(0, 1fr); }
-  .stories { grid-template-columns: minmax(0, 1fr); }
-  .editor2 { grid-template-columns: minmax(0, 1fr); }
-  .editor2__side { position: static; }
 }
 @media (max-width: 640px) {
   .facts { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
@@ -536,7 +421,6 @@ body.is-auth-screen .topbar { display: none !important; }
   .sl-item { grid-template-columns: 32px minmax(0, 1fr); }
   .sl-item__when { grid-column: 1 / -1; text-align: left; padding-left: 46px; margin-bottom: 4px; }
   .sl-item__mark { grid-row: 2; }
-  .caseband { grid-template-columns: 96px minmax(0, 1fr) 40px; gap: var(--s-3); }
   .step { grid-template-columns: 44px minmax(0, 1fr); }
   .step > :last-child { grid-column: 1 / -1; }
   .instr { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
@@ -545,14 +429,6 @@ body.is-auth-screen .topbar { display: none !important; }
 
 /* Loading indicator inside a button. Reduced motion stops the spin — the
    disabled state and the "Saving…" label still carry the meaning. */
-.spinner {
-  width: 14px; height: 14px; flex: 0 0 auto; display: inline-block;
-  border: 2px solid currentColor; border-right-color: transparent;
-  border-radius: 50%; animation: veye-spin .7s linear infinite;
-  vertical-align: -2px;
-}
-@keyframes veye-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; opacity: .6; } }
 
 
 /* =========================================================================
@@ -608,10 +484,6 @@ body.is-auth-screen .topbar { display: none !important; }
   border-radius: var(--r-field);
   padding: var(--s-5) var(--s-6);
 }
-.m360__actions {
-  border-top: 1px solid var(--line);
-  padding-top: var(--s-4);
-}
 
 /* ---- the sign-in composition -------------------------------------------
    Structurally unchanged: the same 55/45 split, the same photograph, the same
@@ -646,22 +518,6 @@ body.is-auth-screen .topbar { display: none !important; }
    drops a control below the 24x24 minimum.
    ========================================================================= */
 
-/* ---- Compact density ---------------------------------------------------- */
-.is-density-compact body:not(.is-auth-screen) .table tbody td { padding: 9px var(--s-4); }
-.is-density-compact body:not(.is-auth-screen) .table--compact tbody td { padding: 5px var(--s-4); }
-.is-density-compact body:not(.is-auth-screen) .table--roomy tbody td { padding: var(--s-3) var(--s-4); }
-.is-density-compact body:not(.is-auth-screen) .rowitem { padding: var(--s-3) var(--s-5); }
-.is-density-compact body:not(.is-auth-screen) .card__body { padding: var(--s-4) var(--s-5); }
-.is-density-compact body:not(.is-auth-screen) .card__head { padding: var(--s-4) var(--s-5); }
-.is-density-compact body:not(.is-auth-screen) .form-grid { gap: var(--s-4); }
-.is-density-compact body:not(.is-auth-screen) .stack.gap-5 { gap: var(--s-4); }
-.is-density-compact body:not(.is-auth-screen) .lead { padding: var(--s-5) var(--s-6); }
-.is-density-compact body:not(.is-auth-screen) .kpi { padding: var(--s-4) var(--s-5); }
-/* Editorial copy keeps its measure and its breathing room. */
-.is-density-compact .page__desc,
-.is-density-compact .summary__line,
-.is-density-compact .portal__info { line-height: var(--lh-body); }
-
 /* ---- Reduce motion, chosen rather than declared by the system -----------
    This can only ADD stillness. There is no setting anywhere in this console
    that turns animation back on against `prefers-reduced-motion: reduce` — the
@@ -681,17 +537,6 @@ body.is-auth-screen .topbar { display: none !important; }
    open, which motion.js does by setting `open` on each disclosure as it
    renders — a `<details>` cannot be opened from a stylesheet. */
 .is-table-first .chart-alt > summary { color: var(--text-strong); font-weight: 600; }
-
-
-/* "Where does this appear?" — one control per screen, in the page header.
-   Sits under the description rather than beside the title, so it never
-   competes with the page actions on the right. */
-.wherebtn {
-  display: inline-flex; align-items: center; gap: 6px;
-  margin-top: var(--s-3); min-height: 24px;
-  font-size: var(--fs-support);
-}
-.wherebtn svg { color: var(--green-medium); }
 
 /* A row that opens into a form (changing your own console password): same
    grid as .rowitem, but the icon sits with the first line rather than being

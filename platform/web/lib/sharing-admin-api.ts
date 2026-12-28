@@ -32,7 +32,3 @@ export const discardTemplateDraft = () => apiJson<SharingSettings>(`${BASE}/temp
 export const previewTemplate = (value: TemplateValue) => postJson<{ subject: string; html: string; text: string }>(`${BASE}/template/preview`, value);
 export const sendTemplateTest = (value: TemplateValue) => postJson<{ status: string; to: string; error: string | null }>(`${BASE}/template/test`, value);
 export const publishTemplate = () => postJson<SharingSettings>(`${BASE}/template/publish`, {});
-export const saveTermsDraft = (value: TermsValue) => postJson<SharingSettings>(`${BASE}/terms/draft`, value, "PUT");
-export const discardTermsDraft = () => apiJson<SharingSettings>(`${BASE}/terms/draft`, { method: "DELETE" });
-export const previewTerms = (value: TermsValue) => postJson<Record<string, unknown> & { material_change: boolean; summary_html: string; details_html: string; categories: string[] }>(`${BASE}/terms/preview`, value);
-export const publishTerms = () => postJson<SharingSettings>(`${BASE}/terms/publish`, {});

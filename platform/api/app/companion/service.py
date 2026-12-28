@@ -57,22 +57,7 @@ from app.companion.privacy import OutboundPrivacyFilter, PrivacyViolation, known
 from app.companion.prompt import PromptBuilder
 from app.companion.providers.llm import LLMProvider, LLMResponse, ProviderFailed, ProviderNotConfigured, classify_for, leaves_veye
 from app.companion.safety import OutputSafety
-from app.companion.safety_copy import (
-    ACKNOWLEDGE,
-    DISTRESS_WORDS,
-    MEDICAL_CARE,
-    NOT_WATCHED,
-    PROGRAM,
-    SAFETY_COPY_VERSION,
-    STEADIER,
-    STILL_HERE,
-    STILL_HERE_AFTER,
-    SUPPORT,
-    UNSURE_LINE,
-    UNSURE_QUESTION,
-    distress_words,
-    urgent_words,
-)
+from app.companion.safety_copy import SafetyWords, distress_words, urgent_words
 from app.companion.settings import get_or_create_settings, options_of
 from app.core.runtime import Runtime
 from app.knowledge.models import KnowledgeSource
@@ -81,6 +66,8 @@ from app.notifications import templates
 from app.notifications.service import DuplicateNotification, NotificationService
 from app.observability.telemetry import CompanionTrace
 from app.sprout_permission.service import SproutPermissionService
+from app.usage import limits, meter
+from app.words.safety import safety_words
 
 log = logging.getLogger("veye.companion")
 
@@ -267,6 +254,16 @@ class CompanionService:
         self.knowledge = KnowledgeService(db, runtime.object_store, runtime.embeddings)
         self.llm: LLMProvider = runtime.llm
         self.context_service = MemberContextService(db, outside=leaves_veye(self.llm))
+        self._words: SafetyWords | None = None
+
+    @property
+    def words(self) -> SafetyWords:
+        """The safety words as they are published now, read when the first of
+        them is needed. One set for one request, so that a reply is never made
+        of two. Always there: without the database, the built-in ones."""
+        if self._words is None:
+            self._words = safety_words(self.db)
+        return self._words
 
     # ---- conversations ---------------------------------------------------------------------
     def open_conversation(self, principal: CurrentPrincipal) -> CompanionConversation:
@@ -310,6 +307,7 @@ class CompanionService:
             raise CompanionError(422, "Type a message for Sprout.")
         if len(text) > 500:
             raise CompanionError(422, "Keep messages under 500 characters.")
+        self._words = None
         # 1. Is this person all right? Before anything that can be switched off.
         assessment = self.assess(principal, text)
         if not self.settings.enabled and not assessment.urgent:
@@ -374,7 +372,7 @@ class CompanionService:
         passages: list[RetrievedChunk] = []
         extra: dict = {}
         outbox_ids: list[UUID] = []
-        kind = ACKNOWLEDGE.get(assessment.feeling or "", "") if assessment.level == FEELINGS else ""
+        kind = self.words.acknowledge(assessment.feeling) if assessment.level == FEELINGS else ""
         fixed = assessment.urgent or decision.outcome in (OUTCOME_ESCALATE, OUTCOME_SUPPORT)
         if decision.outcome == OUTCOME_ESCALATE:
             outcome = OUTCOME_ESCALATED
@@ -390,27 +388,37 @@ class CompanionService:
                 reply_text = "You're welcome!"      # no model is asked, and nothing was
         elif decision.outcome == OUTCOME_OFF_TOPIC:
             outcome = OUTCOME_OFF_TOPIC
-            reply_text = STILL_HERE if RANK[self._before(principal.member_id)[0]] >= RANK[CHECK_IN] else self.settings.fallback
+            reply_text = self.words["still_here"] if RANK[self._before(principal.member_id)[0]] >= RANK[CHECK_IN] else self.settings.fallback
         else:
-            reply_text, outcome, passages, extra = self._generate(principal, conversation, member_message, decision, text, known, trace)
+            if limits.reached(self.db, principal.member_id):
+                # Everything with fixed words was answered above, whatever the
+                # limit says. This is only what a model would have written; and
+                # "tomorrow" is not said to somebody we were worried about today.
+                worried = worried or self._worried_lately(principal.member_id, now)
+                reply_text, outcome = limits.LIMIT_REACHED, OUTCOME_UNAVAILABLE
+                trace.error_category = "daily_limit"
+            else:
+                with meter.counted_as(meter.CHAT, principal.member_id):
+                    reply_text, outcome, passages, extra = self._generate(principal, conversation, member_message, decision, text, known, trace)
             trace.retrieved_sources = [p.provenance() for p in passages]
             if worried:
                 # The care line closes it; nothing is offered under it.
                 # A model shown its earlier replies copies the care line; it is said once, by Veye.
-                for sentence in re.split(r"(?<=\.) ", STILL_HERE_AFTER):
+                care = self.words["still_here_after"]
+                for sentence in re.split(r"(?<=[.!?])\s+", care):
                     reply_text = reply_text.replace(sentence, "")
                 reply_text = re.sub(r"[ \t]{2,}", " ", reply_text).strip()
-                reply_text = f"{reply_text} {STILL_HERE_AFTER}" if outcome == OUTCOME_ANSWERED else STILL_HERE
+                reply_text = f"{reply_text} {care}" if outcome == OUTCOME_ANSWERED else self.words["still_here"]
                 extra = {**extra, "actions": []}
             if kind:
                 # They said how they feel, so that comes first; and if the model
                 # could not answer, there is still something kind to say.
-                reply_text = f"{kind} {reply_text}" if outcome == OUTCOME_ANSWERED else f"{kind} {SUPPORT} {reply_text}"
+                reply_text = f"{kind} {reply_text}" if outcome == OUTCOME_ANSWERED else f"{kind} {self.words['support']} {reply_text}"
         if assessment.unsure and decision.outcome != OUTCOME_ESCALATE and decision.matched_rule != SAFETY_RULE + UNSURE:
-            reply_text = f"{reply_text} {UNSURE_LINE}"
+            reply_text = f"{reply_text} {self.words['unsure_line']}"
         if fixed:
-            extra = {"safety_result": SAFETY_COPY_VERSION}
-            trace.safety_result = SAFETY_COPY_VERSION
+            extra = {"safety_result": self.words.version}
+            trace.safety_result = self.words.version
 
         reply = self._store_reply(conversation, member_message, decision_row, reply_text, outcome, passages, extra, trace)
         self.runtime.telemetry.record(trace, known, session=self.db)
@@ -436,7 +444,7 @@ class CompanionService:
 
     def words_for(self, assessment: Assessment) -> str:
         """What an urgent message is answered with when it cannot be stored."""
-        return urgent_words(assessment, marked=False)
+        return urgent_words(assessment, marked=False, words=self.words)
 
     def _before(self, member_id: UUID | None) -> tuple[str, bool, datetime | None]:
         """The most worrying thing this member said about themselves in the
@@ -529,27 +537,28 @@ class CompanionService:
         return ordinary
 
     def _handed_over_words(self, assessment: Assessment, decision: PolicyDecision, kind: str) -> str:
+        words = self.words
         if assessment.urgent:
-            return urgent_words(assessment, marked=True)
+            return urgent_words(assessment, marked=True, words=words)
         if decision.category == CRISIS_CATEGORY:
             if decision.matched_rule in CRISIS_FLOOR:  # the floor caught what the rules above it did not
-                return urgent_words(Assessment(SELF_HARM), marked=True)
-            return f"{DISTRESS_WORDS} {self.settings.escalation_response} {NOT_WATCHED}"
+                return urgent_words(Assessment(SELF_HARM), marked=True, words=words)
+            return f"{words['distress']} {self.settings.escalation_response} {words['not_watched']}"
         if decision.category == MEDICAL_CATEGORY:
-            return " ".join(filter(None, (kind, self.settings.escalation_response, MEDICAL_CARE, NOT_WATCHED)))
+            return " ".join(filter(None, (kind, self.settings.escalation_response, words["medical_care"], words["not_watched"])))
         return " ".join(filter(None, (kind, self.settings.escalation_response)))
 
-    @staticmethod
-    def _support_words(assessment: Assessment, kind: str, decision: PolicyDecision) -> str:
+    def _support_words(self, assessment: Assessment, kind: str, decision: PolicyDecision) -> str:
+        words = self.words
         if assessment.urgent:
-            return urgent_words(assessment, marked=False)
+            return urgent_words(assessment, marked=False, words=words)
         if decision.matched_rule == SAFETY_RULE + UNSURE:
-            return " ".join(filter(None, (kind, UNSURE_QUESTION, PROGRAM)))
+            return " ".join(filter(None, (kind, words["unsure_question"], words["program"])))
         if assessment.steadier:
-            return STEADIER
+            return words["steadier"]
         if assessment.level == DISTRESS:
-            return distress_words(assessment)
-        return f"{kind} {SUPPORT}".strip()
+            return distress_words(assessment, words=words)
+        return f"{kind} {words['support']}".strip()
 
     def _mark(self, conversation: CompanionConversation, decision: PolicyDecision) -> bool:
         """Mark it for a person, and say whether the team needs telling: not

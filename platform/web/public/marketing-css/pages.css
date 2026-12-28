@@ -9,13 +9,6 @@
 /* Nested-page banner = exact Figma banner image (photo + blob + title baked), full width */
 .page-banner { position: relative; width: 100%; line-height: 0; background: #FFFDF9; }
 .page-banner__img { display: block; width: 100%; height: auto; }
-.page-banner--legacy { position: relative; height: 375px; overflow: hidden; background: #F9F9F9; }
-.page-banner__photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: right center; }
-.page-banner__blob { position: absolute; inset: 0; z-index: 1;
-  background: radial-gradient(125% 150% at 6% 50%, #FFF9F0 0%, #FFF9F0 28%, rgba(255,249,240,.75) 42%, rgba(255,249,240,0) 56%); }
-.page-banner__inner { position: relative; z-index: 2; max-width: var(--w-max); margin: 0 auto; padding: 0 24px; height: 100%; display: flex; flex-direction: column; justify-content: center; }
-.page-banner__title { font-family: var(--f-head); font-weight: 600; font-size: 42px; color: var(--w-head); margin: 0 0 12px; }
-.page-banner__sub { font-family: var(--f-body); font-size: 16px; line-height: 1.2; color: #5E6175; max-width: 285px; }
 
 /* ---------------- Pricing ----------------
    Exact values from the Figma node tree (Desktop Pricing, 1440x2749).
@@ -36,38 +29,9 @@
   width: 254px; height: 60px; margin: 52px 0 0; background: #B0E2A7; border-radius: 4px;
   font-family: var(--f-head); font-weight: 600; font-size: 17px; letter-spacing: .34px; color: var(--w-green); }
 
-/* "Choose Duration" ink y1118 */
-.pricing__duration { font-family: var(--f-body); font-size: 40px; line-height: 1.1; letter-spacing: .8px; color: var(--w-green); margin: 58px 0 0; }
-
 /* cards y1199.4, 390x472.1 r10, pitch 407 */
 .plans { display: grid; grid-template-columns: repeat(3, 390px); justify-content: space-between; margin: 44px 0 0; }
 .plan { background: #FDF1DD; border-radius: 10px; padding: 0 40px; text-align: left; position: relative; height: 472.1px; }
-.plan--popular { background: #FFF6E7; box-shadow: none; }
-/* badge: x557 y1188.4 130x25 #FFB240 r10 (overhangs the card top) */
-.plan__badge { position: absolute; top: -11px; left: 30px; width: 130px; height: 25px; background: #FFB240;
-  border-radius: 10px; color: #F0FFCE; font-family: var(--f-body); font-size: 16px; letter-spacing: .32px;
-  display: flex; align-items: center; justify-content: center; padding: 0; }
-/* dot hangs 19px left of the text column (Figma: dot x+21, name x+63.5) */
-.plan__head { display: flex; align-items: center; gap: 22px; margin: 55px 0 0 -19px; }
-.plan__dot { width: 20.3px; height: 20.3px; border-radius: 50%; background: #FFFFFF; border: none; flex: none; }
-.plan--popular .plan__dot { background: #FFFFFF; box-shadow: inset 0 0 0 4.2px #FFF, 0 0 0 0 transparent; position: relative; }
-.plan--popular .plan__dot::after { content: ""; position: absolute; left: 4.2px; top: 4.2px; width: 12px; height: 12px; border-radius: 50%; background: #FFB240; }
-.plan__name { font-family: var(--f-body); font-size: 32px; line-height: 1; letter-spacing: .64px; color: var(--w-green); }
-.plan__desc { font-family: var(--f-body); font-size: 16px; line-height: 20.8px; letter-spacing: .32px; color: #384C0C; margin: 8px 0 0; width: 275px; }
-.plan__meta { display: flex; justify-content: space-between; font-family: var(--f-body); font-size: 16px;
-  line-height: 20.8px; letter-spacing: .32px; color: #39607B; margin: 0; position: absolute; left: 40px; right: 45px; top: 320px; }
-/* Figma LINE nodes: 310 wide at card-top +368.9 */
-.plan__divider { display: block; position: absolute; left: 40px; width: 310px; top: 371.9px; height: 1px;
-  border: none; margin: 0; background-image: repeating-linear-gradient(to right, #39607B 0 2px, transparent 2px 4px); }
-.plan__price { position: absolute; right: 18px; top: 384px; font-family: var(--f-body); font-size: 26px;
-  line-height: 1; letter-spacing: .52px; color: #39607B; text-align: right; }
-
-/* placeholder blocks: "SPACE FOR..." ink y1753.4, "Promo +" ink y2161.5 inside the y2041 band */
-.pricing__ph { text-align: center; font-family: var(--f-head); font-weight: 200; font-size: 40px; line-height: 48px;
-  letter-spacing: 1.6px; color: var(--w-green); text-transform: uppercase; margin: 71px 0 0; }
-.pricing-promo-band { background: #FBF7E3; margin-top: 151px; padding: 114px 0 82px; }
-.pricing__promo { font-family: var(--f-head); font-weight: 100; font-size: 60px; line-height: 1; letter-spacing: 0;
-  color: var(--w-green); text-align: center; text-transform: uppercase; margin: 0; padding: 0; }
 
 /* ---------------- Figma decorative glow ellipses (page layer) ----------------
    The designer places blurred Ellipse shapes on the page frame, BELOW the opaque
@@ -315,10 +279,8 @@ body.site { position: relative; overflow-x: clip; }
   .about-lead { position: static; width: auto; max-width: 720px; margin: 22px auto 0;
     padding: 0 20px; text-align: center; font-size: 17px; line-height: 24px; }
   .faq { grid-template-columns: 1fr; }
-  .page-banner__blob { background: linear-gradient(180deg, rgba(255,249,240,.9), rgba(255,249,240,.35)); }
 }
 @media (max-width: 620px) {
-  .page-banner__title { font-size: 28px; }
   .pricing__lead, .pricing__duration, .help__intro { font-size: 26px; padding-left: 20px; padding-right: 20px; margin-right: 0; }
   /* three fixed columns do not fit a phone; stack them two-up and let labels wrap */
   .help-cats__row, .help-cats__row--tall { grid-template-columns: 1fr 1fr; gap: 12px; }

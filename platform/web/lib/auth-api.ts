@@ -2,6 +2,7 @@ import type { Answers } from "@/lib/health-number";
 import { toApiAnswers } from "@/lib/health-number";
 import { apiJson, postJson } from "@/lib/api";
 import { apiBaseUrl } from "@/lib/api-base";
+import type { HumanHeaders } from "@/lib/human-check";
 
 export type Portal = "member" | "admin";
 
@@ -65,7 +66,7 @@ export type SignUpResult = {
 };
 
 /** Member sign-up: identity + member profile. No session (owner, 24 Dec 2026). */
-export async function signUp(input: SignUpInput) {
+export async function signUp(input: SignUpInput, human?: HumanHeaders) {
   const { answers, prospectClaimToken, ...rest } = input;
   return postJson<SignUpResult | null>("/api/v1/auth/sign-up", {
     ...rest,
@@ -75,7 +76,7 @@ export async function signUp(input: SignUpInput) {
     // A saved result from this tab (or the emailed link) is remembered against
     // the new account; it joins it only once the address is proven.
     prospect_claim_token: prospectClaimToken || null,
-  });
+  }, "POST", undefined, human);
 }
 
 /** MEMBER portal sign-in (/login). */
@@ -103,16 +104,16 @@ export async function verifyEmail(token: string) {
 /** A new verification link. Signed in, for the account's own address; signed
  *  out (after sign-up, or a refused sign-in), for the address given, with an
  *  answer that is the same whether or not that address has an account. */
-export async function resendVerification(email?: string) {
-  return postJson<Delivery>("/api/v1/auth/resend-verification", email ? { email } : {});
+export async function resendVerification(email?: string, human?: HumanHeaders) {
+  return postJson<Delivery>("/api/v1/auth/resend-verification", email ? { email } : {}, "POST", undefined, human);
 }
 
 /** The `code` the member sign-in sends with its 403 for an unverified address. */
 export const EMAIL_UNVERIFIED_CODE = "email_unverified";
 
 /** `portal` only decides which sign-in screen the reset returns to. */
-export async function forgotPassword(email: string, portal: Portal = "member") {
-  return postJson<{ accepted: boolean; message: string; delivery: Delivery | null }>("/api/v1/auth/forgot-password", { email, portal });
+export async function forgotPassword(email: string, portal: Portal = "member", human?: HumanHeaders) {
+  return postJson<{ accepted: boolean; message: string; delivery: Delivery | null }>("/api/v1/auth/forgot-password", { email, portal }, "POST", undefined, human);
 }
 
 export async function resetPassword(token: string, password: string) {

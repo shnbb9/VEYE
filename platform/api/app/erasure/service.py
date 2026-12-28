@@ -91,6 +91,8 @@ from app.requests.models import MemberRequest, MemberRequestReply
 from app.sprout_permission.models import MemberSproutPermission, MemberSproutPermissionEvent
 from app.storage.media_changes import sweep_prefix
 from app.storage.object_storage import ObjectStorage
+from app.usage import meter
+from app.usage.models import AiMemberLimit
 
 log = logging.getLogger("veye.erasure")
 
@@ -279,10 +281,14 @@ class ErasureService:
             self.db.query(CompanionConversation).filter(CompanionConversation.id.in_(conversations)).delete(synchronize_session=False)
         tips = self.db.query(MemberPersonalTip).filter(MemberPersonalTip.member_id == m).delete(synchronize_session=False)
         traces = self.db.query(AiTraceEvent).filter(AiTraceEvent.member_ref == self.pseudonym("member:" + str(m))).delete(synchronize_session=False)
+        # How much they used, not what for: the amounts stay in the day's
+        # totals, and nothing says any more that they were theirs.
+        usage = meter.let_go_of(self.db, m)
+        self.db.query(AiMemberLimit).filter(AiMemberLimit.member_id == m).delete(synchronize_session=False)
         idem = self.db.query(IdempotencyRecord).filter(IdempotencyRecord.subject.in_((str(m), str(request.subject_user_id)))).delete(synchronize_session=False)
         return {"companion_conversations": len(conversations), "companion_messages": len(messages),
                 "companion_policy_decisions": int(decisions or 0), "personal_tips": int(tips or 0),
-                "telemetry_traces": int(traces or 0), "idempotency_records": int(idem or 0)}
+                "telemetry_traces": int(traces or 0), "ai_usage_days_detached": usage, "idempotency_records": int(idem or 0)}
 
     def _stage_assessments(self, request: ErasureRequest) -> dict:
         m = self._members(request)

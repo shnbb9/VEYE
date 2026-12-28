@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session
 
 from app.auth.principal import CurrentPrincipal
 from app.companion.distress import DISTRESS, RANK, Assessment
-from app.companion.safety_copy import UNSURE_LINE
 from app.companion.service import CompanionError, CompanionReply, CompanionService, passing
 from app.core.rate_limit import RateLimiter
 from app.core.runtime import Runtime
@@ -33,7 +32,7 @@ from app.guided_flows.engine import (
 )
 from app.companion.providers.llm import DataClassification, classify_for
 from app.companion.privacy import OutboundPrivacyFilter, known_identifiers_for
-from app.guided_flows.interpreter import Interpretation, interpret, is_a_question
+from app.guided_flows.interpreter import Interpretation, interpret, is_a_question, plainly_asks
 from app.guided_flows.member_state import MemberStateService
 from app.members.models import Member
 from app.guided_flows.models import (
@@ -41,6 +40,7 @@ from app.guided_flows.models import (
     GuidedFlow, MemberGuidedFlowSession,
 )
 from app.knowledge.service import SEARCH_FAILED, KnowledgeService
+from app.usage import limits, meter
 
 log = logging.getLogger("veye.guides")
 
@@ -234,9 +234,12 @@ class GuidedFlowService:
                 else:
                     # At a step where Sprout may be asked anything, a model is
                     # not asked which option was meant and then asked again.
-                    result = interpret(text, node.get("choices", []), provider=None if kind == AI_TASK else self.runtime.llm,
-                                       classification=classify_for(principal), may_ask=lambda: self._may_ask(principal, asked),
-                                       scrub=OutboundPrivacyFilter(known_identifiers_for(principal)).scrub)
+                    # Nor when the day's spending limit is used up: they choose.
+                    with meter.counted_as(meter.GUIDE, principal.member_id):
+                        result = interpret(text, node.get("choices", []), provider=None if kind == AI_TASK else self.runtime.llm,
+                                           classification=classify_for(principal),
+                                           may_ask=lambda: not limits.all_spent(self.db) and self._may_ask(principal, asked),
+                                           scrub=OutboundPrivacyFilter(known_identifiers_for(principal)).scrub)
                 if result.choice_key is None and kind == AI_TASK and companion is not None:
                     return self._heard(principal, key, text, companion, assessment)
                 if result.choice_key is None and (unsure or listed):
@@ -248,6 +251,10 @@ class GuidedFlowService:
                     self.db.refresh(session)
                     if session.current_node != asked_at or session.status != SESSION_IN_PROGRESS:
                         return self._heard(principal, key, text, companion, assessment) if unsure or listed else self._render(session)
+                if result.choice_key is None and companion is not None and plainly_asks(text):
+                    # "What is body fat?" at a yes or no: it is answered, and the
+                    # step waits (staging, 29 Dec 2026).
+                    return self._heard(principal, key, text, companion, assessment)
                 if result.choice_key is None:
                     step = self._render(session)
                     step.clarification = CLARIFICATION
@@ -279,8 +286,8 @@ class GuidedFlowService:
             session.current_node = transition.next_node
             self.db.flush()
             step = self._render(session)
-        if unsure:  # it was an answer, so the guide goes on, and this is said as well
-            step.messages = [UNSURE_LINE, *step.messages]
+        if unsure and companion is not None:  # it was an answer, so the guide goes on, and this is said as well
+            step.messages = [companion.words["unsure_line"], *step.messages]
         return step
 
     def _may_ask(self, principal: CurrentPrincipal, asked: list[bool]) -> bool:
@@ -318,7 +325,7 @@ class GuidedFlowService:
                 else self._render(session))
         step.reply = reply
         if reply is None:
-            step.clarification = f"{UNSURE_LINE} {CLARIFICATION}" if assessment.unsure else CLARIFICATION
+            step.clarification = f"{companion.words['unsure_line']} {CLARIFICATION}" if assessment.unsure else CLARIFICATION
         return step
 
     def ask(self, principal: CurrentPrincipal, key: str, question: str, companion: CompanionService) -> tuple[CompanionReply, Step]:
@@ -382,8 +389,9 @@ class GuidedFlowService:
                     # personal data.
                     # Not saved half way: if it cannot be found, the answer that
                     # led here was not given.
-                    passages = self.knowledge.search(node["query"], scopes=list(node.get("scopes", [])) or None, limit=2,
-                                                     classification=DataClassification.GENERAL)
+                    with meter.counted_as(meter.SEARCH, session.member_id):
+                        passages = self.knowledge.search(node["query"], scopes=list(node.get("scopes", [])) or None, limit=2,
+                                                         classification=DataClassification.GENERAL)
                 except SEARCH_FAILED as exc:
                     log.warning("guide stopped: approved knowledge could not be searched (%s): %s", exc.category, exc)
                     raise GuidedFlowError(503, "This part of the guide is not available just now. Please try again in a moment." if passing(exc)

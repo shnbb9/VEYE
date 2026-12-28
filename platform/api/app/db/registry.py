@@ -40,3 +40,4 @@ from app.daily_tip import models as daily_tip_models  # noqa: F401
 from app.prospects import models as prospect_models  # noqa: F401
 from app.requests import models as request_models  # noqa: F401
 from app.sprout_permission import models as sprout_permission_models  # noqa: F401
+from app.usage import models as usage_models  # noqa: F401

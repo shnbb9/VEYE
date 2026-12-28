@@ -44,6 +44,7 @@ export const COMPANION_NAV = [
 
 export const ADVANCED_NAV = [
   { key: "preview", label: "Sprout Preview", href: "/admin/companion/settings/advanced/preview" },
+  { key: "ai-usage", label: "AI usage", href: "/admin/companion/settings/advanced/ai-usage" },
   { key: "ai-monitoring", label: "AI Monitoring", href: "/admin/companion/settings/advanced/ai-monitoring" },
   { key: "retrieval-diagnostics", label: "Retrieval Diagnostics", href: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { key: "safety-analytics", label: "Safety Analytics", href: "/admin/companion/settings/advanced/safety-analytics" },
@@ -116,7 +117,7 @@ const ADMIN_FONTS = "https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@30
 // The dark sheet is generated from the console's own (theme/build.mjs), which
 // stay byte-identical to the console prototype's; it applies only under
 // html[data-theme="dark"].
-const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=3"];
+const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=4"];
 
 function Opening() {
   return <ConsoleSkeleton />;

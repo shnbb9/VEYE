@@ -9,6 +9,10 @@ Source of truth, read not recalled:
 
 both under `veye copy/veye copy/VeyeDocuments/` (read-only reference).
 
+No screen reads this today: members use the shorter lists in `checklist.py`. It
+is kept on purpose (owner, 28 Dec 2026) as what the client knows about more
+foods, with portions, for Sprout once she allows it.
+
 `ref` on every row is the paragraph number in the training document, so a
 disputed figure can be checked against the source in one step rather than
 being argued from memory. The extraction is reproducible: the document is a

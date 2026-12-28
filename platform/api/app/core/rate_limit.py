@@ -90,6 +90,9 @@ LIMITS = {
     "resend_verification": Limit("resend_verification", per_subject=5, window_minutes=60),
     # Writes from anyone at all.
     "public_request": Limit("public_request", per_subject=10, window_minutes=60),
+    # One "are you human" answer (hashed) is good for one submission; Cloudflare
+    # lets a token live five minutes (app/human_check/guard.py).
+    "human_answer": Limit("human_answer", per_subject=1, window_minutes=10),
     # A member's requests: each one emails the team's support address.
     "member_request": Limit("member_request", per_subject=20, window_minutes=60),
     # Each member invitation emails an address an administrator typed.

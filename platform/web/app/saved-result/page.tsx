@@ -6,6 +6,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { ask } from "@/components/confirm-dialog";
 import { AuthFrame } from "@/components/auth/auth-frame";
 import { useSession } from "@/components/session";
+import { useHumanCheck } from "@/components/use-human-check";
 import {
   SAVED_RESULT_LINK_KEY, confirmSavedResult, eraseSavedResult, forgetSavedResultTokens, formatSavedUntil,
   recoverSavedResult, savedResultStatus, type SavedStatus,
@@ -107,6 +108,7 @@ function SavedResult() {
 function Recover({ message }: { message: string }) {
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
+  const human = useHumanCheck();
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
@@ -114,7 +116,7 @@ function Recover({ message }: { message: string }) {
     if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email.trim())) { setNote("Please enter a valid email address."); return; }
     setBusy(true);
     try {
-      const result = await recoverSavedResult(email.trim());
+      const result = await human.send((headers) => recoverSavedResult(email.trim(), headers));
       setNote(result.message);
     } catch (reason) {
       setNote(reason instanceof Error ? reason.message : "That could not be sent right now.");
@@ -133,6 +135,7 @@ function Recover({ message }: { message: string }) {
                    aria-label="Email address" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="saved-result-recover-email" />
           </div>
         </div>
+        <div ref={human.box} className="human-check" hidden />
         <button type="submit" className="btn btn--primary btn--mt" disabled={busy} data-testid="saved-result-recover">
           {busy ? "Sending…" : "Email me a new link"}
         </button>

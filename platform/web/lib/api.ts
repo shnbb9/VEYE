@@ -215,8 +215,8 @@ export async function apiJson<T>(path: string, options?: VeyeInit): Promise<T> {
   return readJson<T>(response);
 }
 
-export function postJson<T>(path: string, body: unknown, method = "POST", timeoutMs?: number): Promise<T> {
-  return apiJson<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), timeoutMs });
+export function postJson<T>(path: string, body: unknown, method = "POST", timeoutMs?: number, headers?: Record<string, string>): Promise<T> {
+  return apiJson<T>(path, { method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), timeoutMs });
 }
 
 /* ---- one submission, one key ------------------------------------------------ */

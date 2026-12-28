@@ -64,7 +64,8 @@ def test_a_production_job_refuses_to_run_on_laptop_defaults(own_database):
 
 # What only a process that answers requests needs.
 REQUEST_ONLY = {"VEYE_TRUSTED_PROXY_HOPS", "VEYE_CORS_ORIGINS", "VEYE_LLM_PROVIDER", "VEYE_GEMINI_MEMBER_DATA_CLEARED",
-                "VEYE_GEMINI_MODEL", "VEYE_GCP_LOCATION", "VEYE_AUTH_PROVIDER", "VEYE_JOBS_INTERVAL_SECONDS"}
+                "VEYE_GEMINI_MODEL", "VEYE_GCP_LOCATION", "VEYE_AUTH_PROVIDER", "VEYE_JOBS_INTERVAL_SECONDS",
+                "VEYE_TURNSTILE_SITE_KEY", "VEYE_TURNSTILE_SECRET_KEY"}
 
 
 def test_the_maintenance_job_is_given_the_services_own_settings():

@@ -16,6 +16,8 @@ import {
   type SavedStatus, type SavingPolicy,
 } from "@/lib/prospects-api";
 import { useSession } from "@/components/session";
+import { useHumanCheck } from "@/components/use-human-check";
+import { humanCheckRefused } from "@/lib/human-check";
 
 /* The approved onboarding assessment (build/onboarding.html + js/quiz.js +
    styles/quiz.css, Figma Desk Onboard B–J): fixed-coordinate header with the
@@ -59,6 +61,7 @@ export default function Onboarding() {
   const [gateNote, setGateNote] = useState("");
   // One key per opening of the result gate: a double click or a retry saves once.
   const saveKey = useRef<string | null>(null);
+  const human = useHumanCheck();
 
   // Whether saving is offered at all is the API's decision (retention policy
   // + an encryption key). Unknown or unreachable means "not offered": the gate
@@ -148,9 +151,10 @@ export default function Onboarding() {
       void calculate(false);
       return;
     }
-    setBusy(true);
+    setBusy(true); setGateNote("");
     try {
-      const saved = await captureAssessment({ email, answers, notice, idempotencyKey: saveKey.current ?? newIdempotencyKey() });
+      const saved = await human.send((headers) =>
+        captureAssessment({ email, answers, notice, idempotencyKey: saveKey.current ?? newIdempotencyKey() }, headers));
       try { sessionStorage.setItem(SAVED_RESULT_TOKEN_KEY, saved.claim_token); } catch { /* the emailed link still works */ }
       setGateOpen(false);
       setResult({ result: saved.result, stored: false, saved: saved.saved, offered: true, confirmation: saved.confirmation_email });
@@ -166,6 +170,9 @@ export default function Onboarding() {
         setGateNote(reason.message);
         return;
       }
+      // The "are you human" check: said in the gate, with the address and the
+      // tick still there, so saving can be tried again.
+      if (humanCheckRefused(reason)) { setGateNote(reason instanceof Error ? reason.message : ""); return; }
       // Nothing was saved. Say so, and still show the number.
       setGateOpen(false);
       void calculate(false, { saveFailed: reason instanceof Error ? reason.message : "Your result could not be saved." });
@@ -223,7 +230,7 @@ export default function Onboarding() {
         </main>
       </div>
       {gateOpen && <EmailGate onClose={() => { if (!busy) setGateOpen(false); }} onDone={(email, agreed) => void gateDone(email, agreed)}
-                              policy={policy} busy={busy} note={gateNote} />}
+                              policy={policy} busy={busy} note={gateNote} humanBox={human.box} />}
     </ScreenStyles>
   );
 }
@@ -232,9 +239,9 @@ export default function Onboarding() {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
-function EmailGate({ onClose, onDone, policy, busy, note }: {
+function EmailGate({ onClose, onDone, policy, busy, note, humanBox }: {
   onClose: () => void; onDone: (email: string, agreed: boolean) => void;
-  policy: SavingPolicy | null; busy: boolean; note: string;
+  policy: SavingPolicy | null; busy: boolean; note: string; humanBox: (element: HTMLDivElement | null) => void;
 }) {
   const [email, setEmail] = useState("");
   const [err, setErr] = useState("");
@@ -282,6 +289,8 @@ function EmailGate({ onClose, onDone, policy, busy, note }: {
                      aria-describedby="hnNotice" data-testid="save-consent" />
               <span>{notice.consent_label}</span>
             </label>
+            {/* Only saving is checked; seeing the number sends nothing anywhere. */}
+            {agreed && <div ref={humanBox} className="human-check" hidden />}
           </>
         )}
         <button type="button" className="quiz__btn quiz__btn--next hn-modal__cta" onClick={go} disabled={busy} data-testid="gate-submit">

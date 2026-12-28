@@ -182,3 +182,26 @@ def test_what_a_food_is_made_from_goes_with_that_food_only(chat):
     assert "- Tahini: rated Best (Fats). It is made from sesame seeds" in prompt
     _, prompt = chat("im allergic to eggs, breakfast ideas?")
     assert "sesame" not in prompt
+
+
+def test_every_food_of_the_clients_fuller_list_is_known_and_the_two_lists_agree():
+    """Oatmeal, barley and okra were said to have no rating (28 Dec 2026)."""
+    from app.food_choices import catalog
+
+    def kind(words: str) -> str:
+        return "good" if words in ("rated Best", "favorable") else "fair" if words == "rated Fair" else "less"
+
+    for food in catalog.ALL_ITEMS:
+        if food.group == catalog.FAT and food.tier == catalog.FAT_AVOID:
+            continue        # "anything with hydrogenated oils" is a sentence, not a name
+        said = food.name.lower().replace("(", " ").replace(")", " ")
+        hits = foods.named(f"is {said} ok")
+        assert hits, f"{food.name} is not known"
+        assert kind(foods._stands_in_full(food)) in {kind(stands) for _, stands, _ in hits}, (food.name, hits)
+    assert foods.named("a cocktail")[0][0] == "Alcohol" and foods.named("fruit cocktail")[0][0] == "Fruit cocktail"
+
+
+def test_oatmeal_is_favorable_and_no_portion_comes_with_it(chat):
+    _, prompt = chat("is oatmeal ok for breakfast")
+    assert "- Slow cooked oatmeal: favorable (Favorable grains). That is slow cooked oatmeal" in prompt and "okra" in prompt
+    assert "cup per meal" not in prompt

@@ -1,0 +1,23 @@
+/* The member app's own colours (public/member-css/dashboard.css), which the
+   dark look redefines. */
+
+.notice { display: grid; gap: 12px; margin: 0 0 20px; }
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  background: var(--cream-soft);
+  color: var(--body-text);
+}
+.row p { flex: 1 1 300px; margin: 0; font-size: 15px; line-height: 1.5; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.read, .later { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.read { color: var(--olive-heading); }
+.later { padding: 0; border: 0; background: none; color: var(--body-text); font-family: inherit; cursor: pointer; }

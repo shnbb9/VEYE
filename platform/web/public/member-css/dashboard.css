@@ -1,8 +1,9 @@
 /* GENERATED — the approved prototype's dashboard stylesheet, verbatim:
-   build/dashboard.html <style>, with only url('assets/…') made absolute
+   build/dashboard.html \3c style>, with only url('assets/…') made absolute
    (this file is served from /member-css/). Regenerated 14 Nov 2026 by a
-   prototype-parity pass. Do not edit here; application additions belong
-   in member.css. */
+   prototype-parity pass; the rules nothing in the application can match were
+   taken out on 28 Dec 2026 (docs/simplification-register.md). Do not edit
+   here; application additions belong in member.css. */
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
   :root {
@@ -178,13 +179,6 @@
   .mind-card p { font-size: 13.5px; line-height: 1.7; color: var(--body-text-light); }
   .mind-card .dev-more { margin-top: 18px; }
   /* Resources: COMING SOON buttons are visibly disabled, no arrow */
-  .res-btn--soon, .res-btn--soon:hover {
-    background: #EDEFE4;
-    color: #6E7663;
-    cursor: not-allowed;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-  }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
@@ -283,9 +277,6 @@
   .fdx-hist-row b { font-family: 'Teachers', sans-serif; color: var(--olive-heading); font-weight: 600; }
   .fdx-hist-row span { color: var(--body-text-light); font-size: 12.5px; }
   .fdx-legacy-table { border: 1.5px solid #EDEFE4; border-radius: 10px; overflow: hidden; margin-top: 8px; }
-  .fdx-legacy-row { display: grid; grid-template-columns: 1fr 1.6fr 1fr 1fr 1fr; }
-  .fdx-legacy-row span { padding: 8px 10px; font-size: 12px; color: var(--body-text); border-bottom: 1px solid #F1F3E8; word-break: break-word; }
-  .fdx-legacy-row--head span { background: #F7FAEE; font-weight: 700; color: var(--olive-heading); font-size: 11.5px; }
 
   /* ===== Motion discipline =====
      One media query silences every CSS animation and transition when the
@@ -302,15 +293,6 @@
 
   /* view-switch entrance: the entering view's top-level blocks rise a beat
      apart. Applied by switchView(), removed when the animation ends. */
-  .view-enter > * {
-    opacity: 0;
-    transform: translateY(14px);
-    animation: veyeViewIn .46s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
-    animation-delay: calc(var(--vi, 0) * 70ms);
-  }
-  @keyframes veyeViewIn {
-    to { opacity: 1; transform: none; }
-  }
 
   /* one-time scroll reveal for below-fold blocks */
   .reveal-pending {
@@ -422,16 +404,6 @@
     gap: 2px;
   }
 
-  .nav-section {
-    font-family: 'Nunito Sans', sans-serif;
-    font-size: 10px;
-    font-weight: 800;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 1.6px;
-    padding: 16px 14px 8px;
-  }
-
   .nav-link {
     display: flex;
     align-items: center;
@@ -506,21 +478,6 @@
   .nav-link.disabled:hover { background: transparent; transform: none; }
   .nav-link.disabled:hover svg { transform: none; }
 
-  .nav-soon {
-    /* the longest label (SUPPLEMENTS) left only ~33px before the 208px sidebar
-       edge, so the badge is sized to fit inside that budget */
-    margin-left: auto;
-    flex-shrink: 0;
-    background: var(--cream-warm);
-    color: var(--gold);
-    font-size: 7px;
-    font-weight: 700;
-    padding: 2px 5px;
-    border-radius: 6px;
-    letter-spacing: .2px;
-    line-height: 1.4;
-  }
-
   .sidebar-bottom {
     border-top: 1px solid var(--border-soft);
     /* no side padding: Settings / Log out sit on the same 28px icon column as
@@ -570,50 +527,6 @@
     z-index: 10;
   }
 
-  .streak-banner {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 8px 14px 8px 18px;
-    background: linear-gradient(90deg, rgba(191,217,168,0.5), rgba(191,217,168,0.15));
-    border-radius: 50px;
-    font-size: 13.5px;
-    color: var(--olive-heading);
-    font-weight: 600;
-  }
-
-  .streak-banner-icon {
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    background: var(--olive-medium);
-    color: white;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    font-size: 14px;
-  }
-
-  .streak-banner-cta {
-    background: var(--brand-green);
-    color: white;
-    padding: 8px 18px;
-    border-radius: 50px;
-    text-decoration: none;
-    font-size: 12.5px;
-    font-weight: 800;
-    transition: transform 0.25s ease, box-shadow 0.25s ease;
-    border: none;
-    cursor: pointer;
-  }
-
-  .streak-banner-cta:hover {
-    background: var(--brand-green-dark);
-    transform: translateY(-1px);
-    box-shadow: 0 8px 18px rgba(141,196,18,0.32);
-  }
-
   .topbar-actions {
     display: flex;
     align-items: center;
@@ -647,15 +560,6 @@
   }
 
   .icon-btn svg { width: 20px; height: 20px; }
-
-  .icon-btn .badge-dot {
-    position: absolute;
-    top: 10px; right: 11px;
-    width: 5px; height: 5px;
-    background: #DC1010;
-    border-radius: 50%;
-    border: none;
-  }
 
   @keyframes pulseDot {
     0%, 100% { transform: scale(1); }
@@ -772,52 +676,10 @@
     color: var(--olive-medium);
   }
 
-  .card-body {
-    font-family: 'Teachers', sans-serif;
-    font-size: 16px;
-    line-height: 22px;
-    letter-spacing: 0.32px;
-    color: var(--body-text);
-  }
-
   /* ===== Health Number card ===== */
   .health-card {
     background: var(--card-white);
     overflow: hidden;
-  }
-
-  .health-card .ring-block {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    margin-bottom: 14px;
-  }
-
-  .health-ring {
-    position: relative;
-    width: 96px; height: 96px;
-    flex-shrink: 0;
-  }
-
-  .health-ring svg {
-    width: 100%; height: 100%;
-    transform: rotate(-90deg);
-  }
-
-  .health-ring .ring-bg {
-    fill: none;
-    stroke: rgba(46,74,26,0.1);
-    stroke-width: 8;
-  }
-
-  .health-ring .ring-fill {
-    fill: none;
-    stroke: url(#healthGrad);
-    stroke-width: 8;
-    stroke-linecap: round;
-    stroke-dasharray: 251.2;
-    stroke-dashoffset: 251.2;
-    transition: stroke-dashoffset 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .health-num {
@@ -843,61 +705,11 @@
     letter-spacing: 0.5px;
   }
 
-  .health-meta .label {
-    font-size: 10px;
-    font-weight: 800;
-    color: var(--body-text-light);
-    text-transform: uppercase;
-    letter-spacing: 1.4px;
-  }
-  .health-meta .value {
-    font-family: 'Kumbh Sans', sans-serif;
-    font-size: 22px;
-    font-weight: 700;
-    color: var(--olive-heading);
-    margin-top: 2px;
-  }
-  .health-trend {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-top: 6px;
-    padding: 3px 9px;
-    background: rgba(46,74,26,0.12);
-    color: var(--olive-medium);
-    font-size: 10px;
-    font-weight: 800;
-    border-radius: 12px;
-  }
-
   .health-card p {
     font-size: 13px;
     line-height: 1.65;
     color: var(--body-text);
   }
-
-  .health-quiz-btn {
-    margin-top: 14px;
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 18px;
-    background: var(--brand-green);
-    color: white;
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: 700;
-    border-radius: 50px;
-    transition: transform 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
-  }
-
-  .health-quiz-btn:hover {
-    transform: translateY(-1px);
-    background: var(--brand-green-dark);
-    box-shadow: 0 8px 18px rgba(141,196,18,0.32);
-  }
-  .health-quiz-btn .arrow { transition: transform 0.3s ease; }
-  .health-quiz-btn:hover .arrow { transform: translateX(4px); }
 
   /* ===== Health Number anchor (home) =====
      Cara's Dashboard edits keep this as the first of THREE dashboard columns:
@@ -1190,7 +1002,6 @@
     .grid { grid-template-columns: 1fr; }
     .grid > .col:nth-child(3) { grid-column: span 1; flex-direction: column; }
     .topbar { padding: 14px 18px; gap: 12px; }
-    .streak-banner { font-size: 12px; padding: 6px 10px 6px 12px; }
     .content { padding: 22px 18px; }
   }
 
@@ -1205,7 +1016,6 @@
   .fade-in.d3 { animation-delay: 0.2s; }
   .fade-in.d4 { animation-delay: 0.28s; }
   .fade-in.d5 { animation-delay: 0.36s; }
-  .fade-in.d6 { animation-delay: 0.44s; }
   @keyframes fadeUp { to { opacity: 1; transform: translateY(0); } }
 
   /* Scrollbars (owner, 15 Nov 2026): thin and plain light grey — a white
@@ -2384,18 +2194,9 @@
   .hn-card__label { font-family: 'Teachers', sans-serif; font-size: 22px; letter-spacing: .44px; color: #384C0C; }
   .hn-card__num { font-family: 'Kumbh Sans', sans-serif; font-weight: 200; font-size: 96px; line-height: 1;
     letter-spacing: -4px; color: #4FA4C6; margin: 14px 0 0; }
-  .hn-card__of { font-size: 30px; font-weight: 300; letter-spacing: 0; margin-left: 4px; }
-  .hn-card__dash { font-family: 'Kumbh Sans', sans-serif; font-weight: 200; font-size: 96px; line-height: 1; color: #C9D9B6; margin: 14px 0 0; }
   .hn-card__status { font-family: 'Teachers', sans-serif; font-size: 20px; letter-spacing: .4px; color: #446514; margin: 10px 0 0; }
   .hn-card__desc, .hn-card__hint { font-family: 'Teachers', sans-serif; font-size: 15px; line-height: 1.45;
     letter-spacing: .3px; color: #384C0C; margin: 12px 0 0; }
-  .hn-card__dose { display: flex; gap: 26px; margin: 18px 0 0; }
-  .hn-card__dose div { display: flex; flex-direction: column; }
-  .hn-card__dose span { font-family: 'Teachers', sans-serif; font-size: 11px; letter-spacing: 1.1px; color: #5A5A5A; text-transform: uppercase; }
-  .hn-card__dose b { font-family: 'Teachers', sans-serif; font-weight: 600; font-size: 20px; color: #446514; }
-  .hn-card__cta { margin-top: auto; background: #446514; color: #fff; border: none; border-radius: 48px;
-    min-height: 31px; padding: 0 16px; font-family: 'Teachers', sans-serif; font-size: 11px; letter-spacing: 1.1px;
-    cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
   /* bucket colour now lives on the chip's background; the numeral stays white */
   /* inline visualisations */
   /* WordPress dash-2a: the viz follows the description (~20px under it) and it is
@@ -2435,15 +2236,10 @@
   /* Top margin 16, not the 23 the bars and chart use: the reference starts its
      ring row 154 from the card top where card 1's bar row starts ~160, so the
      rings ride ~6px tighter under the description than the other two vizzes. */
-  .viz-rings { display: flex; flex-wrap: wrap; gap: 14px; margin: 14px 0 0 6px; }
   .ring { position: relative; width: 66px; height: 66px; border-radius: 50%;
     display: grid; place-items: center; font-style: normal; flex: none; }
   .ring::before { content: ""; position: absolute; inset: 6px; background: #fff; border-radius: 50%; }
-  .ring b { position: relative; z-index: 1; font-family: 'Teachers', sans-serif; font-size: 10px; font-weight: 500; color: #769A25; }
-  .ring--a { background: conic-gradient(#B7E355 0 90deg, #4FA4C6 90deg 195deg, #939393 195deg 273deg, #FFC209 273deg 351deg, #B7E355 351deg); }
-  .ring--b { background: conic-gradient(#B7E355 0 90deg, #939393 90deg 195deg, #8DBE1D 195deg 273deg, #A4C655 273deg 351deg, #B7E355 351deg); }
-  .ring--c { background: conic-gradient(#384C0C 0 90deg, #FDE9AD 90deg 195deg, #81B03C 195deg 273deg, #FFC209 273deg 351deg, #384C0C 351deg); }
-  .ring--c b { color: #FFC209; }   /* reference paints the BMI figure gold; the other two stay green */
+  .ring b { position: relative; z-index: 1; font-family: 'Teachers', sans-serif; font-size: 10px; font-weight: 500; color: #769A25; }   /* reference paints the BMI figure gold; the other two stay green */
   .bmi-card-viz { display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 13px; align-items: center;
     width: 100%; margin: 14px 0 0; }
   .bmi-card-pie-wrap { text-align: center; }
@@ -2460,7 +2256,6 @@
   .bmi-card-trend strong { display: block; margin-bottom: 4px; font: 600 11.5px 'Teachers', sans-serif; color: var(--olive-heading); }
   .bmi-card-trend svg { display: block; width: 100%; height: 62px; overflow: visible; }
   .bmi-card-trend small { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.35; color: var(--body-text-light); }
-  .viz-line { width: 236px; max-width: 100%; height: 38px; margin: 21px 0 0; }
 
   .progress-module {
     /* Figma Dash B: 320x289 r12, flat white, title 31/29 in from the corner.
@@ -2525,18 +2320,6 @@
     color: #8A8F82;
   }
 
-  .module-icon-wrap {
-    width: 38px; height: 38px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #DBE9CC, #BFD9A8);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--olive-heading);
-    flex-shrink: 0;
-  }
-  .module-icon-wrap svg { width: 20px; height: 20px; }
-
   .module-title {
     font-family: 'Teachers', sans-serif;
     font-size: 22px;
@@ -2556,12 +2339,6 @@
        50 / 51 / 51 on cards 1, 3 and 4; this lands 50 / 50 / 51. */
     margin-bottom: 23px;
   }
-  .module-sub {
-    font-size: 11.5px;
-    color: var(--body-text-light);
-    line-height: 1.5;
-    margin-top: -4px;
-  }
   /* client, 20 Aug 2026: "the words are too small" — body copy on the progress
      modules steps up from 12px-range to a comfortably readable size */
   .module-desc {
@@ -2577,22 +2354,6 @@
        itself matches to the pixel. */
     max-width: 253px;
     margin: 0;
-  }
-
-  .module-score {
-    font-family: 'Teachers', sans-serif;
-    font-size: 34px;
-    font-weight: 800;
-    color: var(--olive-heading);
-    line-height: 1;
-    letter-spacing: -1px;
-    margin-top: auto;
-  }
-  .module-score small {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--body-text-light);
-    margin-left: 3px;
   }
 
   .module-cta {
@@ -3422,29 +3183,6 @@
   }
 
   /* Finish (email capture) */
-  .wizard-finish-card {
-    background: white;
-    border-radius: 22px;
-    border: 1px solid var(--border-soft);
-    box-shadow: var(--shadow-sm);
-    padding: 36px 36px 28px;
-    text-align: center;
-    max-width: 480px;
-    margin: 28px auto 0;
-  }
-  .wizard-finish-card h2 {
-    font-family: 'Kumbh Sans', sans-serif;
-    font-size: 30px;
-    font-weight: 700;
-    color: var(--olive-heading);
-    margin-bottom: 10px;
-  }
-  .wizard-finish-card > p {
-    font-size: 13.5px;
-    color: var(--body-text-light);
-    line-height: 1.55;
-    margin-bottom: 22px;
-  }
   .finish-label {
     display: block;
     text-align: left;
@@ -3453,59 +3191,6 @@
     color: var(--olive-heading);
     margin-bottom: 6px;
   }
-  .finish-input {
-    width: 100%;
-    padding: 12px 16px;
-    border: 1.5px solid var(--border-soft);
-    border-radius: 10px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 14px;
-    color: var(--body-text);
-    margin-bottom: 14px;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    background: var(--cream-soft);
-  }
-  .finish-input:focus {
-    outline: none;
-    border-color: var(--olive-medium);
-    background: white;
-    box-shadow: 0 0 0 4px rgba(77,122,46,0.12);
-  }
-  .finish-btn {
-    width: 100%;
-    padding: 13px 22px;
-    background: var(--brand-green);
-    color: white;
-    border: none;
-    border-radius: 10px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13.5px;
-    font-weight: 800;
-    cursor: pointer;
-    transition: all 0.25s ease;
-    margin-bottom: 12px;
-    box-shadow: 0 6px 14px rgba(141,196,18,0.30);
-  }
-  .finish-btn:hover {
-    background: var(--brand-green-dark);
-    transform: translateY(-1px);
-    box-shadow: 0 10px 22px rgba(141,196,18,0.38);
-  }
-  .finish-skip, .finish-back {
-    display: block;
-    background: transparent;
-    border: none;
-    color: var(--body-text-light);
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    margin: 6px auto;
-    padding: 6px 12px;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-  .finish-skip:hover, .finish-back:hover { color: var(--olive-heading); }
 
   /* Status color helpers used by both quizzes */
   .result-status.color-good      { color: var(--olive-medium); }
@@ -3529,7 +3214,6 @@
      sidebar is still full width). 60 on 10 with no inset comes to 200 and clears
      every case below 1280. */
   @media (max-width: 1280px) {
-    .viz-rings { gap: 10px; margin-left: 0; }
     .ring { width: 60px; height: 60px; }
   }
   @media (max-width: 1180px) {
@@ -3576,19 +3260,8 @@
     color: var(--body-text-light);
     line-height: 1.55;
   }
-  .module-find-out {
-    font-family: 'Teachers', sans-serif;
-    font-size: 12.5px;
-    font-weight: 700;
-    color: var(--olive-medium);
-    text-decoration: none;
-    flex-shrink: 0;
-    padding-top: 4px;
-  }
-  .module-find-out:hover { color: var(--olive-heading); }
   @media (max-width: 600px) {
     .module-card-head { flex-direction: column; align-items: flex-start; gap: 14px; }
-    .module-find-out { align-self: flex-start; }
     .lab-group__head { flex-direction: column; align-items: flex-start; gap: 4px; }
   }
 
@@ -3651,7 +3324,6 @@
   .lab-group__note { font-family: 'Teachers', sans-serif; font-size: 12.5px; letter-spacing: .5px; color: #7C8A63; text-transform: uppercase; }
   .lab-field { margin: 0 0 14px; }
   .lab-field:last-child { margin-bottom: 0; }
-  .lab-field-wide { grid-column: auto; }
   .lab-field label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; row-gap: 4px; }
   .lab-goal { font-family: 'Teachers', sans-serif; font-size: 13px; letter-spacing: .3px; color: #7C8A63; white-space: nowrap; }
   /* keep the name and its badges from splitting mid-phrase */
@@ -3818,22 +3490,6 @@
     background: var(--cream-soft);
     border-radius: 12px;
     border: 1px solid var(--border-soft);
-  }
-  .summary-item {
-    font-size: 12.5px;
-  }
-  .summary-item .label {
-    color: var(--body-text-light);
-    font-weight: 600;
-  }
-  .summary-item .value {
-    font-family: 'Teachers', sans-serif;
-    font-size: 15px;
-    font-weight: 800;
-    color: var(--olive-heading);
-    display: flex;
-    align-items: center;
-    gap: 4px;
   }
   .trend-up   { color: #E89A4A; }
   .trend-down { color: var(--olive-medium); }
@@ -4085,44 +3741,6 @@
     border-radius: 50px;
   }
 
-  .bmi-supp-table {
-    margin-top: 18px;
-    background: white;
-    border: 1px solid var(--border-soft);
-    border-radius: 14px;
-    padding: 16px 20px 20px;
-  }
-  .bmi-supp-table h4 {
-    font-family: 'Kumbh Sans', sans-serif;
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--olive-heading);
-    text-align: center;
-    margin-bottom: 12px;
-  }
-  .bmi-supp-table table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12.5px;
-  }
-  .bmi-supp-table th {
-    background: var(--cream-soft);
-    padding: 8px 10px;
-    text-align: left;
-    color: var(--olive-heading);
-    font-weight: 800;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .bmi-supp-table td {
-    padding: 9px 10px;
-    border-bottom: 1px solid rgba(46,74,26,0.06);
-    color: var(--body-text);
-  }
-  .bmi-supp-table tr:last-child td { border-bottom: none; }
-
   /* BMI result */
   .bmi-result-pair {
     display: grid;
@@ -4137,7 +3755,6 @@
     height: 140px;
   }
   .bmi-pie svg { width: 100%; height: 100%; }
-  .bmi-pie circle.ring-fill { transition: stroke-dashoffset 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .bmi-pie-center {
     position: absolute;
     inset: 0;
@@ -4249,7 +3866,6 @@
   /* Responsive blood/bmi/assessment */
   @media (max-width: 880px) {
     .lab-form { grid-template-columns: 1fr; }
-    .lab-field-wide { grid-column: span 1; }
     .bmi-stage { grid-template-columns: 1fr; }
     .bmi-col-left, .bmi-col-right { text-align: center; }
     .bmi-silhouette { height: 240px; order: -1; }
@@ -4419,12 +4035,6 @@
   }
 
   /* Legacy two-column layout kept for the detail panel form */
-  .fc-grid {
-    display: grid;
-    grid-template-columns: minmax(260px, 320px) 1fr;
-    gap: 22px;
-    margin-bottom: 22px;
-  }
   .fc-detail .fc-content { max-width: 820px; margin: 0 auto; }
   .fc-card {
     background: white;
@@ -4441,37 +4051,6 @@
     margin-bottom: 14px;
     letter-spacing: -0.2px;
   }
-  .fc-cat-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .fc-cat {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 12px 18px;
-    background: white;
-    border: 1.5px solid var(--border-soft);
-    border-radius: 50px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--body-text);
-    cursor: pointer;
-    transition: all 0.25s ease;
-    text-align: center;
-  }
-  .fc-cat:hover { border-color: var(--brand-green); transform: translateY(-1px); }
-  .fc-cat.active {
-    background: var(--brand-green);
-    color: white;
-    border-color: var(--brand-green);
-    box-shadow: 0 8px 18px rgba(141,196,18,0.32);
-  }
-  .fc-cat-chev { transition: transform 0.2s ease; opacity: 0.6; }
-  .fc-cat.active .fc-cat-chev { opacity: 1; transform: translateX(2px); }
 
   .fc-info-box {
     background: var(--cream-soft);
@@ -4637,7 +4216,6 @@
     color: var(--body-text);
   }
   .fc-custom-row input:focus { outline: none; border-color: var(--olive-medium); }
-  .fc-custom-add { padding: 10px 24px; border-radius: 8px; }
   .fc-custom-list {
     display: flex;
     flex-wrap: wrap;
@@ -4690,49 +4268,6 @@
     box-shadow: 0 10px 20px rgba(141,196,18,0.38);
   }
 
-  .fc-cta-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 22px;
-    padding: 18px 24px;
-    background: linear-gradient(135deg, #FFFFFF 0%, #F2F8E5 100%);
-    border: 1px solid #C4D9A8;
-    border-radius: 18px;
-    box-shadow: var(--shadow-sm);
-  }
-  .fc-cta-banner h4 {
-    font-family: 'Kumbh Sans', sans-serif;
-    font-size: 17px;
-    font-weight: 700;
-    color: var(--olive-heading);
-    margin-bottom: 2px;
-  }
-  .fc-cta-banner p {
-    font-size: 12.5px;
-    color: var(--body-text-light);
-  }
-  .fc-cta-btn {
-    padding: 11px 22px;
-    background: var(--brand-green);
-    color: white;
-    border: none;
-    border-radius: 8px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 800;
-    cursor: pointer;
-    transition: all 0.25s ease;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .fc-cta-btn:hover {
-    background: var(--brand-green-dark);
-    transform: translateY(-1px);
-    box-shadow: 0 8px 18px rgba(141,196,18,0.32);
-  }
-
   /* ================================================================== */
   /* YOUR DAYS                                                           */
   /* ================================================================== */
@@ -4783,7 +4318,6 @@
   .btn-primary .plus,
   .day-add-meal .plus,
   .diary-add-entry .plus { font-size: 16px; line-height: 1; }
-  .btn-disabled { opacity: 0.5; cursor: not-allowed; }
   .bot-i { font-size: 14px; }
 
   .days-list-title {
@@ -5293,127 +4827,12 @@
   /* ================================================================== */
   /* FOOD DIARY                                                          */
   /* ================================================================== */
-  .diary-hero {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 22px;
-    margin-bottom: 14px;
-    padding: 22px 26px;
-    background: linear-gradient(135deg, #FFFFFF 0%, #F4F8E8 100%);
-    border-radius: 18px;
-    border: 1px solid var(--border-soft);
-    box-shadow: var(--shadow-sm);
-  }
-  .diary-hero h1 {
-    font-family: 'Kumbh Sans', sans-serif;
-    font-size: 28px;
-    font-weight: 700;
-    color: var(--olive-heading);
-    letter-spacing: -0.4px;
-  }
-  .diary-date-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 14px;
-    background: white;
-    border: 1.5px solid var(--border-soft);
-    border-radius: 50px;
-    box-shadow: var(--shadow-sm);
-    cursor: pointer;
-  }
-  .diary-date-pill svg { width: 14px; height: 14px; color: var(--olive-medium); }
-  .diary-date-pill input {
-    border: none;
-    outline: none;
-    background: transparent;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--olive-heading);
-  }
-
-  .diary-banner {
-    padding: 12px 18px;
-    background: var(--cream-soft);
-    border: 1px solid var(--border-soft);
-    border-radius: 12px;
-    font-size: 13px;
-    color: var(--body-text);
-    margin-bottom: 18px;
-    line-height: 1.5;
-  }
-  .diary-banner strong { color: var(--olive-heading); font-weight: 800; }
-
-  .diary-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 18px;
-  }
-  .diary-card {
-    background: white;
-    border: 1px solid var(--border-soft);
-    border-radius: 18px;
-    padding: 22px 24px;
-    box-shadow: var(--shadow-sm);
-  }
   .diary-card-title {
     font-family: 'Kumbh Sans', sans-serif;
     font-size: 18px;
     font-weight: 700;
     color: var(--olive-heading);
     margin-bottom: 14px;
-  }
-  .diary-field { margin-bottom: 14px; }
-  .diary-field > label {
-    display: block;
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--olive-heading);
-    margin-bottom: 5px;
-  }
-  .diary-field input[type="text"],
-  .diary-field input[type="time"],
-  .diary-field input[type="url"],
-  .diary-field select,
-  .diary-field textarea {
-    width: 100%;
-    padding: 9px 12px;
-    border: 1.5px solid var(--border-soft);
-    border-radius: 8px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    color: var(--body-text);
-    background: white;
-  }
-  .diary-field input:focus,
-  .diary-field select:focus,
-  .diary-field textarea:focus {
-    outline: none;
-    border-color: var(--olive-medium);
-    box-shadow: 0 0 0 4px rgba(77,122,46,0.10);
-  }
-  .diary-photo-drop {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
-    background: var(--cream-soft);
-    border: 1.5px dashed var(--border-soft);
-    border-radius: 10px;
-    font-size: 12.5px;
-    color: var(--body-text-light);
-    cursor: pointer;
-    transition: all 0.2s ease;
-  }
-  .diary-photo-drop:hover { border-color: var(--olive-medium); color: var(--olive-heading); }
-  .diary-photo-drop svg { width: 18px; height: 18px; color: var(--olive-medium); }
-
-  .diary-file {
-    display: flex;
-    align-items: center;
-    gap: 10px;
   }
   .diary-file-label {
     padding: 6px 14px;
@@ -5427,171 +4846,11 @@
     transition: all 0.2s ease;
   }
   .diary-file-label:hover { background: var(--brand-green); color: white; border-color: var(--brand-green); }
-  .diary-file input[type="file"] { display: none; }
-  .diary-file-name {
-    font-size: 11.5px;
-    color: var(--body-text-light);
-  }
-
-  .diary-tag-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .diary-tag {
-    padding: 6px 12px;
-    background: white;
-    border: 1.5px solid var(--border-soft);
-    border-radius: 50px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--body-text);
-    cursor: pointer;
-    transition: all 0.2s ease;
-  }
-  .diary-tag:hover { border-color: var(--brand-green); color: var(--brand-green-dark); }
-  .diary-tag.active {
-    background: var(--brand-green);
-    color: white;
-    border-color: var(--brand-green);
-  }
-
-  .diary-add-entry {
-    width: 100%;
-    padding: 11px 22px;
-    background: var(--brand-green);
-    border: 1.5px solid var(--brand-green);
-    color: white;
-    border-radius: 8px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 800;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    transition: all 0.25s ease;
-    box-shadow: 0 6px 14px rgba(141,196,18,0.30);
-  }
-  .diary-add-entry:hover {
-    background: var(--brand-green-dark);
-    border-color: var(--brand-green-dark);
-    transform: translateY(-1px);
-    box-shadow: 0 10px 20px rgba(141,196,18,0.36);
-  }
-
-  .diary-template {
-    font-size: 12px;
-    color: var(--body-text-light);
-    margin-bottom: 14px;
-  }
-  .diary-draft {
-    background: var(--cream-soft);
-    border: 1px solid var(--border-soft);
-    border-radius: 10px;
-    padding: 12px 14px;
-    margin-bottom: 14px;
-  }
-  .diary-draft-head {
-    font-size: 11px;
-    font-weight: 800;
-    color: var(--body-text-light);
-    text-transform: uppercase;
-    letter-spacing: 1.2px;
-    margin-bottom: 4px;
-  }
-  .diary-draft-body {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--olive-heading);
-  }
-  .diary-slots {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .diary-slot {
-    border: 1px solid var(--border-soft);
-    border-radius: 12px;
-    overflow: hidden;
-  }
-  .diary-slot-head {
-    background: var(--cream-soft);
-    padding: 9px 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .diary-slot-name {
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 800;
-    color: var(--olive-heading);
-  }
-  .diary-slot-time {
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--body-text-light);
-  }
-  .diary-slot-entries { padding: 10px 14px; }
-  .diary-slot-empty {
-    font-size: 12px;
-    color: var(--body-text-light);
-    font-style: italic;
-  }
-  .diary-entry {
-    padding: 8px 0;
-    border-bottom: 1px dashed var(--border-soft);
-    font-size: 12.5px;
-    color: var(--body-text);
-  }
-  .diary-entry:last-child { border-bottom: none; }
-  .diary-entry-time {
-    font-weight: 800;
-    color: var(--olive-heading);
-    margin-right: 8px;
-  }
-  .diary-entry-tags {
-    margin-top: 4px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .diary-entry-tag {
-    background: rgba(125,190,95,0.18);
-    color: var(--olive-medium);
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 50px;
-  }
-
-  .diary-feedback {
-    width: 100%;
-    margin-top: 16px;
-    padding: 11px 22px;
-    background: rgba(141,196,18,0.18);
-    border: 1px solid rgba(141,196,18,0.50);
-    color: var(--brand-green-dark);
-    border-radius: 8px;
-    font-family: 'Teachers', sans-serif;
-    font-size: 13px;
-    font-weight: 800;
-    cursor: pointer;
-    transition: all 0.25s ease;
-  }
-  .diary-feedback:not(:disabled):hover { background: var(--brand-green); color: white; border-color: var(--brand-green); }
-  .diary-feedback:disabled { opacity: 0.55; cursor: not-allowed; }
 
   /* Responsive */
   @media (max-width: 980px) {
-    .fc-grid { grid-template-columns: 1fr; }
     .fc-overview-grid { grid-template-columns: 1fr; }
     .fc-food-grid { grid-template-columns: 1fr; }
-    .diary-grid { grid-template-columns: 1fr; }
     .day-meal-row { grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 600px) {
@@ -5660,12 +4919,6 @@
      a LONG arrow shaft spanning most of the ring, not a text arrow glyph. */
   .arrow--ring { width: 28px; height: 28px; flex: none; }
   .arrow--ring svg { width: 28px; height: 28px; display: block; }
-  /* "Coming Soon" treatment for modules whose scope the client has not confirmed */
-  .soon-tag { flex: none; white-space: nowrap; background: var(--cream-warm);
-    color: var(--gold); font-family: 'Teachers', sans-serif; font-size: 7px; font-weight: 600;
-    letter-spacing: .2px; text-transform: uppercase; padding: 2px 6px; border-radius: 7px; }
-  /* re-opens the existing Health Number assessment from the dashboard card */
-  .health-retake-btn { margin-top: 4px; align-self: flex-start; }
   /* Nothing calculated yet. Same 65x45 pill and same layout — only muted, so an
      em dash cannot be mistaken for a scored result. */
   .health-card.is-untaken .health-badge { background: #E4E8DC; }
@@ -5878,13 +5131,6 @@
   .fit-hero__image { position: relative; height: 330px; overflow: hidden; background: #E9ECE5; }
   .fit-hero__image img { display: block; width: 100%; height: 385px; object-fit: cover;
     object-position: center top; }
-  .fit-static-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
-    min-width: 142px; min-height: 46px; display: inline-flex; align-items: center;
-    justify-content: center; padding: 10px 18px; border-radius: 999px;
-    background: rgba(255,255,255,.94); border: 1px solid rgba(68,101,20,.18);
-    box-shadow: 0 8px 24px rgba(26,43,12,.2); color: #446514;
-    font-family: 'Teachers', sans-serif; font-size: 12px; font-weight: 600;
-    letter-spacing: .9px; text-transform: uppercase; }
   .fit-hero figcaption { display: flex; align-items: center; justify-content: space-between;
     gap: 18px; padding: 15px 18px; color: var(--body-text); font-size: 13px; line-height: 1.5; }
   .fit-hero figcaption strong { font-family: 'Teachers', sans-serif; color: var(--olive-heading);
@@ -5940,8 +5186,6 @@
   .card p, .health-card p { font-family: 'Teachers', sans-serif; font-size: 16px;
     line-height: 22px; letter-spacing: 0.32px; color: #384C0C; }
 
-  .nav-ico { width: 24px; height: auto; flex-shrink: 0; display: block; }
-
   /* ---- Health Number module (My Progress) — same shell as the other cards ---- */
   .hn-card {
     position: relative;
@@ -5960,12 +5204,6 @@
   .hn-card__status { font-family: 'Teachers', sans-serif; font-size: 18px; color: #446514; }
   .hn-card__desc { font-family: 'Teachers', sans-serif; font-size: 16px; line-height: 22px;
     letter-spacing: .32px; color: #384C0C; margin: 0 0 18px; }
-  .hn-card__meta, .hn-card__dose { display: flex; gap: 26px; margin: 0 0 16px; }
-  .hn-card__meta div, .hn-card__dose div { display: flex; flex-direction: column; gap: 2px; }
-  .hn-card__meta span, .hn-card__dose span { font-family: 'Teachers', sans-serif; font-size: 10px;
-    letter-spacing: .8px; text-transform: uppercase; color: #7A8A66; }
-  .hn-card__meta b, .hn-card__dose b { font-family: 'Teachers', sans-serif; font-weight: 600;
-    font-size: 16px; color: #446514; }
   .hn-card .module-cta { align-self: flex-start; margin-top: auto; }
   .hn-card__num, .hn-card--good .hn-card__num { background: #A4C655; color: #FFFFFF; }
   .hn-card--none .hn-card__num { background: #E4E8DC; color: #8A8F82; } /* untaken: same palette as .health-card.is-untaken */
@@ -6019,7 +5257,6 @@
   .settings-save, .settings-outline { border:0; border-radius:999px; min-height:44px; padding:10px 18px; margin-top:18px; background:#446514; color:#fff; font:600 14px 'Teachers',sans-serif; cursor:pointer; transition:transform .18s ease, box-shadow .18s ease; }
   .settings-save:hover, .settings-outline:hover { transform:translateY(-1px); box-shadow:0 7px 16px rgba(56,76,12,.16); }
   .settings-save span, .settings-outline span { margin-left:12px; font-size:17px; }
-  .settings-save--quiet { background:#A4C655; color:#384C0C; }
   .settings-outline { display:block; width:100%; text-align:left; margin-top:10px; background:transparent; color:#446514; border:1px solid #DDE6C8; border-radius:10px; }
   .settings-toggle { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:55px; border-top:1px solid #EDF0E5; cursor:pointer; }
   .settings-toggle:first-of-type { border-top:0; }

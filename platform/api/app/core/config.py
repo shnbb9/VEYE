@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     # (housekeeping). 0 switches it off.
     purge_unverified_days: int = 30
 
+    # ---- "are you human" on the public forms (app/human_check) --------------------
+    # Cloudflare Turnstile. On only when both are set; with neither, nothing is
+    # loaded, asked or shown. One without the other stops a deployment starting
+    # and is said in the log anywhere else.
+    turnstile_site_key: str | None = None        # public: it is in the page
+    turnstile_secret_key: SecretStr | None = None
+
     sign_in_window_minutes: int = 15
     sign_in_max_failures: int = 10
     sign_in_max_failures_per_address: int = 50
@@ -266,6 +273,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return "auto" if info.field_name == "smtp_tls_mode" else None
         return value
+
+    @field_validator("turnstile_site_key", "turnstile_secret_key", mode="before")
+    @classmethod
+    def _a_pasted_key_is_only_the_key(cls, value):
+        # A key pasted into Secret Manager often keeps the line's end.
+        return (value.strip() or None) if isinstance(value, str) else value
+
+    @property
+    def human_check_on(self) -> bool:
+        return bool(self.turnstile_site_key and self.turnstile_secret_key)
 
     @property
     def admin_second_factors(self) -> frozenset[str]:

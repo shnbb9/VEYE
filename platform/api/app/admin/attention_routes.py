@@ -23,6 +23,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
+from sqlalchemy import func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.models import UserAccount
@@ -31,7 +32,7 @@ from app.companion.models import CompanionConversation
 from app.db.session import get_db
 from app.members.models import Member
 from app.requests.models import KIND_LABELS, MemberRequest
-from app.requests.service import reply_state
+from app.requests.service import UNANSWERED, reply_state
 
 router = APIRouter(prefix="/api/v1/admin/attention", tags=["admin-attention"], dependencies=[Depends(require_admin)])
 
@@ -67,9 +68,23 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def waiting_count(db: Session) -> int:
+    """How many items are in a WAITING state, for Home: the same answer as
+    counting `items`, without loading every message to get one number."""
+    gone = select(Member.id).where(or_(Member.archived_at.is_not(None), Member.erasure_requested_at.is_not(None)))
+    requests = select(func.count(MemberRequest.id)).where(
+        UNANSWERED, or_(MemberRequest.member_id.is_(None), MemberRequest.member_id.not_in(gone)))
+    conversations = select(func.count(CompanionConversation.id)).where(
+        CompanionConversation.flagged.is_(True), CompanionConversation.resolved_at.is_(None),
+        CompanionConversation.reviewed_at.is_(None), CompanionConversation.member_id.not_in(gone))
+    return (db.scalar(requests) or 0) + (db.scalar(conversations) or 0)
+
+
 def items(db: Session) -> list[AttentionItem]:
+    # The names of the members who wrote something, not of every member.
+    wrote = union(select(MemberRequest.member_id), select(CompanionConversation.member_id).where(CompanionConversation.flagged.is_(True)))
     people = {user.member_id: user.display_name for user in
-              db.query(UserAccount).filter(UserAccount.member_id.is_not(None)).all()}
+              db.query(UserAccount).filter(UserAccount.member_id.in_(wrote)).all()}
     # Archived members and members being erased are not "active members"
     # waiting for anything; what they wrote stays in its own place.
     gone = {mid for (mid,) in db.query(Member.id).filter(

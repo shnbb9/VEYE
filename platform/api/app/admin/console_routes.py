@@ -6,13 +6,16 @@ read-only; the console shows them exactly as the member's records hold them."""
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import Select, String, Subquery, cast, func, literal, null, select, union_all
 from sqlalchemy.orm import Session
 
 from app.assessments.models import HealthNumberAttempt
@@ -20,9 +23,9 @@ from app.assessments.routes import history_item as health_number_item
 from app.assessments.schemas import HealthNumberHistoryItem
 from app.assessments.service import CALCULATION_VERSION as HEALTH_NUMBER_VERSION
 from app.admin.audit import AccountActivityRow, account_activity, record_audit
-from app.admin.attention_routes import items as attention_items, WAITING as ATTENTION_WAITING
+from app.admin.attention_routes import waiting_count
 from app.admin.retention import RetentionOut, retention
-from app.admin.trends import NOT_SHARED, TREND_STATES, Trend, newest_attempts, trends_for
+from app.admin.trends import NOT_SHARED, TREND_STATES, Trend, compare, newest_attempts, trends_for
 from app.auth.dependencies import get_auth_service
 from app.auth.models import AuthSession, UserAccount
 from app.auth.principal import PORTAL_MEMBER, CurrentPrincipal, require_admin
@@ -38,6 +41,7 @@ from app.guided_flows.models import GuidedFlow, MemberGuidedFlowSession
 from app.health_permission.models import (
     STATE_LABELS as PERMISSION_LABELS,
     STATE_NOT_REQUESTED,
+    MemberHealthPermission,
 )
 from app.health_permission.service import HealthPermissionService
 from app.members.models import Member
@@ -372,21 +376,27 @@ def sharing_member_ids(db: Session) -> set[UUID]:
     return HealthPermissionService(db).sharing_member_ids()
 
 
-def _count(db: Session, model, allowed: set[UUID] | None = None) -> int:
+# Some members: their ids, or the query that finds them. A total over many
+# members takes the query (`HealthPermissionService.sharing_members`), so that
+# thousands of ids are not sent with each count.
+Members = Collection[UUID] | Select[tuple[UUID]]
+
+
+def _count(db: Session, model, allowed: Members | None = None) -> int:
     query = db.query(func.count(model.id))
     if allowed is not None:
-        query = query.filter(model.member_id.in_(allowed)) if allowed else query.filter(False)
+        query = query.filter(model.member_id.in_(allowed))
     return query.scalar() or 0
 
 
-def _distinct_members(db: Session, model, allowed: set[UUID] | None = None) -> int:
+def _distinct_members(db: Session, model, allowed: Members | None = None) -> int:
     query = db.query(func.count(func.distinct(model.member_id)))
     if allowed is not None:
-        query = query.filter(model.member_id.in_(allowed)) if allowed else query.filter(False)
+        query = query.filter(model.member_id.in_(allowed))
     return query.scalar() or 0
 
 
-def _tracker_counts(db: Session, distinct: bool, allowed: set[UUID] | None = None) -> TrackerCounts:
+def _tracker_counts(db: Session, distinct: bool, allowed: Members | None = None) -> TrackerCounts:
     fn = _distinct_members if distinct else _count
     return TrackerCounts(
         health_number=fn(db, HealthNumberAttempt, allowed), body_composition=fn(db, BodyCompositionAttempt, allowed),
@@ -395,52 +405,106 @@ def _tracker_counts(db: Session, distinct: bool, allowed: set[UUID] | None = Non
     )
 
 
-def _member_accounts(db: Session, member_id: UUID | None = None) -> list[tuple[Member, UserAccount]]:
+def _member_accounts(db: Session) -> list[tuple[Member, UserAccount]]:
     query = db.query(Member, UserAccount).join(UserAccount, UserAccount.member_id == Member.id)
-    if member_id is not None:
-        query = query.filter(Member.id == member_id)
     return [(member, user) for member, user in query.order_by(Member.created_at.desc()).all()]
+
+
+def _active_members(*columns: Any) -> Select[Any]:
+    """Members as every total means it: with an account, and not archived."""
+    return (select(*columns).select_from(Member).join(UserAccount, UserAccount.member_id == Member.id)
+            .where(Member.archived_at.is_(None)))
 
 
 def _initials(user: UserAccount) -> str:
     return f"{(user.first_name or ' ')[0]}{(user.last_name or ' ')[0]}".strip().upper() or "M"
 
 
-def _latest_per_member(db: Session, model, column="completed_at", member_id: UUID | None = None) -> dict[UUID, datetime]:
-    query = db.query(model.member_id, func.max(getattr(model, column)))
-    if member_id is not None:
-        query = query.filter(model.member_id == member_id)
-    rows = query.group_by(model.member_id).all()
-    return {member_id: _aware(at) for member_id, at in rows}
+def _moments() -> Subquery:
+    """Everything that makes a member active, one row each: whose, when, and
+    which of the five instruments it was (none for a Sprout conversation or a
+    session). What "last active" means is decided here and nowhere else."""
+    none = cast(null(), String)
+    return union_all(
+        *(select(model.member_id.label("member_id"), model.completed_at.label("at"), cast(literal(key), String).label("instrument"))
+          for key, (_, model, _, _) in INSTRUMENTS.items()),
+        select(CompanionConversation.member_id, CompanionConversation.last_message_at, none),
+        select(UserAccount.member_id, AuthSession.last_seen_at, none)
+        .join(UserAccount, UserAccount.id == AuthSession.user_id).where(UserAccount.member_id.is_not(None)),
+    ).subquery()
 
 
-def _member_rows(db: Session, member_id: UUID | None = None) -> list[MemberRow]:
-    """Every member's row, or one member's when `member_id` is given (Member
-    360 used to build every member's row to show one)."""
-    latest_hn = {owner: attempts[0] for owner, attempts in newest_attempts(
-        db, per_member=1, member_ids=[member_id] if member_id is not None else None).items()}
-    tracker_latest = [_latest_per_member(db, model, member_id=member_id) for model in
-                      (HealthNumberAttempt, BodyCompositionAttempt, BloodMarkerAttempt, HealthAssessmentAttempt, SimpleQuizAttempt)]
-    conversations = _latest_per_member(db, CompanionConversation, "last_message_at", member_id=member_id)
-    accounts = _member_accounts(db, member_id)
-    session_query = db.query(AuthSession.user_id, func.max(AuthSession.last_seen_at))
-    if member_id is not None:
-        session_query = session_query.filter(AuthSession.user_id.in_([user.id for _, user in accounts]))
-    sessions = {user_id: _aware(at) for user_id, at in session_query.group_by(AuthSession.user_id).all()}
+@dataclass(slots=True)
+class DirectoryEntry:
+    """What the directory searches, filters, sorts and counts by, for one
+    member. The row a person sees is a MemberRow, built for the page shown."""
+
+    member_id: UUID
+    name: str
+    email: str
+    joined_at: datetime
+    email_verified: bool
+    is_active: bool
+    archived_at: datetime | None
+    sharing_state: str
+    onboarding: str
+    trend: Trend                      # NOT_SHARED unless the member shares
+    last_active_at: datetime | None
+
+    @property
+    def sharing_label(self) -> str:
+        return SHARING_LABELS.get(self.sharing_state, self.sharing_state)
+
+    @property
+    def health_number(self) -> float | None:
+        return self.trend.current
+
+
+def _directory(db: Session) -> list[DirectoryEntry]:
+    """Every member, as light as the directory's questions allow: columns, in
+    two queries, however many there are. A result of somebody who does not
+    share is never read, so nothing done with these entries can reveal one."""
+    shares = HealthPermissionService.sharing_members()
+    results = newest_attempts(db, per_member=2, member_ids=shares)
+    sharing, moments = shares.subquery(), _moments()
+    active = select(moments.c.member_id, func.max(moments.c.at).label("at"),
+                    func.count().filter(moments.c.instrument == "health_number").label("health_numbers")).group_by(moments.c.member_id).subquery()
+    return [DirectoryEntry(
+        member_id=member_id, name=f"{first} {last}".strip(), email=email, joined_at=joined_at, email_verified=verified_at is not None,
+        is_active=is_active, archived_at=archived_at, sharing_state=state or STATE_NOT_REQUESTED,
+        onboarding="Complete" if scored else "Not started",
+        trend=compare(results.get(member_id, [])) if sharer else NOT_SHARED, last_active_at=_aware(active_at),
+    ) for member_id, first, last, email, joined_at, verified_at, is_active, archived_at, active_at, scored, state, sharer in db.execute(
+        select(Member.id, UserAccount.first_name, UserAccount.last_name, UserAccount.email, Member.created_at, UserAccount.email_verified_at,
+               UserAccount.is_active, Member.archived_at, active.c.at, active.c.health_numbers,
+               MemberHealthPermission.state, sharing.c.member_id)
+        .join(UserAccount, UserAccount.member_id == Member.id).outerjoin(active, active.c.member_id == Member.id)
+        .outerjoin(MemberHealthPermission, MemberHealthPermission.member_id == Member.id)
+        .outerjoin(sharing, sharing.c.member_id == Member.id))]
+
+
+def _member_rows(db: Session, member_ids: list[UUID]) -> list[MemberRow]:
+    """The rows of these members, in this order: a page of the directory, or
+    the one member Member 360 shows. Never of everybody."""
+    latest_hn = {owner: attempts[0] for owner, attempts in newest_attempts(db, per_member=1, member_ids=member_ids).items()}
+    moments = _moments()
+    activity = {member_id: (at, instruments) for member_id, at, instruments in db.execute(
+        select(moments.c.member_id, func.max(moments.c.at), func.count(func.distinct(moments.c.instrument)))
+        .where(moments.c.member_id.in_(member_ids)).group_by(moments.c.member_id))}
+    accounts = {member.id: (member, user) for member, user in
+                db.query(Member, UserAccount).join(UserAccount, UserAccount.member_id == Member.id).filter(Member.id.in_(member_ids))}
 
     rows: list[MemberRow] = []
-    for member, user in accounts:
+    for member, user in (accounts[member_id] for member_id in member_ids if member_id in accounts):
         hn = latest_hn.get(member.id)
-        candidates = [d.get(member.id) for d in tracker_latest] + [conversations.get(member.id), sessions.get(user.id)]
-        candidates = [c for c in candidates if c is not None]
+        last_active_at, instruments = activity.get(member.id, (None, 0))
         rows.append(MemberRow(
             member_id=member.id, account_id=user.id, name=user.display_name, email=user.email, initials=_initials(user),
             joined_at=_aware(member.created_at), email_verified=user.email_verified_at is not None, is_active=user.is_active,
             is_synthetic=user.is_synthetic, admin_access=user.admin_access,
             health_number=float(hn.displayed_score) if hn else None, health_number_status=hn.status if hn else None,
             health_number_at=_aware(hn.completed_at) if hn else None,
-            trackers_completed=sum(1 for d in tracker_latest if member.id in d),
-            last_active_at=max(candidates) if candidates else None,
+            trackers_completed=instruments, last_active_at=_aware(last_active_at),
             onboarding="Complete" if hn else "Not started",
             has_photo=bool(user.photo_object_key), photo_version=photo_version(user),
             archived_at=_aware(member.archived_at), archived_by=member.archived_by, archive_reason=member.archive_reason,
@@ -448,12 +512,7 @@ def _member_rows(db: Session, member_id: UUID | None = None) -> list[MemberRow]:
     return rows
 
 
-def _active_rows(db: Session) -> list[MemberRow]:
-    """Members as every total and list means it unless it says otherwise."""
-    return [row for row in _member_rows(db) if row.archived_at is None]
-
-
-def _segments(db: Session, rows: list[MemberRow]) -> MemberSegments:
+def _segments(db: Session, rows: list[DirectoryEntry]) -> MemberSegments:
     active = [r for r in rows if r.archived_at is None]
     now = _now()
     return MemberSegments(
@@ -532,46 +591,55 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
     now = _now()
     week = now - timedelta(days=7)
     month = now - timedelta(days=30)
-    every = _member_rows(db)  # built once: it was built twice per visit
-    rows = [row for row in every if row.archived_at is None]
-    names = {row.member_id: row.name for row in every}
     # A row here is a member's name beside their health result, which is the
     # plainest disclosure in the console. Nothing enters this feed, or the
     # totals below it, for a member who has not shared.
-    allowed = sharing_member_ids(db)
+    allowed = HealthPermissionService.sharing_members()
 
-    activity: list[ActivityRow] = []
-    for kind, model in (("health_number", HealthNumberAttempt), ("body_composition", BodyCompositionAttempt),
-                        ("blood_markers", BloodMarkerAttempt), ("health_assessment", HealthAssessmentAttempt),
-                        ("simple_quiz", SimpleQuizAttempt)):
-        recent = db.query(model).filter(model.member_id.in_(allowed)) if allowed else None
-        for attempt in (recent.order_by(model.completed_at.desc()).limit(12).all() if recent is not None else []):
-            result, _ = _attempt_result(kind, attempt)
-            activity.append(ActivityRow(at=_aware(attempt.completed_at), member_id=attempt.member_id,
-                                        member_name=names.get(attempt.member_id, "Member"), kind=kind, summary=result))
+    attempts: list[tuple[str, Any]] = [
+        (kind, attempt) for kind, (_, model, _, _) in INSTRUMENTS.items()
+        for attempt in db.query(model).filter(model.member_id.in_(allowed)).order_by(model.completed_at.desc()).limit(12)]
     # Opening Sprout starts an empty conversation; it is not activity, and the
     # Conversations screen does not list it, so no link may lead to it.
-    for conversation in (db.query(CompanionConversation).filter(CompanionConversation.message_count > 0)
-                         .order_by(CompanionConversation.last_message_at.desc()).limit(12).all()):
+    conversations = (db.query(CompanionConversation).filter(CompanionConversation.message_count > 0)
+                     .order_by(CompanionConversation.last_message_at.desc()).limit(12).all())
+    guided = db.query(MemberGuidedFlowSession).order_by(MemberGuidedFlowSession.updated_at.desc()).limit(12).all()
+    requests = db.query(MemberRequest).order_by(MemberRequest.created_at.desc()).limit(12).all()
+    # The names of the people in the feed, not of every member.
+    in_feed = {row.member_id for row in (*(attempt for _, attempt in attempts), *conversations, *guided, *requests)}
+    names = {user.member_id: user.display_name for user in db.query(UserAccount).filter(UserAccount.member_id.in_(in_feed))}
+
+    activity: list[ActivityRow] = []
+    for kind, attempt in attempts:
+        result, _ = _attempt_result(kind, attempt)
+        activity.append(ActivityRow(at=_aware(attempt.completed_at), member_id=attempt.member_id,
+                                    member_name=names.get(attempt.member_id, "Member"), kind=kind, summary=result))
+    for conversation in conversations:
         activity.append(ActivityRow(at=_aware(conversation.last_message_at), member_id=conversation.member_id,
                                     member_name=names.get(conversation.member_id, "Member"), kind="companion",
                                     summary=f"Sprout conversation · {conversation.message_count} messages"))
     titles = {flow.key: flow.title for flow in db.query(GuidedFlow).all()}
-    for session in db.query(MemberGuidedFlowSession).order_by(MemberGuidedFlowSession.updated_at.desc()).limit(12).all():
+    for session in guided:
         activity.append(ActivityRow(at=_aware(session.updated_at), member_id=session.member_id,
                                     member_name=names.get(session.member_id, "Member"), kind="guided_flow",
                                     summary=f"{titles.get(session.flow_key, session.flow_key)} · {session.status.replace('_', ' ')}"))
-    for req in db.query(MemberRequest).order_by(MemberRequest.created_at.desc()).limit(12).all():
+    for req in requests:
         activity.append(ActivityRow(at=_aware(req.created_at), member_id=req.member_id or UUID(int=0),
                                     member_name=req.name or names.get(req.member_id, "Visitor"), kind="request",
                                     summary=f"{request_out(req).kind_label} · {req.subject or req.message[:60]}"))
     activity.sort(key=lambda row: row.at, reverse=True)
 
+    moments = _moments()
+    total, verified, new_week, new_month = db.execute(_active_members(
+        func.count(Member.id), func.count(UserAccount.email_verified_at),
+        func.count(Member.id).filter(Member.created_at >= week), func.count(Member.id).filter(Member.created_at >= month))).one()
+    active_week = db.scalar(_active_members(func.count(Member.id)).where(
+        Member.id.in_(select(moments.c.member_id).where(moments.c.at >= week)))) or 0
+    newest = db.execute(_active_members(Member, UserAccount).order_by(Member.created_at.desc()).limit(6)).all()
+
     return OverviewOut(
-        members_total=len(rows), members_verified=sum(1 for r in rows if r.email_verified),
-        members_new_last_7_days=sum(1 for r in rows if r.joined_at >= week),
-        members_new_last_30_days=sum(1 for r in rows if r.joined_at >= month),
-        members_active_last_7_days=sum(1 for r in rows if r.last_active_at and r.last_active_at >= week),
+        members_total=total, members_verified=verified, members_new_last_7_days=new_week,
+        members_new_last_30_days=new_month, members_active_last_7_days=active_week,
         completions=_tracker_counts(db, distinct=False, allowed=allowed),
         members_completed=_tracker_counts(db, distinct=True, allowed=allowed),
         guided_sessions_total=_count(db, MemberGuidedFlowSession),
@@ -584,12 +652,12 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
         requests_new=db.query(func.count(MemberRequest.id)).filter(MemberRequest.status == STATUS_NEW).scalar() or 0,
         requests_in_progress=db.query(func.count(MemberRequest.id)).filter(MemberRequest.status == STATUS_IN_PROGRESS).scalar() or 0,
         questions_awaiting_reply=RequestService(db).questions_awaiting(),
-        attention_waiting=sum(1 for item in attention_items(db) if item.state in ATTENTION_WAITING),
+        attention_waiting=waiting_count(db),
         mood_entries_total=_count(db, MoodEntry, allowed),
         # The diary is not part of the sharing choice (Cara, 25 Nov 2026).
         food_diary_entries_total=_count(db, FoodDiaryEntry),
-        recent_members=[RecentMember(member_id=r.member_id, name=r.name, email=r.email, joined_at=r.joined_at,
-                                     email_verified=r.email_verified, is_synthetic=r.is_synthetic) for r in rows[:6]],
+        recent_members=[RecentMember(member_id=member.id, name=user.display_name, email=user.email, joined_at=_aware(member.created_at),
+                                     email_verified=user.email_verified_at is not None, is_synthetic=user.is_synthetic) for member, user in newest],
         recent_activity=activity[:15], generated_at=now,
     )
 
@@ -606,11 +674,13 @@ def _apply_sharing(db: Session, rows: list[MemberRow]) -> dict[UUID, str]:
     Every screen that renders a MemberRow goes through here. The members list
     and Member 360 both build rows from `_member_rows`, and gating only one of
     them left the figure on the other — which is precisely what happened, and
-    why there is one function rather than two copies of the rule.
+    why there is one function rather than two copies of the rule. What the
+    directory filters and sorts by is withheld in `_directory`, at the query.
     """
-    sharing = HealthPermissionService(db).states_for([r.member_id for r in rows])
-    allowed = sharing_member_ids(db)
-    trends = trends_for(db, allowed & {r.member_id for r in rows})
+    ids = [r.member_id for r in rows]
+    sharing = HealthPermissionService(db).states_for(ids)
+    allowed = set(db.scalars(HealthPermissionService.sharing_members().where(MemberHealthPermission.member_id.in_(ids))))
+    trends = trends_for(db, allowed)
     for row in rows:
         row.sharing_state = sharing.get(row.member_id, STATE_NOT_REQUESTED)
         row.sharing_label = SHARING_LABELS.get(row.sharing_state, row.sharing_state)
@@ -639,14 +709,12 @@ def members(
     page: int = Query(default=1, ge=1), page_size: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> MembersPage:
-    rows = _member_rows(db)
+    # What somebody does not share is already withheld in these entries, before
+    # any filter or sort, so neither can be used to infer it.
+    rows = _directory(db)
     segments = _segments(db, rows)
     if archived != "include":
         rows = [r for r in rows if (r.archived_at is not None) == (archived == "only")]
-    # Done before filtering and sorting, so neither can be used to infer a
-    # number the console is not entitled to see.
-    _apply_sharing(db, rows)
-    db.commit()
     needle = q.strip().lower()
     now = _now()
     if needle:
@@ -674,11 +742,12 @@ def members(
     elif active == "never":
         rows = [r for r in rows if r.last_active_at is None]
 
-    counts = {state: sum(1 for r in rows if r.trend.state == state) for state in TREND_STATES}
+    found = Counter(r.trend.state for r in rows)
+    counts = {state: found[state] for state in TREND_STATES}
     if trend != "any":
         rows = [r for r in rows if r.trend.state == trend]
 
-    keys = {
+    keys: dict[str, Any] = {
         "name": lambda r: r.name.lower(),
         "joined": lambda r: r.joined_at,
         "health_number": lambda r: r.health_number,
@@ -691,14 +760,14 @@ def members(
     # round with the column: equal values (several members on 1.0) once stayed
     # put, and pressing a header twice then changed nothing on screen.
     key = keys[sort]
-    rows.sort(key=lambda r: str(r.member_id))
     present = sorted((r for r in rows if key(r) is not None), key=lambda r: (key(r), str(r.member_id)),
                      reverse=(direction == "desc"))
-    rows = present + [r for r in rows if key(r) is None]
+    rows = present + sorted((r for r in rows if key(r) is None), key=lambda r: str(r.member_id))
     total = len(rows)
     start = (page - 1) * page_size
-    return MembersPage(rows=rows[start:start + page_size], total=total, page=page, page_size=page_size,
-                       segments=segments, trends=counts)
+    shown = _member_rows(db, [r.member_id for r in rows[start:start + page_size]])
+    _apply_sharing(db, shown)
+    return MembersPage(rows=shown, total=total, page=page, page_size=page_size, segments=segments, trends=counts)
 
 
 @router.get("/members/{member_id}", response_model=Member360Out)
@@ -706,7 +775,7 @@ def member_360(member_id: UUID, principal: CurrentPrincipal = Depends(require_ad
                db: Session = Depends(get_db),
                runtime: Runtime = Depends(get_runtime)) -> Member360Out:
     member, user = _member_or_404(db, member_id)
-    profile = next(iter(_member_rows(db, member_id)), None)
+    profile = next(iter(_member_rows(db, [member_id])), None)
     if profile is None:
         raise HTTPException(status_code=404, detail="That member was not found.")
     _apply_sharing(db, [profile])
@@ -857,16 +926,14 @@ def insights(db: Session = Depends(get_db)) -> InsightsOut:
     # administrator reads one after the other.
     members = (db.query(Member.created_at)
                .join(UserAccount, UserAccount.member_id == Member.id).filter(Member.archived_at.is_(None)).all())
-    rows = _active_rows(db)
+    joined, verified = db.execute(_active_members(func.count(Member.id), func.count(UserAccount.email_verified_at))).one()
+    onboarded = db.scalar(_active_members(func.count(Member.id)).where(Member.id.in_(select(HealthNumberAttempt.member_id)))) or 0
     # Sign-ups, requests and Companion usage carry no health content and stay.
     # Everything derived from a health, mood or food record is counted only for
     # members who have shared.
-    allowed = sharing_member_ids(db)
-    attempts_by_month = {}
-    for key, (_, model, _, _) in INSTRUMENTS.items():
-        dates = ([at for (at,) in db.query(model.completed_at).filter(model.member_id.in_(allowed)).all()]
-                 if allowed else [])
-        attempts_by_month[key] = _by_month(dates)
+    allowed = HealthPermissionService.sharing_members()
+    attempts_by_month = {key: _by_month([at for (at,) in db.query(model.completed_at).filter(model.member_id.in_(allowed))])
+                         for key, (_, model, _, _) in INSTRUMENTS.items()}
     titles = {flow.key: flow.title for flow in db.query(GuidedFlow).all()}
     sessions = db.query(MemberGuidedFlowSession).all()
     flows = []
@@ -878,7 +945,7 @@ def insights(db: Session = Depends(get_db)) -> InsightsOut:
             completed=sum(1 for s in mine if s.status == "completed"), skipped=sum(1 for s in mine if s.status == "skipped"),
         ))
     return InsightsOut(
-        members_total=len(members), members_sharing=len(allowed or ()), members_by_month=_by_month([at for (at,) in members]),
+        members_total=len(members), members_sharing=len(sharing_member_ids(db)), members_by_month=_by_month([at for (at,) in members]),
         attempts=_tracker_counts(db, distinct=False, allowed=allowed),
         members_completed=_tracker_counts(db, distinct=True, allowed=allowed),
         attempts_by_month=attempts_by_month, guided_flows=flows,
@@ -893,9 +960,8 @@ def insights(db: Session = Depends(get_db)) -> InsightsOut:
         food_diary_members=_distinct_members(db, FoodDiaryEntry),
         retention=retention(db),
         getting_started=GettingStarted(
-            joined=len(rows), verified=sum(1 for r in rows if r.email_verified),
-            onboarding_complete=sum(1 for r in rows if r.onboarding == "Complete"),
-            food_choices_started=_distinct_members(db, MemberFoodSelection, {r.member_id for r in rows})),
+            joined=joined, verified=verified, onboarding_complete=onboarded,
+            food_choices_started=_distinct_members(db, MemberFoodSelection, _active_members(Member.id))),
         generated_at=_now(),
     )
 

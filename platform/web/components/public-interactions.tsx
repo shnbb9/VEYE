@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { sendWithHumanCheck, startHumanCheck, type HumanCheck } from "@/lib/human-check";
 import { sendPublicRequest } from "@/lib/member-api";
 
 export function PublicInteractions() {
@@ -96,12 +97,25 @@ export function PublicInteractions() {
     const field = document.getElementById("helpAskInput") as HTMLInputElement | null;
     const submit = document.getElementById("helpAskSubmit");
     const notice = document.getElementById("helpAskDone");
+    // The "are you human" check, when it is on: started when somebody opens the
+    // question box, not for everybody who reads the page.
+    let human: HumanCheck | null = null;
+    const startCheck = () => {
+      if (human || !submit?.parentElement) return;
+      const box = document.createElement("div");
+      box.className = "human-check";
+      box.hidden = true;
+      submit.parentElement.after(box);
+      const started = startHumanCheck(box);
+      human = started;
+      cleanup.push(() => { started.stop(); box.remove(); });
+    };
     on(ask, "click", () => {
       if (!panel) return;
       const opening = panel.hidden;
       panel.hidden = !opening;
       ask?.setAttribute("aria-expanded", String(opening));
-      if (opening) field?.focus();
+      if (opening) { startCheck(); field?.focus(); }
     });
     const emailField = document.getElementById("helpAskEmail") as HTMLInputElement | null;
     let sending = false;
@@ -117,7 +131,8 @@ export function PublicInteractions() {
       sending = true;
       if (submit) (submit as HTMLButtonElement).disabled = true;
       try {
-        await sendPublicRequest({ kind: "help_question", message: field.value.trim(), email: email || null, page: "/help" });
+        const message = field.value.trim();
+        await sendWithHumanCheck(human, (headers) => sendPublicRequest({ kind: "help_question", message, email: email || null, page: "/help" }, headers));
         if (notice) {
           notice.textContent = email
             ? "Thanks — your question has been received. We will reply to the email you left."

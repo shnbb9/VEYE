@@ -31,6 +31,7 @@ from app.content.models import STATUS_PUBLISHED, ContentEntry
 from app.daily_tip.models import (ORIGIN_DAILY, ORIGIN_MANUAL, STATUS_DISCARDED, STATUS_DRAFT, STATUS_FAILED,
                                   STATUS_PUBLISHED as TIP_PUBLISHED, STATUS_WRITING, DailyTip)
 from app.product_settings.models import ProductSetting
+from app.usage import meter
 
 log = logging.getLogger("veye.daily_tip")
 
@@ -173,7 +174,8 @@ def ask_model(llm, recent: list[str], theme: str = THEMES[0]) -> tuple[str | Non
         client_content=False, classification=DataClassification.GENERAL,
     )
     try:
-        response = llm.complete(request)
+        with meter.counted_as(meter.DAILY_TIP):
+            response = llm.complete(request)
     except Exception as exc:  # a tip is never worth an error page
         log.warning("daily tip not written: %s: %s", type(exc).__name__, str(exc)[:200])
         return None, f"the model did not answer ({type(exc).__name__})"

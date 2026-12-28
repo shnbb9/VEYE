@@ -96,7 +96,6 @@ button { cursor: pointer; }
 /* ---- utility -------------------------------------------------------------- */
 .stack   { display: flex; flex-direction: column; }
 .row     { display: flex; align-items: center; }
-.row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
 .wrap    { flex-wrap: wrap; }
 .grow    { flex: 1 1 auto; min-width: 0; }
 .gap-1 { gap: var(--s-1); } .gap-2 { gap: var(--s-2); } .gap-3 { gap: var(--s-3); }

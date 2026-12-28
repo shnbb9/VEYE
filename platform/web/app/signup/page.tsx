@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { AuthFrame, FormError, PasswordField } from "@/components/auth/auth-frame";
+import { useHumanCheck } from "@/components/use-human-check";
+import { usePublishedSignupWords } from "@/components/auth/signup-words";
 import { resendVerification, signUp } from "@/lib/auth-api";
 import { PENDING_ANSWERS_KEY, PREFILL_EMAIL_KEY } from "@/lib/auth-keys";
 import type { Answers } from "@/lib/health-number";
@@ -18,11 +20,13 @@ import { forgetSavedResultTokens, heldSavedResultToken } from "@/lib/prospects-a
    your email, open the link, then sign in. */
 
 export default function SignUpPage() {
+  const published = usePublishedSignupWords();
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "", phone: "", postal_code: "", password: "", confirm: "", remember: true });
   const [answers, setAnswers] = useState<Answers | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [heldToken, setHeldToken] = useState<string | null>(null);
+  const human = useHumanCheck();
   // Set once the API has accepted the sign-up: the address the link went to,
   // and whether a saved result is waiting on that address being proven.
   const [sent, setSent] = useState<{ email: string; savedPending: boolean } | null>(null);
@@ -49,11 +53,11 @@ export default function SignUpPage() {
     setBusy(true);
     try {
       const email = form.email.trim();
-      const result = await signUp({
+      const result = await human.send((headers) => signUp({
         first_name: form.first_name.trim(), last_name: form.last_name.trim(), email, password: form.password,
         confirm_password: form.confirm, phone: form.phone.trim(), postal_code: form.postal_code.trim(), remember: form.remember,
         answers: answers ?? undefined, prospectClaimToken: heldToken ?? undefined,
-      });
+      }, headers));
       try { sessionStorage.removeItem(PREFILL_EMAIL_KEY); sessionStorage.removeItem(PENDING_ANSWERS_KEY); } catch { /* ignore */ }
       // An older API said outright that the saved result now waits on the
       // address; then the tab no longer needs to hold the capability.
@@ -96,14 +100,18 @@ export default function SignUpPage() {
         </div>
 
         <p className="legal legal--terms">By signing in to Veye, you&rsquo;re agreeing to our <Link href="/terms">Terms and Conditions</Link>, and <Link href="/privacy">Privacy Policy</Link>.</p>
+        <div ref={human.box} className="human-check" hidden />
         <FormError message={error} />
 
         <button type="submit" className="btn btn--primary btn--mt" disabled={busy}>{busy ? "Creating your account…" : "Sign Up"}</button>
 
         {/* The prototype's small print word for word (build/signup.html; owner
             decision, 14 Nov 2026). "Bank-level security" and "not shared with
-            third parties" are listed for counsel in RELEASE_READINESS. */}
-        <p className="legal legal--privacy">We take your privacy very seriously. Your data is completely confidential and encrypted with bank-level security. We do not share your data with third parties and we do not send spam.</p>
+            third parties" are listed for counsel in RELEASE_READINESS. Said
+            until others are published from Settings -> Safety and permission
+            words; the API made that HTML, with every word escaped. */}
+        {published ? <div className="legal legal--privacy" data-testid="signup-privacy" dangerouslySetInnerHTML={{ __html: published }} />
+          : <p className="legal legal--privacy" data-testid="signup-privacy">We take your privacy very seriously. Your data is completely confidential and encrypted with bank-level security. We do not share your data with third parties and we do not send spam.</p>}
       </form>
     </AuthFrame>
   );
@@ -114,10 +122,12 @@ export default function SignUpPage() {
 function CheckYourEmail({ email, savedPending }: { email: string; savedPending: boolean }) {
   const [resend, setResend] = useState<{ state: "idle" | "sending" | "sent" | "failed"; message?: string }>({ state: "idle" });
 
+  const human = useHumanCheck();
+
   async function again() {
     setResend({ state: "sending" });
     try {
-      await resendVerification(email);
+      await human.send((headers) => resendVerification(email, headers));
       setResend({ state: "sent" });
     } catch (reason) {
       setResend({ state: "failed", message: reason instanceof Error ? reason.message : "The link could not be sent just now. Please try again in a little while." });
@@ -135,6 +145,7 @@ function CheckYourEmail({ email, savedPending }: { email: string; savedPending: 
             Your saved result will be added to your account as soon as you verify your email address.
           </p>
         )}
+        {resend.state !== "sent" && <div ref={human.box} className="human-check" hidden />}
         {resend.state === "sent"
           ? <p className="auth__notice" role="status" data-testid="signup-resent">Sent — check your inbox.</p>
           : <button type="button" className="btn btn--primary btn--mt" disabled={resend.state === "sending"} onClick={() => void again()} data-testid="signup-resend">

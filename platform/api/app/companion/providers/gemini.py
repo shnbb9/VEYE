@@ -33,8 +33,9 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from app.companion.providers.google_backend import CutShort, Refused, choose_backend
+from app.companion.providers.google_backend import CutShort, Refused, choose_backend, used_by
 from app.companion.providers.llm import (
+    NO_MEMBER_CONTEXT,
     ClientContentNotAllowed,
     DataClassification,
     LLMRequest,
@@ -74,10 +75,10 @@ def carries_member_data(request: LLMRequest) -> bool:
     """
     if MEMBER_CONTEXT_MARKER in (request.system or ""):
         section = request.system.split(MEMBER_CONTEXT_MARKER, 1)[1].strip()
-        # The section exists but every line may be "not available", which
-        # carries nothing about the member.
+        # The section exists but every line may be "not available", or say that
+        # there is none, which carries nothing about the member.
         meaningful = [line for line in section.splitlines()
-                      if line.strip() and "not available" not in line]
+                      if line.strip() and line.strip() != NO_MEMBER_CONTEXT and "not available" not in line]
         return bool(meaningful)
     return False
 
@@ -142,26 +143,17 @@ class GeminiLLMProvider:
         contents = [{"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]}
                     for m in request.messages]
         response, attempts = self.backend.call(lambda client, timeout_ms: client.models.generate_content(
-            model=self.model, contents=contents, config=self._config(request, timeout_ms)))
-        usage = getattr(response, "usage_metadata", None)
-        thinking = getattr(usage, "thoughts_token_count", None)
-        written = getattr(usage, "candidates_token_count", None)
-        read = getattr(usage, "prompt_token_count", None)
-        output = None if written is None and thinking is None else (written or 0) + (thinking or 0)
-        # Counted before anything is made of the answer: an answer that was cut
-        # short was paid for too.
-        cost = self.backend.spent(read, output)
-        text = (getattr(response, "text", None) or "").strip()
-        reason = _finish_reason(response)
+            model=self.model, contents=contents, config=self._config(request, timeout_ms)), answered=_an_answer)
+        used, text, reason = used_by(response), _text(response), _finish_reason(response)
         answer = LLMResponse(
-            text=text, provider=self.name, model=self.model, input_tokens=read, output_tokens=output,
+            text=text, provider=self.name, model=self.model, input_tokens=used.read, output_tokens=used.wrote,
             latency_ms=int((time.perf_counter() - started) * 1000), finish_reason=reason,
-            backend=self.backend.kind, thinking_tokens=thinking, attempts=attempts, estimated_cost_usd=cost,
+            backend=self.backend.kind, thinking_tokens=used.thinking, attempts=attempts, estimated_cost_usd=self.backend.cost_of(used),
         )
         failure: CutShort | Refused | None = None
         if reason == "MAX_TOKENS":
             failure = CutShort(f"{self.model} reached its limit before it had finished.")
-        elif not text or reason not in (None, "STOP", "FINISH_REASON_UNSPECIFIED"):
+        elif not _an_answer(response):
             # A word of Google's own, and nothing of what was asked.
             failure = Refused(f"{self.model} gave no answer ({_blocked(response) or reason or 'nothing came back'}).")
         if failure is not None:
@@ -210,6 +202,15 @@ def _word(value) -> str | None:
 def _finish_reason(response) -> str | None:
     candidates = getattr(response, "candidates", None) or []
     return _word(getattr(candidates[0], "finish_reason", None)) if candidates else None
+
+
+def _text(response) -> str:
+    return (getattr(response, "text", None) or "").strip()
+
+
+def _an_answer(response) -> bool:
+    """Finished, and with something in it."""
+    return bool(_text(response)) and _finish_reason(response) in (None, "STOP", "FINISH_REASON_UNSPECIFIED")
 
 
 def _blocked(response) -> str | None:

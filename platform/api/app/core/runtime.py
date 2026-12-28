@@ -17,6 +17,7 @@ from app.auth.provider import DevelopmentSessionAuthProvider
 from app.companion.providers.embeddings import EmbeddingProvider, build_embedding_provider
 from app.companion.providers.llm import LLMProvider, build_llm_provider
 from app.core.config import Settings, reveal, settings
+from app.human_check.verifier import HumanVerifier, build_human_verifier
 from app.knowledge.object_store import KnowledgeObjectStore, build_object_store
 from app.notifications import templates
 from app.notifications.email import EmailProvider, build_email_provider
@@ -43,6 +44,8 @@ class Runtime:
     langfuse_status: str
     # The Daily Health tip's writer; None means it asks `llm`.
     tip_llm: LLMProvider | None = None
+    # The "are you human" check on the public forms; None is off.
+    human: HumanVerifier | None = None
     # "Now", for the rules whose correctness is about time — retention expiry,
     # token lifetimes. Real UTC time in every deployment; tests replace it to
     # walk a record past its expiry without waiting fifteen days.
@@ -126,7 +129,7 @@ def build_runtime(config: Settings | None = None) -> Runtime:
                                   capture_content=config.ai_telemetry_capture_content)
     return Runtime(settings=config, auth_provider=auth_provider, identity=identity, email=email, llm=llm, embeddings=embeddings,
                    object_store=object_store, media_store=media_store, telemetry=telemetry, langfuse_status=langfuse_status,
-                   tip_llm=tip_llm)
+                   tip_llm=tip_llm, human=build_human_verifier(config))
 
 
 def get_runtime() -> Runtime:

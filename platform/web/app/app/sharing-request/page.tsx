@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useToast } from "@/components/member/member-chrome";
+import { SharingTermsFacts } from "@/components/member/permission-terms";
 import { resendVerification } from "@/lib/auth-api";
 import {
   declineHealthPermission, getHealthPermission, getSharingRequest, grantHealthPermission,
@@ -76,6 +77,8 @@ function SharingRequest() {
   const decided = permission && ["granted", "declined"].includes(permission.state) && !ref;
   const answered = permission && ref && permission.state !== "requested";
   const asking = permission?.open_request ?? null;
+  // Sharing already, under words that have been changed since.
+  const again = permission?.asked_again === true && permission.email_verified !== false;
 
   return (
     <div className="consent-page">
@@ -123,23 +126,7 @@ function SharingRequest() {
             </div>
           </div>
 
-          {/* Every part of the terms on one grid: what it is on the left, the
-              words on the right, so each line starts where the last one did. */}
-          <dl className="consent__facts">
-            <div>
-              <dt className="consent__heading">What would be shared</dt>
-              <dd>
-                <ul className="consent__list" data-testid="sharing-request-categories">
-                  {terms.categories.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-                <p className="consent__aside">{terms.companion_use}</p>
-              </dd>
-            </div>
-            <div><dt className="consent__heading">Who receives it, and why</dt><dd><b>{terms.recipient}.</b> {terms.purpose}</dd></div>
-            <div><dt className="consent__heading">For how long</dt><dd>{terms.expiry_rule} {terms.withdrawal}</dd></div>
-            <div><dt className="consent__heading">What is not covered</dt><dd>{terms.not_covered}</dd></div>
-            <div><dt className="consent__heading">If you don&rsquo;t allow it</dt><dd>{terms.decline_effect}</dd></div>
-          </dl>
+          <SharingTermsFacts terms={terms} />
 
           <details className="consent__details">
             <summary>Read the full terms</summary>
@@ -147,7 +134,21 @@ function SharingRequest() {
           </details>
 
           <div className="consent__decide">
-            {decided || answered ? (
+            {again ? (
+              <>
+                <h3 className="consent__heading">These words have changed</h3>
+                <p className="settings-help" data-testid="sharing-request-again">
+                  You are sharing with the Veye team under the words you read before, and that stands until you decide otherwise.
+                  Please read the new ones above.
+                </p>
+                <div className="consent__choices" role="group" aria-label="Your choice">
+                  <button className="consent__choice" type="button" disabled={busy !== null} onClick={() => void decide(true, terms)} data-testid="sharing-agree-updated">
+                    {busy === "allow" ? "Saving…" : "Agree to the new words"}
+                  </button>
+                  <button className="consent__choice" type="button" disabled={busy !== null} onClick={() => router.push("/app/settings?section=privacy")} data-testid="sharing-change-instead">Change my choice in Settings</button>
+                </div>
+              </>
+            ) : decided || answered ? (
               <p className="consent__status" role="status" data-testid="sharing-request-decided">
                 <span className={`consent__dot${permission.shares_health_data ? " is-on" : ""}`} aria-hidden="true" />
                 <span><strong>{permission.state_label}.</strong> {permission.shares_health_data

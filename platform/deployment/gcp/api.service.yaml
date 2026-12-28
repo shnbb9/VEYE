@@ -125,6 +125,13 @@ spec:
               valueFrom: {secretKeyRef: {name: veye-telemetry-pseudonym-key, key: latest}}
             - name: VEYE_PROSPECT_ENCRYPTION_KEYS   # kid:base64(32 bytes); first encrypts
               valueFrom: {secretKeyRef: {name: veye-prospect-encryption-keys, key: latest}}
+            # ---- "are you human" on the public forms: OFF until these are uncommented ----
+            # Both or neither: with one, the revision does not start. The site key is
+            # public; the secret is created in Secret Manager first (as in plan.sh, step 6).
+            # - name: VEYE_TURNSTILE_SITE_KEY
+            #   value: ${TURNSTILE_SITE_KEY}
+            # - name: VEYE_TURNSTILE_SECRET_KEY
+            #   valueFrom: {secretKeyRef: {name: veye-turnstile-secret-key, key: latest}}
           startupProbe:
             httpGet: {path: /health, port: 8080}
             periodSeconds: 5

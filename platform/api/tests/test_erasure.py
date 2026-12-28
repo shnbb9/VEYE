@@ -29,6 +29,7 @@ from app.main import app
 from app.members.models import Member
 from app.mood.models import MoodEntry
 from app.requests.models import MemberRequest
+from app.usage.models import AiUsageDay
 from tests.conftest import MEMBER_PASSWORD, admin_sign_in, decide_sharing, sign_in, sign_up, turn_on_sprout, verify_member_email
 
 PASSWORD = "EraseMe!2026-local"
@@ -86,6 +87,7 @@ def rows_for(member_id: UUID) -> dict[str, int]:
             "sharing_events": db.query(MemberHealthPermissionEvent).filter(MemberHealthPermissionEvent.member_id == member_id).count(),
             "sprout": db.query(MemberSproutPermission).filter(MemberSproutPermission.member_id == member_id).count(),
             "sprout_events": db.query(MemberSproutPermissionEvent).filter(MemberSproutPermissionEvent.member_id == member_id).count(),
+            "ai_usage": db.query(AiUsageDay).filter(AiUsageDay.member_id == member_id).count(),
         }
 
 
@@ -119,7 +121,7 @@ def test_erasure_removes_every_trace_and_leaves_a_receipt_without_health_data(ad
     member_id, user_id = UUID(account["member_id"]), UUID(account["id"])
     before = rows_for(member_id)
     assert all(before[k] >= 1 for k in ("member", "health_number", "mood", "requests", "conversations", "messages", "sharing",
-                                        "sprout", "sprout_events")), before
+                                        "sprout", "sprout_events", "ai_usage")), before
     admin_client.get(f"/api/v1/admin/members/{member_id}")  # an audited read about this member
     # An audit entry that really does record the address (the positive control
     # for redaction: without one, "no email in the audit log" proves nothing).

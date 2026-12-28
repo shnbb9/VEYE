@@ -318,7 +318,7 @@ def _seed_choices(db: Session, members: dict[str, UserAccount]) -> str:
             team.grant(user.member_id, by_user_id=user.id, by_name=user.display_name)
             made += 1
         if key in SPROUT_ON and sprout.current(user.member_id) is None:
-            sprout.grant(user.member_id, by_user_id=user.id, by_name=user.display_name, terms=current_terms())
+            sprout.grant(user.member_id, by_user_id=user.id, by_name=user.display_name, terms=current_terms(db))
             made += 1
     return f"{made} demo choice(s) made" if made else "exists"
 

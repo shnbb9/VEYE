@@ -58,6 +58,15 @@ def is_a_question(text: str) -> bool:
     return bool(_ASKS.search(plain)) or len(plain.split()) > 5
 
 
+_PLAINLY_ASKS = re.compile(r"^(?:what(?! an?\b)|why|how|when|where|which|who|whose|explain|tell me)\b|\?\s*$")
+
+
+def plainly_asks(text: str) -> bool:
+    """At a step with options, after none of them was meant: did they ask
+    something? Narrower than `is_a_question`: "I think so" is not one."""
+    return bool(_PLAINLY_ASKS.search(" ".join((text or "").lower().split())))
+
+
 def interpret(text: str, choices: list[dict], provider: LLMProvider | None = None, *,
               classification: DataClassification = DataClassification.REAL_MEMBER,
               may_ask: Callable[[], bool] | None = None, scrub: Callable[[str], str] | None = None) -> Interpretation:

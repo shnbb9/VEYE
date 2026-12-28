@@ -90,9 +90,14 @@ _WORDS = {feature.key: re.compile(r"(?<![a-z0-9])(?:" + "|".join(feature.words) 
 _NAMES = {feature.key: re.compile(r"(?<![a-z0-9])" + re.escape(normalise(feature.name.removeprefix("the "))) + r"(?![a-z0-9])") for feature in CATALOGUE}
 
 
+# "Is a banana ok before a workout?" says when, and is not about Fitness: it was
+# answered with where to look instead of about the banana (staging, 29 Dec 2026).
+_WHEN = re.compile(r"\b(?:before|after|during|between|pre|post)[ -](?:(?:a|an|the|my|each|every|our)[ -])?(?:(?:morning|evening|long|hard|big|gym)[ -])?(?:workouts?|exercise|exercising)\b")
+
+
 def asked_about(question: str) -> list[Feature]:
     """The features a question names, in the order it names them."""
-    text = normalise(question)
+    text = _WHEN.sub(" ", normalise(question))
     found = [(hit.start(), feature) for feature in CATALOGUE if (hit := _WORDS[feature.key].search(text))]
     return [feature for _, feature in sorted(found, key=lambda item: item[0])]
 

@@ -146,8 +146,19 @@ export function docToDom(root: HTMLElement, doc: RichDoc) {
 
 /* ---- the component ---------------------------------------------------------- */
 
-export function RichTextEditor({ id, label, value, onChange, testId, variables }: {
+/** Paragraphs of plain words and nothing else, for a text said where no
+ *  formatting is shown (Sprout's chat). */
+export function plainDoc(doc: RichDoc): RichDoc {
+  const words = (runs: Inline[]) => runs.map((run) => (run.type === "link" ? run.children.map((c) => c.text).join("") : run.text)).join("");
+  const texts = doc.blocks.flatMap((block) => ("items" in block ? block.items.map(words) : words(block.children).split("\n")));
+  return { blocks: texts.map((text) => text.replace(/\s+/g, " ").trim()).filter(Boolean)
+    .map((text) => ({ type: "paragraph", children: [{ type: "text", text, marks: [] }] })) };
+}
+
+export function RichTextEditor({ id, label, value, onChange, testId, variables, plain = false, hint }: {
   id: string; label: string; value: RichDoc; onChange: (doc: RichDoc) => void; testId?: string; variables?: string[];
+  /** Paragraphs only: no formatting tools, and none is kept. */
+  plain?: boolean; hint?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const loaded = useRef<string>("");
@@ -164,7 +175,7 @@ export function RichTextEditor({ id, label, value, onChange, testId, variables }
 
   function emit() {
     if (!ref.current) return;
-    const doc = domToDoc(ref.current);
+    const doc = plain ? plainDoc(domToDoc(ref.current)) : domToDoc(ref.current);
     loaded.current = JSON.stringify(doc);
     onChange(doc);
   }
@@ -199,14 +210,16 @@ export function RichTextEditor({ id, label, value, onChange, testId, variables }
   return (
     <div className="rte" data-testid={testId}>
       <div className="field__label" id={`${id}-label`}>{label}</div>
-      <div className="rte__toolbar" role="toolbar" aria-label={`${label} formatting`}>
+      {hint && <p className="field__hint" id={`${id}-hint`}>{hint}</p>}
+      {!plain && <div className="rte__toolbar" role="toolbar" aria-label={`${label} formatting`}>
         {tools.map(([glyph, name, run]) => (
           <button key={name} type="button" className="rte__tool" aria-label={name} title={name}
                   onMouseDown={(event) => event.preventDefault()} onClick={run}>{glyph}</button>
         ))}
-      </div>
+      </div>}
       <div ref={ref} id={id} className="rte__area" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true"
-           aria-labelledby={`${id}-label`} tabIndex={0} onInput={emit} onBlur={emit}
+           aria-labelledby={`${id}-label`} aria-describedby={hint ? `${id}-hint` : undefined} tabIndex={0} onInput={emit} onBlur={emit}
+           onKeyDown={plain ? (event) => { if ((event.ctrlKey || event.metaKey) && ["b", "i", "u"].includes(event.key.toLowerCase())) event.preventDefault(); } : undefined}
            onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); emit(); }}
            onDrop={(event) => event.preventDefault()} onDragOver={(event) => event.preventDefault()} />
       {variables && variables.length > 0 && (

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthFrame, FormError, PasswordField } from "@/components/auth/auth-frame";
 import { useSession } from "@/components/session";
+import { useHumanCheck } from "@/components/use-human-check";
 import { ApiError } from "@/lib/api";
 import { EMAIL_UNVERIFIED_CODE, forgotPassword, resendVerification, safeNext, sessionNotKept, signIn, type SessionNotKept } from "@/lib/auth-api";
 
@@ -31,6 +32,8 @@ function Login() {
   // 2026): the API's own words, and a way to have the link sent again.
   const [unverified, setUnverified] = useState<{ email: string; message: string } | null>(null);
   const [resend, setResend] = useState<{ state: "idle" | "sending" | "sent" | "failed"; message?: string }>({ state: "idle" });
+  // Signing in has no check; having the link sent again, signed out, does.
+  const human = useHumanCheck();
   const next = params.get("next");
   const flash = params.get("flash");
 
@@ -83,7 +86,7 @@ function Login() {
     if (!unverified) return;
     setResend({ state: "sending" });
     try {
-      await resendVerification(unverified.email);
+      await human.send((headers) => resendVerification(unverified.email, headers));
       setResend({ state: "sent" });
     } catch (reason) {
       setResend({ state: "failed", message: reason instanceof Error ? reason.message : "The link could not be sent just now. Please try again in a little while." });
@@ -126,6 +129,7 @@ function Login() {
         {unverified && (
           <div className="auth__notice auth__notice--warn" role="alert" data-testid="login-unverified">
             <p>{unverified.message}</p>
+            {resend.state !== "sent" && <div ref={human.box} className="human-check" hidden />}
             {resend.state === "sent"
               ? <p role="status" data-testid="login-resent">Sent — check your inbox.</p>
               : <button className="link link--btn" type="button" disabled={resend.state === "sending"} onClick={() => void sendLinkAgain()} data-testid="login-resend">
@@ -172,6 +176,7 @@ function PasswordRecovery({ initialEmail, onClose }: { initialEmail: string; onC
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ message: string; note: string; warn: boolean }>({ message: "", note: "", warn: false });
+  const human = useHumanCheck();
   const [phone, setPhone] = useState("");
   const [phoneError, setPhoneError] = useState("");
 
@@ -194,7 +199,7 @@ function PasswordRecovery({ initialEmail, onClose }: { initialEmail: string; onC
     if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(value)) { setError("Please enter a valid email address."); return; }
     setBusy(true); setError("");
     try {
-      const result = await forgotPassword(value);
+      const result = await human.send((headers) => forgotPassword(value, "member", headers));
       const delivery = result.delivery;
       setDone({
         // The prototype's sentence ("a reset link would now be emailed to
@@ -250,6 +255,7 @@ function PasswordRecovery({ initialEmail, onClose }: { initialEmail: string; onC
                    value={email} onChange={(event) => { setEmail(event.target.value); setError(""); }}
                    onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void sendEmail(); } }} />
           </div>
+          <div ref={human.box} className="human-check" hidden />
           {error && <p className="pwd__err">{error}</p>}
           <button className="btn btn--primary pwd__go" type="button" onClick={() => void sendEmail()} disabled={busy}>{busy ? "Sending…" : "Send reset link"}</button>
           <button className="pwd__back" type="button" onClick={() => setStep("menu")}>Back</button>

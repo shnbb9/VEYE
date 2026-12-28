@@ -25,6 +25,7 @@ from app.auth.principal import CurrentPrincipal, require_admin, require_member
 from app.core.runtime import Runtime, get_runtime
 from app.core.idempotency import Idempotency, Replay, key_in_use
 from app.core.rate_limit import RateLimiter, client_address
+from app.human_check.guard import answer_from, confirm_person
 from app.db.session import get_db
 from app.notifications.service import deliver_after
 from app.product_settings.routes import read_support
@@ -60,8 +61,10 @@ def _console(db: Session, row: MemberRequest) -> RequestOut:
 @public_router.post("", response_model=SubmittedOut, status_code=status.HTTP_201_CREATED)
 def submit_public(payload: PublicRequestIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db),
                   runtime: Runtime = Depends(get_runtime)) -> SubmittedOut:
+    human = answer_from(request, db, runtime)
     # Anyone at all can write here, so anyone at all is limited.
     RateLimiter(db).enforce("public_request", subject=f"ip:{client_address(request)}")
+    confirm_person(human, db, runtime)
     row = RequestService(db).create_public(payload)
     told = tell_the_team(db, runtime, row)
     db.commit()

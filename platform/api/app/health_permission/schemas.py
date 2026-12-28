@@ -48,6 +48,8 @@ class TermsOut(BaseModel):
     withdrawal: str
     not_covered: str
     decline_effect: str
+    # The same texts with their formatting, when published words have any.
+    html: dict[str, str] = {}
 
 
 class OpenRequestOut(BaseModel):
@@ -74,6 +76,9 @@ class HealthPermissionOut(BaseModel):
     # they differ, the member decided against older wording.
     policy_version: str
     current_policy_version: str
+    # Sharing, under words that have been changed since: they are asked to read
+    # the new ones. Their choice stands as they made it until they do.
+    asked_again: bool = False
     explanation: str
     requested_at: datetime | None
     requested_by_name: str
@@ -125,3 +130,6 @@ class TermsIn(BaseModel):
     details: RichDoc
     purpose: str = Field(max_length=300)
     recipient: str = Field(max_length=160)
+    # The words of the locked elements (policy.FixedWords). Left out: they stay
+    # as they are.
+    fixed: dict | None = None

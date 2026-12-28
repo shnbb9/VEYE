@@ -91,3 +91,20 @@ def test_a_choice_of_caras_still_asks_for_one_of_its_options(introduced):
     """Only the open steps are open."""
     step = answer(introduced, text="purple")
     assert step["reply"] is None and step["clarification"] and step["node"]["id"] == "intro"
+
+
+def test_a_question_at_a_choice_is_answered_and_the_step_waits(introduced):
+    """"What is body fat?" at a yes or no was met with "please choose one of the
+    options" (staging, 29 Dec 2026)."""
+    before = answer(introduced, text="purple")
+    step = answer(introduced, text="What is a Health Number?")
+    assert step["reply"]["outcome"] == "answered" and step["clarification"] is None
+    assert (step["node"]["id"], step["steps_taken"]) == ("intro", before["steps_taken"])
+
+
+@pytest.mark.parametrize("said, asks", [("what is body fat?", True), ("Why do you need that", True), ("is that safe?", True), ("yes", False), ("maybe later", False),
+                                        ("i think so", False), ("what a lovely day", False), ("purple", False)])
+def test_what_plainly_asks(said, asks):
+    from app.guided_flows.interpreter import plainly_asks
+
+    assert plainly_asks(said) is asks

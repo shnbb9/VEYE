@@ -41,6 +41,8 @@ from app.sprout_permission.models import MemberSproutPermission, MemberSproutPer
 from app.storage.images import Crop, ImageRejected, original_key, prepare_picture, recut_picture, thumb_key
 from app.storage.media_changes import MediaChanges, sweep_prefix
 from app.storage.object_storage import ObjectNotFound, ObjectStorage
+from app.usage.meter import let_go_of
+from app.usage.models import AiMemberLimit
 
 # Accepted photo types, checked by magic bytes — the browser's declared type is
 # never trusted on its own.
@@ -370,8 +372,9 @@ class MemberProfileService:
             for model in (HealthNumberAttempt, BodyCompositionAttempt, BloodMarkerAttempt, HealthAssessmentAttempt, SimpleQuizAttempt,
                           MoodEntry, FoodDiaryEntry, FoodDiaryDay, MealPlanDay, MemberGuidedFlowSession, MemberActivityDay,
                           AssessmentStart, MemberPersonalTip, MemberHealthPermissionEvent, MemberHealthPermission,
-                          MemberSproutPermissionEvent, MemberSproutPermission):
+                          MemberSproutPermissionEvent, MemberSproutPermission, AiMemberLimit):
                 self.db.query(model).filter(model.member_id == member_id).delete(synchronize_session=False)
+            let_go_of(self.db, member_id)       # what they used stays in the day's totals, and is no one's
             self.db.query(MemberInvitation).filter(MemberInvitation.member_id == member_id).delete(synchronize_session=False)
             self.db.query(MemberRequest).filter(MemberRequest.member_id == member_id).update({"member_id": None}, synchronize_session=False)
         for model in (AuthSession, AuthToken, Notification, NotificationPreference):

@@ -37,11 +37,13 @@ import hashlib
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Literal, Protocol
 
 from app.companion.providers.google_backend import DEVELOPER, EMBEDS_FROM, VERTEX, Refused, choose_backend
 from app.companion.providers.llm import ClientContentNotAllowed, DataClassification, MemberDataNotCleared, ProviderNotConfigured
 from app.core.config import reveal
+from app.usage import meter
 
 # A corpus passage, or a member's search query.
 Purpose = Literal["document", "query"]
@@ -221,18 +223,21 @@ class GoogleEmbeddingProvider:
         together = self.TOGETHER[self.backend.kind]
         requests = [list(texts[start:start + together]) for start in range(0, len(texts), together)]
         vectors: list[list[float]] = []
-        if len(requests) == 1:
-            vectors = self._embed_some(requests[0], purpose)
-        else:
-            with ThreadPoolExecutor(max_workers=self.AT_ONCE[self.backend.kind]) as pool:
-                asked = [pool.submit(self._embed_some, request, purpose) for request in requests]
-                try:
-                    for answer in asked:        # in the order they were asked for
-                        vectors += answer.result()
-                except BaseException:
-                    for answer in asked:
-                        answer.cancel()
-                    raise
+        with meter.embedding(purpose):
+            if len(requests) == 1:
+                vectors = self._embed_some(requests[0], purpose)
+            else:
+                with ThreadPoolExecutor(max_workers=self.AT_ONCE[self.backend.kind]) as pool:
+                    # Each in a copy of this context: a thread does not know by
+                    # itself what it is being counted for.
+                    asked = [pool.submit(copy_context().run, self._embed_some, request, purpose) for request in requests]
+                    try:
+                        for answer in asked:        # in the order they were asked for
+                            vectors += answer.result()
+                    except BaseException:
+                        for answer in asked:
+                            answer.cancel()
+                        raise
         # A truncated embedding is not unit length, and a corpus of mixed
         # magnitudes makes the PostgreSQL and Python ranking paths disagree.
         # Both are cosine, so normalising costs nothing and removes the doubt.
@@ -240,14 +245,11 @@ class GoogleEmbeddingProvider:
 
     def _embed_some(self, texts: list[str], purpose: Purpose) -> list[list[float]]:
         response, _ = self.backend.call(lambda client, timeout_ms: client.models.embed_content(
-            model=self.model, contents=texts, config=self._config(purpose, timeout_ms)))
+            model=self.model, contents=texts, config=self._config(purpose, timeout_ms)), answered=lambda response: not _cut(response))
         answered = list(getattr(response, "embeddings", None) or [])
-        counted = [getattr(getattr(item, "statistics", None), "token_count", None) for item in answered]
-        if any(getattr(getattr(item, "statistics", None), "truncated", None) for item in answered):
+        if _cut(response):
             # The end of it would never be found, and nothing would say so.
             raise Refused(f"A text is too long for {self.model}, which read only the beginning of it.")
-        known = [count for count in counted if count is not None]
-        self.backend.spent(int(sum(known)) if answered and len(known) == len(counted) else None, None)
         vectors = [list(getattr(item, "values", None) or []) for item in answered]
         if len(vectors) != len(texts):
             raise Refused(f"Google returned {len(vectors)} embeddings for {len(texts)} inputs.")
@@ -272,6 +274,10 @@ class GoogleEmbeddingProvider:
             **self.backend.describe(),
             "member_data_cleared": self.member_data_cleared,
         }
+
+
+def _cut(response) -> bool:
+    return any(getattr(getattr(item, "statistics", None), "truncated", None) for item in getattr(response, "embeddings", None) or [])
 
 
 def _unit(vector: list[float]) -> list[float]:

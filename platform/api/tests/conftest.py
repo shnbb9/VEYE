@@ -9,6 +9,7 @@ os.environ["VEYE_LLM_PROVIDER"] = "mock"
 # Whatever a developer has in their own .env: no test uses their credentials.
 os.environ.update({"VEYE_EMBEDDING_PROVIDER": "hashing", "VEYE_EMBEDDING_DIMENSIONS": "256", "VEYE_GEMINI_BACKEND": "", "VEYE_GEMINI_API_KEY": "",
                    "VEYE_GEMINI_MEMBER_DATA_CLEARED": "false", "VEYE_GCP_PROJECT": "", "VEYE_GROQ_API_KEY": "",
+                   "VEYE_TURNSTILE_SITE_KEY": "", "VEYE_TURNSTILE_SECRET_KEY": "",
                    "VEYE_RETRIEVAL_MIN_SCORE": "", "VEYE_QA_SYNTHETIC_FIXTURES": "false",
                    "NO_GCE_CHECK": "true"})     # nor looks for a machine of Google's to be on
 # A parallel part also gets its own object folders (VEYE_TEST_PART).
@@ -67,7 +68,7 @@ def clean_database():
     shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
 
 
-OUTSIDE = ("googleapis.com", "google.internal", "groq.com", "langfuse.com")
+OUTSIDE = ("googleapis.com", "google.internal", "groq.com", "langfuse.com", "cloudflare.com")
 
 
 @pytest.fixture(autouse=True)

@@ -60,28 +60,6 @@
   transition: height 180ms cubic-bezier(.2,.8,.2,1), opacity 180ms cubic-bezier(.2,.8,.2,1);
 }
 
-/* Environment note at the foot of the account menu. */
-.menu__env {
-  border-top: 1px solid var(--line);
-  margin-top: var(--s-2); padding: var(--s-3) var(--s-4) var(--s-1);
-  font-size: 11px; color: var(--text-muted); line-height: 1.45;
-}
-
-/* The phone search control. Hidden wherever the real field fits. */
-.topbar__searchbtn { display: none; }
-
-.sheetsearch { position: relative; }
-.sheetsearch .input { padding-left: 42px; height: 48px; font-size: var(--fs-body-lg); }
-.sheetsearch__icon {
-  position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-  color: var(--text-muted); pointer-events: none;
-}
-.results--sheet {
-  position: static; margin-top: var(--s-4); box-shadow: none;
-  border: 1px solid var(--line); max-height: 46vh;
-}
-.results--sheet .results__row { padding: 12px var(--s-4); min-height: 44px; }
-
 /* =========================================================================
    PURPOSEFUL MICRO-INTERACTION
    ========================================================================= */
@@ -148,14 +126,6 @@
 }
 .subnav.has-ink .subnav__btn[aria-current="page"] { border-bottom-color: transparent; }
 
-/* The Phase 2 section item is a button, not a link, so it needs the metrics a
-   button does not inherit. It stays keyboard-reachable on purpose: it is the
-   control that explains why the section is not here yet. */
-.subnav__btn--p2 {
-  display: inline-flex; align-items: center;
-  line-height: var(--lh-body); cursor: pointer;
-}
-
 /* Bars and rings animate the property they already hold, so a browser that
    cannot animate it simply shows the final value. */
 .bar__fill, .fstep__fill, .caseband__fill { will-change: width; }
@@ -171,18 +141,9 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 480px;
 }
-.defer--short { contain-intrinsic-size: auto 260px; }
-.defer--tall  { contain-intrinsic-size: auto 720px; }
 
 /* A skeleton is shown only while real deferred work is outstanding. It is never
    used to imitate loading that is not happening. */
-.skeleton-chart {
-  height: 230px; border-radius: var(--r-field);
-  background: linear-gradient(100deg, var(--tint-neutral) 30%, var(--surface-softer) 50%, var(--tint-neutral) 70%);
-  background-size: 220% 100%;
-  animation: veye-shimmer 1.4s linear infinite;
-}
-@keyframes veye-shimmer { from { background-position: 120% 0; } to { background-position: -20% 0; } }
 
 /* =========================================================================
    INTERACTIVE CHARTS
@@ -290,7 +251,6 @@
 .table--rows tbody tr:focus-within { background: var(--tint-lime); }
 
 .findbar__filters { display: contents; }
-.findbar__drawerbtn { display: none; }
 .findbar__spacer { flex: 1 1 auto; }
 .filtercount {
   font-size: var(--fs-chip); font-weight: 600; color: var(--green-primary);
@@ -308,40 +268,8 @@
      They wrap onto their own line instead, which `.findbar` already allows.
      A crowded strip is worse than a clean one; it is much better than none. */
   .findbar__filters { display: contents; }
-  .findbar__drawerbtn { display: inline-flex; }
   .table-wrap--sticky { overflow-x: auto; }
   .table-wrap--sticky thead th { position: static; box-shadow: none; }
-}
-
-/* =========================================================================
-   CONTENT — split editing
-   Fields on the left, the same wording rendered on the right. Below 900px the
-   preview becomes a button, because two half-width columns help nobody.
-   ========================================================================= */
-.splitedit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); align-items: start; }
-.splitedit__previewbtn { display: none; }
-.wpreview {
-  border: 1px solid var(--line); border-radius: var(--r-card);
-  background: var(--surface-page); overflow: hidden;
-  position: sticky; top: 0;
-}
-.wpreview__chrome {
-  padding: 8px var(--s-4); background: var(--surface-softer);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--fs-chip); color: var(--text-muted);
-}
-.wpreview__body { padding: var(--s-5); }
-.wpreview__field + .wpreview__field { margin-top: var(--s-5); }
-.wpreview__head {
-  margin-top: 4px; font-family: var(--font-display); font-weight: 600;
-  font-size: 21px; line-height: 1.25; color: var(--ink-heading);
-}
-.wpreview__text { margin-top: 4px; font-size: var(--fs-body); color: var(--text-body); line-height: 1.55; }
-
-@media (max-width: 900px) {
-  .splitedit { grid-template-columns: minmax(0, 1fr); }
-  .splitedit__preview { display: none; }
-  .splitedit__previewbtn { display: inline-flex; }
 }
 
 /* A card head is a row of title + control. On a phone the control was being
@@ -406,14 +334,6 @@
    message: no bubble, no reply text, because the member never received it.
    The readable copy is in the decision panel below. */
 .msg--heldmark { max-width: 100%; align-self: stretch; }
-.msg__marker {
-  margin: 0; display: flex; align-items: center; gap: 8px;
-  padding: 10px var(--s-4);
-  border: 1px dashed var(--line-strong); border-radius: var(--r-sm);
-  background: var(--surface-softer);
-  color: var(--text-muted); font-size: var(--fs-support); line-height: 1.4;
-}
-.msg__marker svg { flex: none; }
 
 /* The decision panel stays with the workspace rather than scrolling away. */
 .held--pinned { position: sticky; bottom: var(--s-4); }
@@ -499,12 +419,6 @@
   border-radius: var(--r-card);
   background: var(--surface-soft);
 }
-.future__head { display: flex; align-items: center; gap: var(--s-3); }
-.future__lede { margin-top: var(--s-2); font-size: var(--fs-support); color: var(--text-muted); max-width: 68ch; }
-.future__items {
-  margin-top: var(--s-5);
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--s-4);
-}
 .future__item {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) auto;
   gap: var(--s-4); align-items: center; text-align: left; width: 100%;
@@ -514,14 +428,6 @@
   transition: border-color 160ms var(--ease), background 160ms var(--ease);
 }
 .future__item:hover { border-color: var(--line-strong); background: var(--surface-softer); }
-.future__icon {
-  width: 38px; height: 38px; border-radius: var(--r-field);
-  display: grid; place-items: center;
-  background: var(--cream-warm-2); color: #8A6A2A;
-}
-.future__body { min-width: 0; }
-.future__name { display: block; font-weight: 600; color: var(--text-strong); }
-.future__desc { display: block; margin-top: 2px; font-size: var(--fs-chip); color: var(--text-muted); }
 @media (max-width: 640px) { .future { padding: var(--s-5); } }
 
 /* =========================================================================
@@ -533,7 +439,6 @@
    nothing here is load-bearing, it only covers the 200 ms before the node goes.
    ========================================================================= */
 .menu { animation: veye-menu-in 150ms var(--ease-out) both; transform-origin: top right; }
-.menu--left { transform-origin: top left; }
 .menu.is-closing { animation: veye-menu-out 130ms var(--ease) both; }
 @keyframes veye-menu-in  { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes veye-menu-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-3px) scale(.99); } }
@@ -625,7 +530,6 @@
   .quick__btn > svg:last-child, .btn > svg:last-child { transition: none; }
   .quick__btn:hover > svg:last-child, .quick__btn:focus-visible > svg:last-child,
   .btn:hover > svg:last-child, .btn:focus-visible > svg:last-child { transform: none; }
-  .skeleton-chart { animation: none; background: var(--tint-neutral); }
   .chart .series-line.is-drawing,
   .chart .series-area.is-fading,
   .chart .col-bar.is-growing { transition: none; }

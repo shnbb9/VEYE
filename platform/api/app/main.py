@@ -25,6 +25,8 @@ from app.core.body_limit import BodyLimitMiddleware
 from app.core.errors import CodedHTTPException, coded_http_exception_handler
 from app.core.config import settings
 from app.core.runtime import get_runtime
+from app.human_check.guard import HEADER as HUMAN_CHECK_HEADER, router as human_check_router
+from app.human_check.verifier import misconfigured as human_check_misconfigured
 from app.admin.qa_routes import router as admin_qa_router
 from app.admin.attention_routes import router as admin_attention_router
 from app.admin.member_lifecycle_routes import router as admin_member_lifecycle_router
@@ -51,6 +53,8 @@ from app.health_permission.routes import admin_router as health_permission_admin
 from app.health_permission.routes import settings_router as health_sharing_settings_router
 from app.health_permission.routes import member_router as health_permission_member_router
 from app.sprout_permission.routes import router as sprout_permission_router
+from app.usage.routes import router as admin_ai_usage_router
+from app.words.routes import admin_router as admin_words_router, public_router as words_router
 from app.erasure.routes import (
     admin_router as admin_erasure_router,
     member_router as member_erasure_router,
@@ -108,6 +112,13 @@ async def lifespan(_: FastAPI):
         from app.jobs.runner import _refuse_laptop_settings
 
         _refuse_laptop_settings(settings)
+    # Half a pair of keys is a check somebody believes is on. A deployment does
+    # not start with it (the revision before keeps serving); a laptop is told.
+    half = human_check_misconfigured(settings)
+    if half and settings.is_production:
+        raise RuntimeError(half)
+    if half:
+        log.warning("%s", half)
     # Provider absence never stops the API: an unconfigured LLM or a missing
     # Langfuse key becomes an honest status, not a boot failure.
     get_runtime()
@@ -184,7 +195,7 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Veye-Csrf", "X-Veye-Expected-Updated-At"],
+    allow_headers=["Content-Type", "Authorization", "X-Veye-Csrf", "X-Veye-Expected-Updated-At", HUMAN_CHECK_HEADER],
 )
 app.include_router(auth_router)
 app.include_router(health_number_router)
@@ -203,6 +214,7 @@ app.include_router(admin_companion_router)
 app.include_router(admin_guided_flows_router)
 app.include_router(admin_knowledge_router)
 app.include_router(admin_advanced_router)
+app.include_router(admin_ai_usage_router)
 app.include_router(admin_console_router)
 app.include_router(admin_member_lifecycle_router)
 app.include_router(admin_attention_router)
@@ -238,8 +250,11 @@ app.include_router(seasonal_router)
 app.include_router(admin_seasonal_router)
 app.include_router(legal_router)
 app.include_router(admin_legal_router)
+app.include_router(words_router)
+app.include_router(admin_words_router)
 app.include_router(admin_qa_router)
 app.include_router(prospects_router)
+app.include_router(human_check_router)
 app.include_router(member_saved_results_router)
 app.include_router(admin_prospects_router)
 app.include_router(admin_privacy_settings_router)

@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -90,24 +91,29 @@ class HealthPermissionService:
                          Member.erasure_requested_at.is_(None), Member.archived_at.is_(None)).scalar())
         return state in SHARING_STATES
 
-    def sharing_member_ids(self) -> set[UUID]:
-        """Everyone whose records the console may show, in one query: the same
-        rule as `shares_health_data`, for screens that list many members."""
+    @staticmethod
+    def sharing_members() -> Select[tuple[UUID]]:
+        """Everyone whose records the console may show: the same rule as
+        `shares_health_data`, for screens that list or count many members.
+        A query, not an answer: used inside another one it is read with it,
+        and ten thousand ids are not sent back to the database each time."""
         from app.members.models import Member
 
-        rows = (self.db.query(MemberHealthPermission.member_id)
+        return (select(MemberHealthPermission.member_id)
                 .join(Member, Member.id == MemberHealthPermission.member_id)
-                .filter(MemberHealthPermission.state.in_(SHARING_STATES), Member.archived_at.is_(None),
-                        Member.erasure_requested_at.is_(None)).all())
-        return {row[0] for row in rows}
+                .where(MemberHealthPermission.state.in_(SHARING_STATES), Member.archived_at.is_(None),
+                       Member.erasure_requested_at.is_(None)))
+
+    def sharing_member_ids(self) -> set[UUID]:
+        return set(self.db.scalars(self.sharing_members()))
 
     def states_for(self, member_ids: list[UUID]) -> dict[UUID, str]:
         """Bulk read for list screens, so a page of members costs one query."""
         if not member_ids:
             return {}
-        rows = (self.db.query(MemberHealthPermission)
-                .filter(MemberHealthPermission.member_id.in_(member_ids)).all())
-        found = {row.member_id: row.state for row in rows}
+        found = {member_id: state for member_id, state in
+                 self.db.query(MemberHealthPermission.member_id, MemberHealthPermission.state)
+                 .filter(MemberHealthPermission.member_id.in_(member_ids))}
         return {member_id: found.get(member_id, STATE_NOT_REQUESTED) for member_id in member_ids}
 
     # ---- transitions ---------------------------------------------------------
@@ -135,8 +141,8 @@ class HealthPermissionService:
         label, hash and snapshot are kept on the event, so the evidence says
         exactly what was agreed to."""
         row = self._row(member_id, lock=True)
-        if row.state == STATE_GRANTED:
-            return row
+        if row.state == STATE_GRANTED and (terms is None or row.policy_version == terms.label):
+            return row  # a second click. Agreeing to newer words is a decision of its own, below.
         self._record(row, STATE_GRANTED, actor="member", actor_user_id=by_user_id,
                      actor_name=by_name, source=SOURCE_MEMBER_APP, terms=terms, request_ref=request_ref)
         row.decided_at = datetime.now(timezone.utc)

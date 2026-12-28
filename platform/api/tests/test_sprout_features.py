@@ -264,3 +264,11 @@ def test_a_web_address_leaves_a_reply(written, shown):
 def test_a_reply_that_is_only_a_link_is_not_an_answer():
     checked = OutputSafety(safe_response="safe", fallback="fallback").check("https://a.example/x")
     assert (checked.text, checked.result) == ("fallback", "blocked_empty")
+
+
+@pytest.mark.parametrize("said, named", [("is a banana ok before a workout?", []), ("what should I have after my morning workout", []), ("post-workout snack ideas", []),
+                                         ("where are the workouts", ["fitness"]), ("show me exercise videos", ["fitness"]), ("which workout is good for my back", ["fitness"])])
+def test_when_a_workout_is_is_not_a_question_about_fitness(said, named):
+    """Asked about a banana, Sprout said where to look (staging, 29 Dec 2026)."""
+
+    assert [feature.key for feature in features.asked_about(said)] == named

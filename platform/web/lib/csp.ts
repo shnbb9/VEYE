@@ -1,0 +1,65 @@
+/* Security headers for the pages themselves. The API sets its own on every
+   JSON answer; these cover the HTML a browser actually renders.
+
+   What this buys, plainly:
+     * frame-ancestors / X-Frame-Options — the console and the member
+       application cannot be framed, so no clickjacking of a signed-in page;
+     * object-src none, base-uri self, form-action self — a reflected tag
+       cannot load a plugin, move the base URL, or post the session somewhere;
+     * no-referrer — a reset or invitation token in a URL never leaks to a
+       third party through the Referer header.
+
+   What it does NOT buy, stated plainly because a header that implies more
+   than it delivers is worse than none:
+
+   * script-src still allows inline script. Locking that down needs a
+     per-request nonce, and Next 16 can only apply a nonce while rendering
+     dynamically (node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md:
+     "Static pages are generated at build time, when no request or response
+     headers exist — so no nonce can be injected"). Every public page here is
+     statically prerendered on purpose, so nonces would mean rendering the
+     whole approved marketing site per request. That is an architecture
+     decision, not a security tidy-up, and it is left visible rather than
+     taken quietly.
+   * style-src still allows inline style, because the approved prototype
+     markup carries inline style attributes throughout.
+
+   unsafe-eval, by contrast, is gone from production builds. Next's own guide
+   says it is needed only in development, where React uses eval to rebuild
+   server-side error stacks: "unsafe-eval is not required for production.
+   Neither React nor Next.js use eval in production by default." Nothing in
+   this application calls eval or Function either. */
+
+const api = process.env.NEXT_PUBLIC_API_URL ?? "";
+const isDevelopment = process.env.NODE_ENV !== "production";
+const connect = ["'self'", api].filter(Boolean).join(" ");
+
+/** Where Cloudflare Turnstile's script and its frame come from. */
+export const HUMAN_CHECK_HOST = "https://challenges.cloudflare.com";
+
+/** The policy a page is served with. `humanCheck` is the "are you human" check
+ *  on the public forms: off by default, and then no trace of it is here. The
+ *  headers in next.config.ts are fixed when the image is built, and one image
+ *  goes to every environment, so proxy.ts asks the API while it runs and sends
+ *  the policy with the check in it where the check is on. */
+export const contentSecurityPolicy = (humanCheck = false): string => [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  // Member photos and console avatars come from the API origin; the approved
+  // prototype also uses data: URIs for small inline artwork. The Fitness
+  // library's video stills come from the two providers' image hosts.
+  `img-src 'self' data: blob: ${api} https://i.ytimg.com https://i.vimeocdn.com`.trim(),
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  // The Fitness screens embed the client's approved YouTube videos, and the
+  // library's YouTube or Vimeo videos (15 Nov 2026) on their privacy domains.
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com" + (humanCheck ? ` ${HUMAN_CHECK_HOST}` : ""),
+  "media-src 'self'",
+  `connect-src ${connect}`,
+  // Development only: React's error-stack reconstruction evaluates code.
+  // A production bundle needs neither, so a production bundle does not get it.
+  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""}${humanCheck ? ` ${HUMAN_CHECK_HOST}` : ""}`,
+].join("; ");

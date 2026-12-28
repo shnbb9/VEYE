@@ -11,15 +11,19 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.admin.models import AdminAuditEntry
 from app.admin.retention import retention
 from app.assessments.models import HealthNumberAttempt
+from app.auth.models import AuthSession, UserAccount
 from app.companion.models import CompanionConversation
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, engine
+from app.health_permission.models import MemberHealthPermission
 from app.main import app
 from app.members.activity import MemberActivityDay, record_activity
 from app.members.models import Member
+from app.progress.simple_quiz.models import SimpleQuizAttempt
 from app.progress.starts import AssessmentStart
 from tests.conftest import admin_sign_in, decide_sharing, me, sign_in, sign_up, unverified_member, verify_member_email
 
@@ -150,6 +154,92 @@ def test_members_with_nothing_to_sort_by_are_last_both_ways_and_paging_loses_nob
         for page in (1, 2, 3):
             seen += [r["member_id"] for r in admin_client.get(MEMBERS, params={"sort": "name", "direction": direction, "page": page, "page_size": 2}).json()["rows"]]
         assert len(seen) == len(set(seen)) == 6
+
+
+def test_equal_values_turn_round_with_the_column_and_the_empty_ones_stay_last(admin_client):
+    tied = [member(f"tied.{i}@demo.veye.test") for i in range(3)]
+    for http in tied:
+        results(http, (4.0, 1, "1.5.0"))
+        decide_sharing(http)
+    # The best and the worst number belong to people who do not share: neither
+    # may stand anywhere but among those with nothing to show.
+    for i, score in enumerate((1.0, 10.0)):
+        results(member(f"quiet.{i}@demo.veye.test"), (score, 1, "1.5.0"))
+    ids = lambda direction: [r["member_id"] for r in admin_client.get(MEMBERS, params={"sort": "health_number", "direction": direction}).json()["rows"]]
+    up, down = ids("asc"), ids("desc")
+    assert up[:3] == sorted(http.member_id for http in tied) and down[:3] == up[:3][::-1]
+    assert up[3:] == down[3:] == sorted(up[3:]) and len(up) == 5
+
+
+def test_active_means_the_same_on_home_and_in_the_directory(admin_client):
+    """A session, a result or a Sprout conversation, whichever was last."""
+    people = {name: member(f"active.{name}@demo.veye.test") for name in ("session", "result", "talk", "away", "never")}
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        accounts = {name: db.query(UserAccount).filter(UserAccount.member_id == UUID(http.member_id)).one() for name, http in people.items()}
+        for name, account in accounts.items():
+            for session in db.query(AuthSession).filter(AuthSession.user_id == account.id):
+                session.last_seen_at = now - timedelta(days=1 if name == "session" else 20)
+                if name == "never":
+                    db.delete(session)
+        db.add(CompanionConversation(member_id=accounts["talk"].member_id, message_count=2, last_message_at=now - timedelta(days=2)))
+        db.add(SimpleQuizAttempt(member_id=accounts["result"].member_id, answers={}, yes_count=1, no_count=7, calculation_version="v", completed_at=now - timedelta(days=3)))
+        db.commit()
+    found = lambda active: {r["member_id"] for r in admin_client.get(MEMBERS, params={"active": active}).json()["rows"]}
+    mine = lambda *names: {people[name].member_id for name in names}
+    assert found("week") == mine("session", "result", "talk") and found("month") == mine("session", "result", "talk", "away")
+    assert found("longer") == set() and found("never") == mine("never")
+    assert admin_client.get("/api/v1/admin/overview").json()["members_active_last_7_days"] == 3
+    last = admin_client.get(MEMBERS, params={"sort": "last_active", "direction": "desc"}).json()["rows"]
+    assert [r["member_id"] for r in last] == [people[name].member_id for name in ("session", "talk", "result", "away", "never")]
+
+
+# ---- many members ------------------------------------------------------------------------
+
+def test_the_directory_and_home_do_no_more_work_for_more_members(admin_client):
+    """Both once built every member's row to show twenty-five or to count them
+    (0.35 ms each: seconds at ten thousand). What may grow with the members is
+    what the database reads, never the queries sent nor the records loaded."""
+    pages = {"directory": (MEMBERS, {"page_size": 2}), "sorted": (MEMBERS, {"page_size": 2, "sort": "last_active", "trend": "first"}),
+             "home": ("/api/v1/admin/overview", {}), "insights": ("/api/v1/admin/insights", {})}
+
+    def add(how_many, start):
+        with SessionLocal() as db:
+            for i in range(start, start + how_many):
+                row = Member(email=f"many.{i}@demo.veye.test", display_name="Many")
+                db.add(row)
+                db.flush()
+                db.add(UserAccount(email=row.email, password_hash="x", role="member", first_name="Many", last_name=str(i), member_id=row.id))
+                db.add(MemberHealthPermission(member_id=row.id, state="granted"))
+                db.add(HealthNumberAttempt(member_id=row.id, answers={}, raw_score=4, displayed_score=4, status="s", bucket="b", category="c",
+                                           interpretation="", calculation_version="v", completed_at=datetime.now(timezone.utc)))
+            db.commit()
+
+    def work():
+        done = {}
+        for name, (path, params) in pages.items():
+            sent, loaded = [], []
+            on_query = lambda conn, cursor, statement, *rest: sent.append(statement)
+            on_load = lambda target, context: loaded.append(target)
+            event.listen(engine, "before_cursor_execute", on_query)
+            for model in (Member, UserAccount, HealthNumberAttempt, MemberHealthPermission):
+                event.listen(model, "load", on_load)
+            try:
+                answer = admin_client.get(path, params=params)
+            finally:
+                event.remove(engine, "before_cursor_execute", on_query)
+                for model in (Member, UserAccount, HealthNumberAttempt, MemberHealthPermission):
+                    event.remove(model, "load", on_load)
+            assert answer.status_code == 200, answer.text
+            done[name] = (len(sent), len(loaded))
+        return done
+
+    add(15, 0)          # more than Home's lists of six and twelve
+    few = work()
+    add(45, 15)
+    assert admin_client.get(MEMBERS).json()["total"] == 60
+    assert work() == few
+    assert few["directory"][1] <= 5, "the page's two members, their accounts and the administrator's"
 
 
 # ---- unfinished --------------------------------------------------------------------------
@@ -302,6 +392,7 @@ def test_a_reply_that_never_left_is_not_an_answer(admin_client, mailbox, monkeyp
     monkeypatch.setattr(type(mailbox), "send", lambda self, message: DeliveryResult(accepted=False, provider="memory", error="refused"))
     admin_client.post(f"/api/v1/admin/requests/{request_id}/reply", json={"body": "An answer nobody received."})
     assert [r["state"] for r in attention(admin_client)["rows"]] == ["reply_failed"]
+    assert admin_client.get("/api/v1/admin/overview").json()["attention_waiting"] == 1
     waiting = admin_client.get("/api/v1/admin/requests", params={"view": "awaiting_reply"}).json()
     assert [r["id"] for r in waiting["rows"]] == [request_id] and waiting["rows"][0]["reply_state"] == "failed"
 
@@ -342,8 +433,11 @@ def test_attention_tells_members_from_visitors_and_leaves_out_the_archived(admin
     TestClient(app).post("/api/v1/requests", json={"kind": "contact_us", "name": "Visitor", "email": "v@example.com", "message": "Hello there"})
     assert {r["person_kind"] for r in attention(admin_client)["rows"]} == {"member", "visitor"}
     assert [r["person_kind"] for r in attention(admin_client, who="visitor")["rows"]] == ["visitor"]
+    waiting = lambda: admin_client.get("/api/v1/admin/overview").json()["attention_waiting"]
+    assert waiting() == 2
     admin_client.post(f"{MEMBERS}/{http.member_id}/archive", json={})
     assert [r["person_kind"] for r in attention(admin_client)["rows"]] == ["visitor"]
+    assert waiting() == 1, "Home counts what the list shows"
     assert http.get("/api/v1/admin/attention").status_code == 401
 
 

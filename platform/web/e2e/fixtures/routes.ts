@@ -21,6 +21,7 @@ export const COMPANION_NAV = [
 ];
 export const ADVANCED_NAV = [
   { label: "Sprout Preview", path: "/admin/companion/settings/advanced/preview" },
+  { label: "AI usage", path: "/admin/companion/settings/advanced/ai-usage" },
   { label: "AI Monitoring", path: "/admin/companion/settings/advanced/ai-monitoring" },
   { label: "Retrieval Diagnostics", path: "/admin/companion/settings/advanced/retrieval-diagnostics" },
   { label: "Safety Analytics", path: "/admin/companion/settings/advanced/safety-analytics" },
@@ -51,6 +52,7 @@ export const ADMIN_DEEP = [
   "/admin/assessments/health_assessment", "/admin/assessments/simple_quiz",
   "/admin/requests?view=all", "/admin/requests?view=resolved", "/admin/care?kind=supplement", "/admin/content?group=member_copy",
   "/admin/settings?section=product", "/admin/settings?section=features", "/admin/settings?section=audit", "/admin/settings?section=legal",
+  "/admin/settings?section=words", "/admin/settings?section=words&text=self_harm_self", "/admin/settings?section=words&text=sprout_permission",
   // Architecture V2: the Members area's two new views.
   "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/requests?view=awaiting_reply",
   "/admin/members/prospects", "/admin/members/deletions",

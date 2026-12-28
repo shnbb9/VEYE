@@ -11,6 +11,7 @@ import { HealthSharingCard } from "@/components/admin/health-sharing-card";
 import { DailyTipCard } from "@/components/admin/daily-tip-card";
 import { SeasonalLookCard } from "@/components/seasonal/seasonal-look-card";
 import { LegalPagesCard } from "@/components/admin/legal-pages-card";
+import { SafetyWords } from "@/components/admin/safety-words";
 import { AUDIT_AREAS, AuditTable } from "@/components/admin/audit-table";
 import type { AuditArea } from "@/lib/admin-api";
 import { ConsoleAppearanceCard } from "@/components/appearance";
@@ -59,6 +60,7 @@ const MODES = [
   { key: "product", label: "Product settings", href: "/admin/settings?section=product" },
   { key: "seasonal", label: "Seasonal look", href: "/admin/settings?section=seasonal" },
   { key: "legal", label: "Privacy and Terms", href: "/admin/settings?section=legal" },
+  { key: "words", label: "Safety and permission words", href: "/admin/settings?section=words" },
   { key: "features", label: "Feature states", href: "/admin/settings?section=features" },
   { key: "audit", label: "Audit log", href: "/admin/settings?section=audit" },
 ] as const;
@@ -104,6 +106,7 @@ function Settings() {
       {mode === "product" && <ProductSection />}
       {mode === "seasonal" && <SeasonalLookCard />}
       {mode === "legal" && <LegalPagesCard />}
+      {mode === "words" && <SafetyWords open={search.get("text")} />}
       {mode === "features" && <FeaturesSection />}
       {mode === "audit" && <AuditSection />}
     </div>

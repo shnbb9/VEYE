@@ -35,6 +35,7 @@ from app.core.runtime import Runtime
 from app.knowledge.samples import SAMPLE_QUESTIONS
 from app.knowledge.service import SEARCH_FAILED, KnowledgeService
 from app.observability.masking import KnownIdentifiers
+from app.usage import meter
 
 FIRST_NAME = "Robin"
 OFF = UnavailableSummary(reason="the member has not turned on Sprout personalization, so Sprout answers without their health information")
@@ -136,8 +137,9 @@ def preview(db: Session, runtime: Runtime, companion: CompanionService, *, perso
     outbound = OutboundPrivacyFilter(KnownIdentifiers(names=(FIRST_NAME,)))
     knowledge = KnowledgeService(db, runtime.object_store, runtime.embeddings)
     try:
-        passages = knowledge.search(outbound.scrub(text), scopes=list(decision.retrieval_scopes), limit=runtime.settings.retrieval_limit,
-                                    classification=classification, before_leaving=db.commit, only_used=True)
+        with meter.counted_as(meter.PREVIEW):
+            passages = knowledge.search(outbound.scrub(text), scopes=list(decision.retrieval_scopes), limit=runtime.settings.retrieval_limit,
+                                        classification=classification, before_leaving=db.commit, only_used=True)
     except SEARCH_FAILED as exc:
         return _no_answer(shown, exc)
     shown.sources = [{"title": p.source_title, "version": p.source_version, "heading": p.heading, "score": round(p.score, 4)} for p in passages]
@@ -154,7 +156,8 @@ def preview(db: Session, runtime: Runtime, companion: CompanionService, *, perso
     started = time.perf_counter()
     try:
         request, _ = outbound.filter_request(request)
-        response = runtime.llm.complete(request)
+        with meter.counted_as(meter.PREVIEW):
+            response = runtime.llm.complete(request)
     except PrivacyViolation:
         shown.reply, shown.outcome, shown.problem = companion.settings.fallback, OUTCOME_UNAVAILABLE, "A name or address would have been sent, so nothing was."
         return shown

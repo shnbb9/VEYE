@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "@/components/admin/admin-chrome";
 import { useSession } from "@/components/session";
+import { useHumanCheck } from "@/components/use-human-check";
 import { adminSignIn, forgotPassword, safeNext, sessionNotKept, type SessionNotKept } from "@/lib/auth-api";
 
 /* The ADMIN portal sign-in, ported from the approved admin prototype
@@ -36,6 +37,9 @@ function AdminLogin() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"sign-in" | "reset" | "reset-sent">("sign-in");
   const [resetNote, setResetNote] = useState("");
+  // Asked only of somebody signed out who wants a reset link: from here the
+  // API cannot tell an administrator from a script that says it is one.
+  const human = useHumanCheck();
   const next = params.get("next");
   const flash = params.get("flash");
 
@@ -78,7 +82,7 @@ function AdminLogin() {
     if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(value)) { setError("Please enter a valid email address."); return; }
     setBusy(true); setError("");
     try {
-      const result = await forgotPassword(value, "admin");
+      const result = await human.send((headers) => forgotPassword(value, "admin", headers));
       const delivery = result.delivery;
       setResetNote(delivery
         ? delivery.status === "sent"
@@ -176,6 +180,7 @@ function AdminLogin() {
                          value={email} onChange={(event) => setEmail(event.target.value)} />
                 </div>
               </div>
+              <div ref={human.box} className="human-check" hidden />
               {error && <p className="field__error" role="alert">{error}</p>}
               <button className="btn btn--primary btn--lg btn--block auth__submit" type="submit" disabled={busy}>{busy ? "Sending…" : "Send the reset link"}</button>
               <button className="btn btn--ghost btn--block" type="button" style={{ marginTop: 10 }} onClick={() => { setError(""); setMode("sign-in"); }}>Back to sign in</button>
