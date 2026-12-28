@@ -326,11 +326,12 @@ def verify_email(payload: TokenRequest, background: BackgroundTasks, db: Session
     notifications = NotificationService(db, runtime.email)
     asked = SharingRequests(db, notifications, web_base_url=runtime.settings.web_base_url,
                             now=runtime.clock).automatic(user)
+    choose = auth.password_to_choose(user)
     db.commit()
     if asked is not None:
         notifications.dispatch(asked.outbox_id)
     auth.deliver_later(background)  # the welcome, now that the address is real
-    return VerifyEmailResponse(account=account_out(user), saved_results_added=len(added))
+    return VerifyEmailResponse(account=account_out(user), saved_results_added=len(added), choose_password=choose)
 
 
 @router.post("/resend-verification", response_model=None)
@@ -418,22 +419,14 @@ def reset_password(payload: ResetPasswordRequest, background: BackgroundTasks, d
 
 
 @router.post("/admin-invitation/preview", response_model=InvitationPreviewOut)
-def preview_admin_invitation_from_body(payload: TokenRequest, db: Session = Depends(get_db),
-                                       auth: AuthService = Depends(get_auth_service)) -> InvitationPreviewOut:
-    """The same preview with the token in the body, as the member invitation
-    does: a token in a query string is written into every access log on the
-    way. The console's activation screen uses this one."""
-    return preview_admin_invitation(payload.token, db, auth)
-
-
-@router.get("/admin-invitation", response_model=InvitationPreviewOut)
-def preview_admin_invitation(token: str, db: Session = Depends(get_db),
+def preview_admin_invitation(payload: TokenRequest, db: Session = Depends(get_db),
                              auth: AuthService = Depends(get_auth_service)) -> InvitationPreviewOut:
     """What the activation screen may show before a password is set. Only the
     holder of the link sees it, and it reveals nothing beyond the invitation.
-    Kept for links already sent; the screen asks with POST .../preview."""
+    The token is in the body: one in an address is written into every log on
+    the way."""
     try:
-        user = auth.invitation_for(token)
+        user = auth.invitation_for(payload.token)
     except AuthError as exc:
         _raise(exc)
     inviter = db.get(UserAccount, user.invited_by_user_id) if user.invited_by_user_id else None

@@ -52,7 +52,6 @@ PUBLIC_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/auth/resend-verification"),
     ("POST", "/api/v1/auth/confirm-email-change"),
     # An invited administrator has no session until they have a password.
-    ("GET", "/api/v1/auth/admin-invitation"),
     ("POST", "/api/v1/auth/admin-invitation/accept"),
     # Nor has an invited member: the single-use token is the credential, sent
     # in the body, and both are rate limited by address.

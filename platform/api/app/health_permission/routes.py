@@ -43,15 +43,11 @@ from app.health_permission.policy import (
     TERMS_VARIABLES,
     NotificationValue,
     TemplateValue,
-    TermsValue,
     changed_since,
     current_notification,
     current_template,
     current_terms,
     dump,
-    is_material_change,
-    refuse_if_wrong,
-    terms_hash,
 )
 from app.health_permission.requests import SharingRequestError, SharingRequests, review_link
 from app.health_permission.schemas import (
@@ -63,7 +59,6 @@ from app.health_permission.schemas import (
     OpenRequestOut,
     RequestIn,
     TemplateIn,
-    TermsIn,
     TermsOut,
 )
 from app.health_permission.service import HealthPermissionService, PermissionError_
@@ -483,64 +478,5 @@ def publish_template(principal: CurrentPrincipal = Depends(require_admin), db: S
         raise HTTPException(status_code=409, detail="Someone else published at the same moment. Reload and try again.") from exc
     record_audit(db, principal, "settings.health_sharing.template_published", "policy", TEMPLATE_KEY,
                  {"version": row.version, "hash": row.content_hash})
-    db.commit()
-    return sharing_settings(db)
-
-
-def _terms_value(db: Session, payload: TermsIn) -> TermsValue:
-    """What was sent, with the words of the locked elements as they are when the
-    screen did not send them: leaving them out does not take them back."""
-    value = _validated(TermsValue, payload)
-    if value.fixed is None:
-        draft = PolicyStore(db).draft(TERMS_KEY)
-        kept = TermsValue.model_validate(draft.value) if draft is not None else current_terms(db).value
-        value.fixed = kept.fixed
-    return value
-
-
-@settings_router.put("/terms/draft")
-def save_terms_draft(payload: TermsIn, principal: CurrentPrincipal = Depends(require_admin),
-                     db: Session = Depends(get_db)) -> dict:
-    value = _terms_value(db, payload)
-    PolicyStore(db).save_draft(TERMS_KEY, dump(value), by=Actor(principal.user_id, principal.display_name))
-    db.commit()
-    return sharing_settings(db)
-
-
-@settings_router.delete("/terms/draft")
-def discard_terms_draft(db: Session = Depends(get_db)) -> dict:
-    PolicyStore(db).discard_draft(TERMS_KEY)
-    db.commit()
-    return sharing_settings(db)
-
-
-@settings_router.post("/terms/preview")
-def preview_terms(payload: TermsIn, db: Session = Depends(get_db)) -> dict:
-    value = _terms_value(db, payload)
-    from app.health_permission.policy import Terms
-
-    preview = Terms(value=value, version=current_terms(db).version + 1, published_at=None, published_by="", hash=terms_hash(value))
-    rendered = preview.rendered({"organization_name": "Veye", "support_email": _support(db) or "the Veye team"})
-    return {**rendered, "material_change": is_material_change(current_terms(db).value, value)}
-
-
-@settings_router.post("/terms/publish")
-def publish_terms(principal: CurrentPrincipal = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
-    draft = PolicyStore(db).draft(TERMS_KEY)
-    if draft is None:
-        raise HTTPException(status_code=409, detail="There is no draft to publish. Save a draft first.")
-    value = TermsValue.model_validate(draft.value)
-    try:
-        refuse_if_wrong(value)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    material = is_material_change(current_terms(db).value, value)
-    try:
-        row = PolicyStore(db).publish(TERMS_KEY, dump(value), by=Actor(principal.user_id, principal.display_name),
-                                      note="Material change: purpose or recipient changed." if material else None)
-    except PolicyConflict as exc:
-        raise HTTPException(status_code=409, detail="Someone else published at the same moment. Reload and try again.") from exc
-    record_audit(db, principal, "settings.health_sharing.terms_published", "policy", TERMS_KEY,
-                 {"version": row.version, "hash": terms_hash(value), "material_change": material})
     db.commit()
     return sharing_settings(db)

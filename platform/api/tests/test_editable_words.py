@@ -539,11 +539,6 @@ def test_the_fixed_words_of_sharing_can_be_reworded_and_members_are_asked_again(
     with SessionLocal() as db:
         first, second = db.query(MemberHealthPermissionEvent).order_by(MemberHealthPermissionEvent.created_at).all()
         assert first.terms_hash == old["hash"] and second.terms_hash == mine["terms"]["hash"] != old["hash"]
-    # The other screen's route sends no fixed words: they stay.
-    plain = {k: v for k, v in sharing_words(admin_client)["value"].items() if k != "fixed"}
-    kept = admin_client.put("/api/v1/admin/settings/health-sharing/terms/draft", json={**plain, "purpose": "To help you."}).json()
-    assert kept["terms"]["draft"]["value"]["fixed"]["withdrawal"] == doc(withdrawal)
-    assert kept["terms"]["locked"]["withdrawal"] == withdrawal
 
 
 @pytest.mark.parametrize("field,text,why", [
@@ -562,7 +557,6 @@ def test_sharing_words_that_say_what_is_not_so_are_refused(admin_client, field, 
     assert [p for p in found if p["field"] == field and why in p["why"]], found
     assert admin_client.put(f"{WORDS}/team_sharing/draft", json=value).status_code == 200
     assert admin_client.post(f"{WORDS}/team_sharing/publish").status_code == 422
-    assert admin_client.post("/api/v1/admin/settings/health-sharing/terms/publish").status_code == 422, "nor through the other route"
 
 
 def test_a_kind_of_record_cannot_be_dropped_from_the_list_or_added(admin_client):

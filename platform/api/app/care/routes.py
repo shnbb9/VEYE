@@ -55,14 +55,6 @@ def create_item(payload: CareItemIn, principal: CurrentPrincipal = Depends(requi
     return item_out(item)
 
 
-@admin_router.get("/items/{item_id}", response_model=CareItemOut)
-def get_item(item_id: UUID, db: Session = Depends(get_db)) -> CareItemOut:
-    try:
-        return item_out(CareService(db).get(item_id))
-    except CareError as exc:
-        _raise(exc)
-
-
 @admin_router.put("/items/{item_id}", response_model=CareItemOut)
 def update_item(item_id: UUID, payload: CareItemIn, principal: CurrentPrincipal = Depends(require_admin),
                 db: Session = Depends(get_db)) -> CareItemOut:

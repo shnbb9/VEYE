@@ -1,6 +1,10 @@
 """Admin Companion API: knowledge-source lifecycle with real persistence,
 settings, feedback review and the Advanced monitoring surfaces."""
 
+from uuid import UUID
+
+from app.db.session import SessionLocal
+from app.knowledge.models import KnowledgeDocument
 from app.seed.knowledge import seed_knowledge
 from tests.conftest import sign_up, verify_member_email
 
@@ -55,8 +59,9 @@ def test_knowledge_source_lifecycle_via_admin_api(admin_client):
     restored = admin_client.post(f"/api/v1/admin/companion/knowledge-sources/{sid}/restore").json()
     assert restored["status"] == "Inactive" and restored["archived_at"] is None
     # History is retained: both document versions remain on the record.
-    detail = admin_client.get(f"/api/v1/admin/companion/knowledge-sources/{sid}").json()
-    assert len(detail["documents"]) == 2 and sum(d["is_current"] for d in detail["documents"]) == 1
+    with SessionLocal() as db:
+        kept = [document.is_current for document in db.query(KnowledgeDocument).filter(KnowledgeDocument.source_id == UUID(sid))]
+    assert sorted(kept) == [False, True]
 
     actions = [entry["action"] for entry in admin_client.get("/api/v1/admin/companion/advanced/audit").json()["rows"]]
     for expected in ("knowledge_source.created", "knowledge_source.updated", "knowledge_document.attached", "knowledge_source.activated",

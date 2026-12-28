@@ -183,7 +183,9 @@ class AuthService:
           * a new address: the account and member profile, and the
             verification link (the welcome follows verification);
           * an account never verified: a fresh verification link, at most so
-            many an hour; nothing about the account changes;
+            many an hour. With another password than the first time, neither
+            counts any more: one of the two may not own the address, so whoever
+            opens the link chooses it (`password_to_choose`);
           * a verified account: its owner is told somebody tried, at most so
             many an hour."""
         self.check_password(data.password)
@@ -200,6 +202,11 @@ class AuthService:
             else:
                 self.send_verification(user)
                 return user
+        elif existing.email_verified_at is None and existing.password_hash and not existing.admin_access:
+            # One piece of argon2 work, as in the other cases.
+            if not verify_password(existing.password_hash, data.password):
+                existing.password_hash = ""
+                self.db.flush()
         else:
             hash_password(data.password)  # the hashing a new account costs, so both take as long
         if existing.is_active and existing.email_verified_at is None and existing.member_id is not None:
@@ -374,6 +381,15 @@ class AuthService:
                 self.send_welcome(user)
         self.db.flush()
         return user
+
+    def password_to_choose(self, user: UserAccount) -> str | None:
+        """For whoever has just proved the address of an account that two people
+        signed up for: a key to the ordinary screen for a new password. None
+        when the account has its own password, as nearly always."""
+        if user.password_hash:
+            return None
+        self._invalidate_tokens(user, PURPOSE_RESET)
+        return self._issue_token(user, PURPOSE_RESET, timedelta(minutes=self.settings.password_reset_minutes))
 
     # ---- password reset ---------------------------------------------------------------
     def request_password_reset(self, email: str, *, portal: str = PORTAL_MEMBER,

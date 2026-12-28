@@ -12,6 +12,7 @@ from __future__ import annotations
 import builtins
 import json
 import logging
+import re
 import sys
 import threading
 import time
@@ -849,13 +850,28 @@ def test_the_thinking_is_counted_because_it_is_billed():
 
 
 def test_the_cost_is_the_published_price_on_the_day():
-    """By hand, from Google's pages of 25 Nov 2026."""
+    """By hand, from Google's pages, read again on 29 Dec 2026."""
     for model, read, wrote, place, day, dollars in (
             (MODEL, 1_000_000, 0, "global", date(2026, 11, 25), 0.75), (MODEL, 0, 1_000_000, "global", date(2026, 12, 31), 3.75),
             (MODEL, 1_000_000, 1_000_000, "global", date(2027, 1, 1), 9.0), (MODEL, 1_000_000, 1_000_000, "us", date(2026, 11, 25), 4.95),
+            ("gemini-3.5-flash-lite", 1_000_000, 1_000_000, "global", date(2026, 12, 29), 2.80), ("gemini-3.5-flash-lite", 1000, 100, "us", date(2027, 1, 2), 0.000605),
             ("gemini-embedding-001", 1_000_000, None, "us-central1", date(2026, 11, 25), 0.15), (MODEL, None, None, "us", date(2026, 11, 25), 0.0),
             ("a-model-with-no-price", 1_000_000, 1, "us", date(2026, 11, 25), None), (MODEL, 1, 1, "us", date(2026, 1, 1), None)):
         assert estimated_cost(model, read, wrote, location=place, on=day) == (None if dollars is None else pytest.approx(dollars)), (model, place, day)
+
+
+def test_every_model_veye_is_set_up_with_has_a_price():
+    """Staging answered with one that had none, so what Sprout cost was "not
+    known" on the screen that is there to say it (29 Dec 2026)."""
+    from pathlib import Path
+
+    from app.companion.providers.gemini import DEFAULT_MODEL
+
+    platform = Path(__file__).resolve().parents[2]
+    named = {DEFAULT_MODEL, "gemini-3.5-flash-lite"}        # the second is staging's, whose settings are not kept here
+    for settings in [*platform.glob("deployment/**/*.yaml"), platform / "compose.local.yaml"]:
+        named |= set(re.findall(r"\bgemini-[a-z0-9.-]*[a-z0-9]\b", settings.read_text(encoding="utf8")))
+    assert {model for model in named if estimated_cost(model, 1, 1) is None} == set()
 
 
 def test_the_developer_key_has_a_ceiling_and_the_model_and_the_embeddings_share_it(monkeypatch):

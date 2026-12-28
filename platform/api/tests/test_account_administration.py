@@ -54,7 +54,7 @@ def test_invited_administrator_activates_the_account_and_signs_in(admin_client, 
     assert admin_sign_in(fresh, NEW_ADMIN, NEW_PASSWORD).status_code == 401
 
     token = _link_token(mailbox, NEW_ADMIN, "accept-invitation?token=")
-    preview = fresh.get("/api/v1/auth/admin-invitation", params={"token": token})
+    preview = fresh.post("/api/v1/auth/admin-invitation/preview", json={"token": token})
     assert preview.status_code == 200, preview.text
     assert preview.json()["email"] == NEW_ADMIN and preview.json()["invited_by"] == "Cara Hogue"
 
@@ -89,7 +89,7 @@ def test_an_invitation_link_works_once_and_a_resend_replaces_it(admin_client, ma
     stale = fresh.post("/api/v1/auth/admin-invitation/accept", json={"token": first_token, "password": NEW_PASSWORD})
     assert stale.status_code == 400
     # The screen says why a spent link no longer works (human test, 26 Dec 2026).
-    replaced = fresh.get("/api/v1/auth/admin-invitation", params={"token": first_token})
+    replaced = fresh.post("/api/v1/auth/admin-invitation/preview", json={"token": first_token})
     assert replaced.status_code == 400 and "replaced by a newer one" in replaced.json()["detail"]
     # …the newest one works, exactly once.
     assert fresh.post("/api/v1/auth/admin-invitation/accept",
@@ -97,7 +97,7 @@ def test_an_invitation_link_works_once_and_a_resend_replaces_it(admin_client, ma
     assert fresh.post("/api/v1/auth/admin-invitation/accept",
                       json={"token": second_token, "password": NEW_PASSWORD}).status_code == 400
     # Once accepted, every link of that invitation says so.
-    accepted = fresh.get("/api/v1/auth/admin-invitation", params={"token": second_token})
+    accepted = fresh.post("/api/v1/auth/admin-invitation/preview", json={"token": second_token})
     assert accepted.status_code == 400 and "already been accepted" in accepted.json()["detail"]
 
 

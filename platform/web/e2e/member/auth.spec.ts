@@ -68,6 +68,24 @@ test.describe("Member portal — sign-up, verification, sign-in, reset", () => {
     expect(answers[0].body).toBe(answers[1].body);
   });
 
+  test("somebody else signed up with the address first: whoever has the mailbox chooses the password", async ({ page }) => {
+    const stranger = freshMember("signup"), owner = { ...stranger, password: `${stranger.password}-mine` }, chosen = `${stranger.password}-chosen`;
+    await submitSignUp(page, stranger);
+    await submitSignUp(page, owner);        // the same answer: nothing says that somebody was first
+    const mail = await waitForMail(owner.email, "Verify your Veye email address");
+    await open(page, toPath(linkFrom(mail.text, "verify-email")));
+    await expect(page.getByText("One more step: choose your password.")).toBeVisible();
+    await page.getByRole("link", { name: "Choose your password" }).click();
+    await page.getByPlaceholder("New password", { exact: true }).fill(chosen);
+    await page.getByPlaceholder("Confirm new password").fill(chosen);
+    await page.getByRole("button", { name: "Save new password" }).click();
+    await expect(page).toHaveURL(/\/login\?flash=reset/);
+    await memberSignIn(page, stranger.email, stranger.password);
+    await expect(page.getByText(/do not match/)).toBeVisible();
+    await memberSignIn(page, owner.email, chosen);
+    await expect(page).toHaveURL(/\/(app|onboarding)/);
+  });
+
   test("a seeded member signs in and out; signing out ends only the member session", async ({ page }) => {
     await memberSignIn(page, ADITYA.email, ADITYA.password);
     await expectMemberDashboard(page);

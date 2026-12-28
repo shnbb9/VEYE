@@ -313,6 +313,16 @@ def test_a_test_email_goes_only_to_the_signed_in_administrator(admin_client, mai
     assert [m.to for m in mailbox.sent if m.subject.startswith("[Test]")] == ["cara.hogue@demo.veye.test"]
 
 
+WORDS = "/api/v1/admin/words/team_sharing"
+
+
+def publish_terms(admin, changed: dict) -> None:
+    value = admin.get(WORDS).json()["value"]
+    assert admin.put(f"{WORDS}/draft", json={"value": {**value, **changed}}).status_code == 200
+    done = admin.post(f"{WORDS}/publish")
+    assert done.status_code == 200, done.text
+
+
 def test_new_terms_do_not_rewrite_an_earlier_decision(admin_client):
     m = member("ask.newterms@demo.veye.test")
     old_terms = m.get("/api/v1/members/me/health-permission").json()["terms"]
@@ -320,10 +330,7 @@ def test_new_terms_do_not_rewrite_an_earlier_decision(admin_client):
     draft = {"summary": {"blocks": [{"type": "paragraph", "children": [{"type": "text", "text": "New summary.", "marks": []}]}]},
              "details": {"blocks": []}, "purpose": "To review your program with you each month.",
              "recipient": "The Veye care team"}
-    assert admin_client.put("/api/v1/admin/settings/health-sharing/terms/draft", json=draft).status_code == 200
-    preview = admin_client.post("/api/v1/admin/settings/health-sharing/terms/preview", json=draft).json()
-    assert preview["material_change"] is True
-    assert admin_client.post("/api/v1/admin/settings/health-sharing/terms/publish").status_code == 200
+    publish_terms(admin_client, draft)
     mine = m.get("/api/v1/members/me/health-permission").json()
     assert mine["current_policy_version"] == "health-sharing-terms-v1-r3"
     assert mine["policy_version"] == old_terms["label"], "the earlier decision keeps the words it was made against"
@@ -348,9 +355,7 @@ def test_withdrawing_keeps_the_terms_the_decision_was_made_under(admin_client):
     draft = {"summary": {"blocks": [{"type": "paragraph", "children": [{"type": "text", "text": "Published summary.", "marks": []}]}]},
              "details": {"blocks": []}, "purpose": "To review your program with you each month.",
              "recipient": "The Veye care team"}
-    assert admin_client.put("/api/v1/admin/settings/health-sharing/terms/draft", json=draft).status_code == 200
-    admin_client.post("/api/v1/admin/settings/health-sharing/terms/preview", json=draft)
-    assert admin_client.post("/api/v1/admin/settings/health-sharing/terms/publish").status_code == 200
+    publish_terms(admin_client, draft)
 
     m = member("withdraw.terms@demo.veye.test")
     assert decide_sharing(m).status_code == 200
@@ -367,10 +372,8 @@ def test_withdrawing_keeps_the_terms_the_decision_was_made_under(admin_client):
 
 
 def test_locked_elements_cannot_be_edited_away(admin_client):
-    draft = {"summary": {"blocks": []}, "details": {"blocks": []}, "purpose": "x", "recipient": "y",
-             "categories": ["nothing"]}
-    assert admin_client.put("/api/v1/admin/settings/health-sharing/terms/draft", json=draft).status_code == 422
-    blank = {"summary": {"blocks": []}, "details": {"blocks": []}, "purpose": "Help", "recipient": "Team"}
-    assert admin_client.put("/api/v1/admin/settings/health-sharing/terms/draft", json=blank).status_code == 422
+    value = admin_client.get(WORDS).json()["value"]
+    assert admin_client.put(f"{WORDS}/draft", json={"value": {**value, "categories": ["nothing"]}}).status_code == 422
+    assert admin_client.put(f"{WORDS}/draft", json={"value": {**value, "summary": {"blocks": []}}}).status_code == 422
     settings_view = admin_client.get("/api/v1/admin/settings/health-sharing").json()
     assert settings_view["terms"]["locked"]["categories"]

@@ -281,7 +281,6 @@ export const reviewFeedback = (id: string) => postJson<FeedbackRow>(`${BASE}/fee
 
 export const getKnowledgeOptions = () => apiJson<{ types: string[]; scopes: Record<string, string>; statuses: string[] }>(`${BASE}/knowledge-sources/options`);
 export const listKnowledgeSources = () => apiJson<KnowledgeSource[]>(`${BASE}/knowledge-sources`);
-export const getKnowledgeSource = (id: string) => apiJson<KnowledgeSource>(`${BASE}/knowledge-sources/${id}`);
 export const createKnowledgeSource = (input: KnowledgeSourceInput) => postJson<KnowledgeSource>(`${BASE}/knowledge-sources`, input);
 export const updateKnowledgeSource = (id: string, input: KnowledgeSourceInput) => postJson<KnowledgeSource>(`${BASE}/knowledge-sources/${id}`, input, "PUT");
 export const transitionKnowledgeSource = (id: string, action: "activate" | "deactivate" | "archive" | "restore") =>

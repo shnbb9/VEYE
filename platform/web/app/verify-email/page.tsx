@@ -26,7 +26,7 @@ function VerifyEmail() {
   const token = params.get("token") ?? "";
   const next = params.get("next");
   const signIn = `/login?flash=verified${next ? `&next=${encodeURIComponent(safeNext(next, "member"))}` : ""}`;
-  const [state, setState] = useState<{ status: "working" | "done" | "failed"; message: string }>({ status: "working", message: "" });
+  const [state, setState] = useState<{ status: "working" | "done" | "failed"; message: string; choose?: string | null }>({ status: "working", message: "" });
   // The token is single-use: make sure the request goes out exactly once even
   // when React runs the effect twice in development.
   const started = useRef<string | null>(null);
@@ -36,7 +36,11 @@ function VerifyEmail() {
     if (started.current === token) return;
     started.current = token;
     verifyEmail(token)
-      .then(async () => { await session.refresh(); setState({ status: "done", message: "Your email address is verified." }); })
+      .then(async ({ choose_password: choose }) => {
+        await session.refresh();
+        // Two people signed up with this address, and only the one who has the mailbox reads this.
+        setState({ status: "done", choose, message: choose ? "Your email address is verified. One more step: choose your password." : "Your email address is verified." });
+      })
       .catch((reason) => setState({ status: "failed", message: reason instanceof Error ? reason.message : "This link is not valid." }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
@@ -46,9 +50,12 @@ function VerifyEmail() {
     <AuthFrame photo="login">
       <div className="auth__form">
         <h1 className="auth__title">Email verification</h1>
-        <p className="auth__subtitle">{state.status === "working" ? "Checking your link…" : state.status === "done" ? "All set!" : "That did not work"}</p>
+        <p className="auth__subtitle">{state.status === "working" ? "Checking your link…" : state.status === "done" ? state.choose ? "Nearly there" : "All set!" : "That did not work"}</p>
         <p className="auth__status">{state.message}</p>
-        {state.status === "done" && (
+        {state.status === "done" && state.choose && (
+          <Link className="btn btn--primary btn--mt" href={`/reset-password?token=${encodeURIComponent(state.choose)}`}>Choose your password</Link>
+        )}
+        {state.status === "done" && !state.choose && (
           <Link className="btn btn--primary btn--mt" href={signedIn ? safeNext(next, "member") : signIn}>{signedIn ? "Go to dashboard" : "Sign in"}</Link>
         )}
         {state.status === "failed" && (

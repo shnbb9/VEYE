@@ -102,15 +102,6 @@ def create_source(payload: KnowledgeSourceInput, principal: CurrentPrincipal = D
     return one_out(service, source)
 
 
-@router.get("/{source_id}", response_model=KnowledgeSourceOut)
-def get_source(source_id: UUID, service: KnowledgeService = Depends(get_knowledge_service)) -> KnowledgeSourceOut:
-    try:
-        source = service.get_source(source_id)
-    except KnowledgeError as exc:
-        _raise(exc)
-    return one_out(service, source)
-
-
 @router.put("/{source_id}", response_model=KnowledgeSourceOut)
 def update_source(source_id: UUID, payload: KnowledgeSourceInput, principal: CurrentPrincipal = Depends(require_admin),
                   db: Session = Depends(get_db), service: KnowledgeService = Depends(get_knowledge_service)) -> KnowledgeSourceOut:

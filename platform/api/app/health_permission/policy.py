@@ -38,7 +38,7 @@ from app.health_permission.models import POLICY_VERSION
 from app.policies.models import PlatformPolicyVersion
 from app.policies.richtext import RichDoc, check_plain, paragraphs, render_html, render_text
 from app.policies.service import PolicyStore, aware, content_hash
-from app.words.guards import Problem, explained, must_say, only_what_is_so, outside_ai_problems, unapproved_terms
+from app.words.guards import Problem, must_say, only_what_is_so, outside_ai_problems, unapproved_terms
 
 log = logging.getLogger("veye.words")
 
@@ -258,13 +258,6 @@ def terms_problems(value: TermsValue) -> dict[str, list[Problem]]:
     if value.fixed is not None:
         out |= fixed_problems(value.fixed)
     return {name: found for name, found in out.items() if found}
-
-
-def refuse_if_wrong(value: TermsValue) -> None:
-    """Raises ValueError, in words for the screen, instead of publishing."""
-    problems = terms_problems(value)
-    if problems:
-        raise ValueError(explained([p for found in problems.values() for p in found]))
 
 
 def fixed_in_force(value: TermsValue) -> FixedWords:

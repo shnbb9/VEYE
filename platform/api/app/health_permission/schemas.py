@@ -122,14 +122,3 @@ class TemplateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     subject: str = Field(max_length=180)
     body: RichDoc
-
-
-class TermsIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    summary: RichDoc
-    details: RichDoc
-    purpose: str = Field(max_length=300)
-    recipient: str = Field(max_length=160)
-    # The words of the locked elements (policy.FixedWords). Left out: they stay
-    # as they are.
-    fixed: dict | None = None

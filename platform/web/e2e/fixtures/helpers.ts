@@ -157,6 +157,13 @@ export async function sendAs<T = unknown>(page: Page, method: string, path: stri
   }, { api: API_URL, method, path, body }) as Promise<{ status: number; body: T }>;
 }
 
+/** Veye's own words again, whatever a test left (Settings -> Safety and permission words). */
+export async function putBack(admin: Page, key: string) {
+  await sendAs(admin, "DELETE", `/api/v1/admin/words/${key}/draft`);
+  const now = await memberApi<{ source: string }>(admin, `/api/v1/admin/words/${key}`);
+  if (now.source === "published") expect((await sendAs(admin, "POST", `/api/v1/admin/words/${key}/built-in`, {})).status).toBe(200);
+}
+
 /** WebKit reports a route prefetch it cancelled because the page moved on as a
  *  page error "due to access control checks". Only Next's own same-origin
  *  prefetches, and only in WebKit, are excused; documents are checked elsewhere. */

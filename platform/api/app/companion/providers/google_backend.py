@@ -58,14 +58,15 @@ EMBEDS_FROM = ("us-central1", "us-east1", "us-east4", "us-east5", "us-south1", "
 # A model is a name. A path would carry its own project and its own place.
 _MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{0,60}$")
 
-# US dollars for a million tokens, as published on 25 Nov 2026
+# US dollars for a million tokens, as published on 29 Dec 2026
 # (aistudio.google.com/docs/pricing, cloud.google.com/vertex-ai/pricing):
 # (from, input, output). Output includes the model's own thinking. For working
 # out about what something cost (the AI usage screen, a test), never for a bill.
-PRICES_READ = date(2026, 11, 25)
+PRICES_READ = date(2026, 12, 29)
 NEW_YEAR = date(2027, 1, 1)
 PRICES: dict[str, tuple[tuple[date, float, float], ...]] = {
     "gemini-3.8-flash": ((date(2026, 9, 2), 0.75, 3.75), (NEW_YEAR, 1.50, 7.50)),
+    "gemini-3.5-flash-lite": ((date(2026, 11, 1), 0.30, 2.50),),
     "gemini-embedding-001": ((date(2025, 7, 14), 0.15, 0.0),),
 }
 # On Vertex AI, `us` and `eu` cost a tenth more than `global` for generation.

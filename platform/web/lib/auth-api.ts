@@ -98,7 +98,7 @@ export async function adminSignOut(): Promise<void> {
 }
 
 export async function verifyEmail(token: string) {
-  return postJson<{ account: Account }>("/api/v1/auth/verify-email", { token });
+  return postJson<{ account: Account; choose_password?: string | null }>("/api/v1/auth/verify-email", { token });
 }
 
 /** A new verification link. Signed in, for the account's own address; signed

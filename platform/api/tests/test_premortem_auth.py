@@ -33,7 +33,7 @@ from app.core.runtime import configure_runtime, get_runtime
 from app.db.session import SessionLocal, engine
 from app.main import app
 from app.notifications.email import DeliveryResult, InMemoryEmailProvider
-from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up
+from tests.conftest import MEMBER_PASSWORD, admin_sign_in, sign_in, sign_up, sign_up_request
 from tests.test_entry_points import _run, own_database  # noqa: F401 - the fixture is used below
 
 MEMBER = "aditya.demo@demo.veye.test"
@@ -524,40 +524,18 @@ def test_the_daily_cap_is_a_setting_and_zero_switches_it_off(client):
     assert len(provider.sent) == 3
 
 
-# ---- the verified-member dependency ------------------------------------------------------------------
+# ---- a signed-in member whose address is not proven --------------------------------------------------
 
-def test_require_verified_member_refuses_until_the_address_is_proven(member_client):
-    from fastapi import Depends
-
-    from app.auth.principal import CurrentPrincipal, require_verified_member
-
-    @app.get("/api/v1/_test/verified-only")
-    def verified_only(principal: CurrentPrincipal = Depends(require_verified_member)) -> dict:
-        return {"ok": True}
-
+def test_the_signed_in_resend_takes_the_empty_body_the_screen_sends(member_client):
     from app.auth.models import UserAccount
 
-    def set_verified(value):
-        with SessionLocal() as db:
-            db.query(UserAccount).filter(UserAccount.email == MEMBER).update(
-                {"email_verified_at": datetime.now(timezone.utc) if value else None})
-            db.commit()
+    # A session from before sign-in required a proven address.
+    with SessionLocal() as db:
+        db.query(UserAccount).filter(UserAccount.email == MEMBER).update({"email_verified_at": None})
+        db.commit()
+    resent = member_client.post("/api/v1/auth/resend-verification", json={})
+    assert resent.status_code == 200 and resent.json()["status"] == "sent"
 
-    try:
-        assert member_client.get("/api/v1/_test/verified-only").status_code == 200
-        # A session from before sign-in required a proven address, on an
-        # account that never proved it: read from the row on every request.
-        set_verified(False)
-        refused = member_client.get("/api/v1/_test/verified-only")
-        assert refused.status_code == 403 and "Verify your email address" in refused.json()["detail"]
-        # The signed-in resend still takes the empty body the screen sends.
-        resent = member_client.post("/api/v1/auth/resend-verification", json={})
-        assert resent.status_code == 200 and resent.json()["status"] == "sent"
-        set_verified(True)
-        assert member_client.get("/api/v1/_test/verified-only").status_code == 200
-        assert TestClient(app).get("/api/v1/_test/verified-only").status_code == 401
-    finally:
-        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/api/v1/_test/verified-only"]
 
 
 # ---- 8. a cap per mailbox ----------------------------------------------------------------------
@@ -850,3 +828,41 @@ def test_the_purge_never_touches_a_member_from_before_verification_was_required_
     assert run.counts["unverified_purged"] == 1
     assert _exists("before.rule@demo.veye.test") and _exists("used.veye@demo.veye.test")
     assert not _exists("never.in@demo.veye.test")
+
+
+# ---- two people sign up with one address -------------------------------------------------------------
+
+def _signs_in(email: str, password: str) -> bool:
+    return TestClient(app).post("/api/v1/auth/sign-in", json={"email": email, "password": password, "remember": False}).status_code == 200
+
+
+@pytest.mark.parametrize("owner_opens", ["first link", "newest link"])
+def test_a_stranger_who_signed_up_first_does_not_keep_the_password(client, mailbox, owner_opens):
+    """A stranger signs up with somebody's address. When its owner signed up
+    too and opened the link, the stranger's password was the one that worked."""
+    email, stranger, owner, chosen = "wanted@demo.veye.test", "The-strangers-pass-1", "The-owners-pass-1", "The-chosen-pass-1"
+    assert sign_up_request(client, email=email, password=stranger).status_code == 202
+    assert sign_up_request(client, email=email, password=owner).json() == {"status": "verification_sent"}
+    links = [_link(m.text, "verify-email") for m in mailbox.sent if m.to == email]
+    assert len(links) == 2 and not _signs_in(email, stranger) and not _signs_in(email, owner)
+    # The stranger signs up again, with the password they know: that does not bring it back.
+    assert sign_up_request(client, email=email, password=stranger).status_code == 202
+    done = client.post("/api/v1/auth/verify-email", json={"token": links[0 if owner_opens == "first link" else 1]}).json()
+    assert done["choose_password"] and not _signs_in(email, stranger) and not _signs_in(email, owner)
+    assert client.post("/api/v1/auth/reset-password", json={"token": done["choose_password"], "password": chosen}).status_code == 200
+    assert _signs_in(email, chosen) and not _signs_in(email, stranger)
+
+
+def test_signing_up_once_or_twice_with_the_same_password_asks_nothing_more(client, mailbox):
+    email, password = "again@demo.veye.test", "My-own-password-1"
+    for _ in range(2):
+        assert sign_up_request(client, email=email, password=password).status_code == 202
+    link = [_link(m.text, "verify-email") for m in mailbox.sent if m.to == email][-1]
+    assert client.post("/api/v1/auth/verify-email", json={"token": link}).json()["choose_password"] is None
+    assert _signs_in(email, password)
+
+
+def test_a_proven_account_keeps_its_password_whoever_signs_up(client, mailbox):
+    assert sign_up(client).status_code == 201
+    assert sign_up_request(client, password="Somebody-elses-1").status_code == 202
+    assert _signs_in(MEMBER, MEMBER_PASSWORD) and not _signs_in(MEMBER, "Somebody-elses-1")

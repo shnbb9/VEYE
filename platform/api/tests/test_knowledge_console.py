@@ -26,6 +26,11 @@ def make(admin, title=f"{TITLE_PREFIX}: lantern", scope="health_number") -> str:
     return made.json()["id"]
 
 
+def listed(admin, source_id: str) -> dict:
+    """The source as the console's list shows it: the screen has no other way to read one."""
+    return next(source for source in admin.get(SOURCES).json() if source["id"] == source_id)
+
+
 def attach(admin, source_id: str, name: str, *, data: bytes | None = None, filename: str | None = None):
     fixture = fixtures()[name]
     return admin.post(f"{SOURCES}/{source_id}/document",
@@ -40,7 +45,7 @@ def ask(member, message: str) -> dict:
 
 def test_each_step_on_the_way_to_an_answer_is_said_apart(admin_client):
     source = make(admin_client)
-    assert admin_client.get(f"{SOURCES}/{source}").json()["availability"] == "no_document"
+    assert listed(admin_client, source)["availability"] == "no_document"
     read = attach(admin_client, source, "lantern-v1").json()
     assert (read["availability"], read["index_ready"], read["retrievable"]) == ("ready_to_activate", True, False)
     active = admin_client.post(f"{SOURCES}/{source}/activate").json()
@@ -60,7 +65,7 @@ def test_every_kind_of_document_can_be_looked_at_and_tried_before_it_is_approved
     tried = admin_client.post(f"{SOURCES}/{source}/test", json={"query": fixture.question}).json()
     assert any(hit["used"] for hit in tried) and tried[0]["source_id"] == source
     # Trying it answers no member: it is not approved yet.
-    assert admin_client.get(f"{SOURCES}/{source}").json()["retrievable"] is False
+    assert listed(admin_client, source)["retrievable"] is False
 
 
 def test_a_new_version_waits_for_approval_and_then_replaces_the_old_answer(admin_client, member_client):
@@ -76,10 +81,9 @@ def test_a_new_version_waits_for_approval_and_then_replaces_the_old_answer(admin
     assert (replaced["version"], replaced["status"], replaced["retrievable"]) == (2, "Inactive", False)
     between = ask(member_client, old.question)
     assert between["sources"] == [] and new.expects not in between["reply"]
-    admin_client.post(f"{SOURCES}/{source}/activate")
+    kept = admin_client.post(f"{SOURCES}/{source}/activate").json()["documents"]
     after = ask(member_client, new.question)
     assert new.expects in after["reply"] and old.expects not in after["reply"] and after["sources"][0]["source_version"] == 2
-    kept = admin_client.get(f"{SOURCES}/{source}").json()["documents"]
     assert [d["source_version"] for d in kept] == [2, 1], "the earlier version is kept as a record"
 
 
@@ -101,7 +105,7 @@ def test_uploading_the_same_file_again_changes_nothing(admin_client):
     attach(admin_client, source, "lantern-v1")
     again = attach(admin_client, source, "lantern-v1")
     assert again.status_code == 409 and "nothing was changed" in again.json()["detail"]
-    assert admin_client.get(f"{SOURCES}/{source}").json()["version"] == 1
+    assert listed(admin_client, source)["version"] == 1
 
 
 @pytest.mark.parametrize("filename, data, status, says", [
@@ -112,7 +116,7 @@ def test_a_file_that_is_never_taken(admin_client, filename, data, status, says):
     source = make(admin_client)
     refused = attach(admin_client, source, "paperclip", data=data, filename=filename)
     assert refused.status_code == status and says in refused.json()["detail"]
-    assert admin_client.get(f"{SOURCES}/{source}").json()["availability"] == "no_document"
+    assert listed(admin_client, source)["availability"] == "no_document"
 
 
 def test_words_written_to_an_ai_are_pointed_out_before_approval(admin_client):
@@ -153,7 +157,7 @@ def test_a_source_read_for_another_provider_says_so_and_can_be_indexed_from_the_
     admin_client.post(f"{SOURCES}/{source}/activate")
     embeddings = get_runtime().embeddings
     monkeypatch.setattr(embeddings, "index", "another-index")
-    waiting = admin_client.get(f"{SOURCES}/{source}").json()
+    waiting = listed(admin_client, source)
     assert (waiting["availability"], waiting["index_ready"], waiting["retrievable"]) == ("not_indexed", False, False)
     assert "will not answer questions in its scope" in waiting["availability_note"]
     done = admin_client.post(f"{SOURCES}/{source}/index").json()
@@ -171,7 +175,7 @@ def test_a_provider_that_refuses_changes_nothing(admin_client, monkeypatch):
     monkeypatch.setattr(type(get_runtime().embeddings), "embed", refuse)
     refused = attach(admin_client, source, "lantern-v2")
     assert refused.status_code == 503 and "Nothing was changed" in refused.json()["detail"]
-    kept = admin_client.get(f"{SOURCES}/{source}").json()
+    kept = listed(admin_client, source)
     assert (kept["version"], kept["status"], kept["retrievable"]) == (1, "Active", True)
 
 

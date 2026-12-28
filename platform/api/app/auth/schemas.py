@@ -170,6 +170,9 @@ class SessionResponse(BaseModel):
 class VerifyEmailResponse(SessionResponse):
     # Saved results (V2 §2.3) whose link this verification completed.
     saved_results_added: int = 0
+    # Somebody else had signed up with the address too, so no password counts
+    # yet: the key to choose one with (AuthService.password_to_choose).
+    choose_password: str | None = None
 
 
 class PortalSessionsResponse(BaseModel):

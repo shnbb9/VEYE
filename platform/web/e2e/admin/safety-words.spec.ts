@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, freshMember } from "../fixtures/accounts";
 import {
-  adminSignIn, closeLeftoverBrowsers, confirmDialog, expectAdminHome, expectNoHorizontalOverflow, memberApi, open, sendAs, signUpMember, submitSignUp,
+  adminSignIn, closeLeftoverBrowsers, confirmDialog, expectAdminHome, expectNoHorizontalOverflow, memberApi, open, putBack, sendAs, signUpMember, submitSignUp,
 } from "../fixtures/helpers";
 
 closeLeftoverBrowsers(test);
@@ -28,13 +28,6 @@ async function memberPage(browser: Browser, width = 1440): Promise<Page> {
   const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
   await signUpMember(page, freshMember("e2e"));
   return page;
-}
-
-/** Veye's own words again, whatever a test left. */
-async function putBack(admin: Page, key: string) {
-  await sendAs(admin, "DELETE", `${WORDS}/${key}/draft`);
-  const now = await memberApi<{ source: string }>(admin, `${WORDS}/${key}`);
-  if (now.source === "published") expect((await sendAs(admin, "POST", `${WORDS}/${key}/built-in`, {})).status).toBe(200);
 }
 
 /** Select what is in the editor and type over it, as a person does. */
@@ -69,7 +62,7 @@ test("a crisis reply: a bad one is refused in words, a good one is said by Sprou
     await expect(row).toContainText("Said when somebody writes that they are thinking about ending their life");
     await row.click();
     await expect(admin).toHaveURL(/text=self_harm_self/);
-    await expect(admin.getByTestId("words-in-use")).toContainText("The words Veye was built with");
+    await expect(admin.getByTestId("words-in-use")).toContainText(/the words Veye was built with/i);   // never changed, or put back
     await expect(admin.getByTestId("words-preview")).toContainText("I'm a program, not a clinician");
     // Paragraphs only: no formatting tools here.
     await expect(admin.getByTestId("words-doc").getByRole("toolbar")).toHaveCount(0);

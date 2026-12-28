@@ -1,6 +1,6 @@
 import { expect, request, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN, API_URL, MAILPIT_URL, freshMember } from "../fixtures/accounts";
-import { closeLeftoverBrowsers, confirmDialog, adminSignIn, expectAdminHome, linkFrom, memberApi, open, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
+import { closeLeftoverBrowsers, confirmDialog, adminSignIn, expectAdminHome, linkFrom, memberApi, open, putBack, signUpMember, toPath, waitForMail } from "../fixtures/helpers";
 
 closeLeftoverBrowsers(test);
 
@@ -45,12 +45,6 @@ async function restoreTemplate(page: Page, original: Settings) {
   await adminApi(page, "PUT", `${SETTINGS}/template/draft`, original.template.value);
   const now = await adminApi<Settings>(page, "POST", `${SETTINGS}/template/publish`, {});
   expect(now.template.value.subject).toBe(original.template.value.subject);
-}
-
-async function restoreTerms(page: Page, original: Settings) {
-  await adminApi(page, "PUT", `${SETTINGS}/terms/draft`, original.terms.value);
-  const now = await adminApi<Settings>(page, "POST", `${SETTINGS}/terms/publish`, {});
-  expect(now.terms.value.purpose).toBe(original.terms.value.purpose);
 }
 
 async function restoreNotification(page: Page, original: Settings) {
@@ -228,7 +222,7 @@ test.describe("health sharing settings in the browser", () => {
       await open(page, "/app/settings");
       await expect(page.getByTestId("health-sharing-older-terms")).toHaveCount(0);
     } finally {
-      await restoreTerms(admin, original);
+      await putBack(admin, "team_sharing");
     }
   });
 });
