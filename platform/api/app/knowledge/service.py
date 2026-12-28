@@ -320,7 +320,7 @@ class KnowledgeService:
             document.ingestion_status = "failed"
             document.ingestion_error = unreadable.detail
         else:
-            for chunk, vector in zip(chunks, vectors):
+            for chunk, vector in zip(chunks, vectors, strict=True):
                 self.db.add(KnowledgeChunk(document_id=document.id, source_id=document.source_id, ordinal=chunk.ordinal,
                                            heading=chunk.heading, text=chunk.text, token_estimate=chunk.token_estimate,
                                            embedding=vector, embedding_model=self.embeddings.index,
@@ -493,7 +493,7 @@ class KnowledgeService:
             self.db.add_all(KnowledgeChunk(
                 document_id=document.id, source_id=document.source_id, ordinal=p.ordinal, heading=p.heading, text=p.text,
                 token_estimate=p.token_estimate, embedding=vector, embedding_model=self.embeddings.index, meta=dict(p.meta))
-                for p, vector in zip(passages, vectors))
+                for p, vector in zip(passages, vectors, strict=True))
             document.embedding_model = self.embeddings.index
         # One document at a time: what was paid for is kept if the next one
         # fails, and it is found already done when this runs again.

@@ -672,6 +672,7 @@ function PhotoViewer({ meal, version, onClose }: { meal: Meal; version: string; 
   useExitGhost(overlay, "shrink");
   if (typeof document === "undefined") return null;
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape and the buttons do the same
     <div className={dialog.overlay} ref={overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className={dialog.card} ref={card} role="dialog" aria-modal="true" aria-label={`Photo of ${meal.description}`} data-testid="diary-photo-view">
         <img src={mealPhotoUrl(meal.id, version, "full")} alt={meal.description} style={{ width: "100%", borderRadius: 12, display: "block" }} />

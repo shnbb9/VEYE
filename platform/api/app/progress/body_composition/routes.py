@@ -24,7 +24,7 @@ member_router = APIRouter(prefix="/api/v1/members", tags=["members"])
 def history_item(attempt: BodyCompositionAttempt) -> BodyCompositionHistoryItem:
     return BodyCompositionHistoryItem(
         attempt_id=attempt.id,
-        sex=attempt.sex,
+        sex=attempt.sex,  # type: ignore[arg-type]  # one of its words: checked when saved, and again here
         measurements=attempt.measurements,
         bmi=float(attempt.bmi) if attempt.bmi is not None else None,
         body_fat_percent=attempt.body_fat_percent,
@@ -41,6 +41,7 @@ def history_item(attempt: BodyCompositionAttempt) -> BodyCompositionHistoryItem:
 def calculate(
     payload: BodyCompositionRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)
 ) -> BodyCompositionResult:
+    assert principal.member_id is not None
     try:
         attempt = record_body_composition_attempt(db, principal.member_id, payload.input)
     except ResultOutOfRange as exc:

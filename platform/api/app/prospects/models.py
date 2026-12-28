@@ -48,8 +48,8 @@ STATUS_LABELS = {
     STATUS_ERASED: "Deleted",
 }
 
-TOKEN_BROWSER = "browser"   # handed to the tab that saved the result
-TOKEN_EMAIL = "email"       # delivered to the address that was typed
+TOKEN_BROWSER = "browser"   # noqa: S105 - handed to the tab that saved the result
+TOKEN_EMAIL = "email"       # noqa: S105 - delivered to the address that was typed
 TOKEN_PURPOSES = (TOKEN_BROWSER, TOKEN_EMAIL)
 
 

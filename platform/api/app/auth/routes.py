@@ -39,7 +39,7 @@ from app.auth.schemas import (
 )
 from app.auth.service import AuthError, AuthService, EmailUnverified, SignUpInput, normalise_email
 from app.auth.housekeeping import after_successful_sign_in
-from app.auth.throttle import SignInThrottle, client_address
+from app.auth.throttle import SignInThrottle
 from app.members.service import photo_crop, photo_version
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
@@ -92,6 +92,7 @@ def sign_up(
         # had one keeps nothing typed here.
         attempt_id = None
         if payload.health_number_answers is not None:
+            assert user.member_id is not None       # sign-up has just made it
             attempt, _ = record_health_number_attempt(db, user.member_id, payload.health_number_answers)
             attempt_id = attempt.id
         # A saved result from the onboarding tab is only remembered as PENDING
@@ -350,9 +351,10 @@ def resend_verification(
         raise HTTPException(status_code=401, detail="Please sign in to continue.")
     if user.email_verified_at is not None:
         raise HTTPException(status_code=409, detail="This email address is already verified.")
-    delivery = auth.send_verification(user)
+    queued = auth.send_verification(user)
     db.commit()
-    (delivery,) = auth.deliver_now(delivery)
+    (delivery,) = auth.deliver_now(queued)
+    assert delivery is not None
     return DeliveryOut(**delivery.public())
 
 

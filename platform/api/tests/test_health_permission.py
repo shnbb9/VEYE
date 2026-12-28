@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.health_permission.models import POLICY_VERSION
 from app.main import app
-from tests.conftest import MEMBER_PASSWORD, sign_up, verify_member_email, decide_sharing
+from tests.conftest import sign_up, verify_member_email, decide_sharing
 
 GRANT = "/api/v1/members/me/health-permission/grant"
 DECLINE = "/api/v1/members/me/health-permission/decline"

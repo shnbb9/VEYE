@@ -454,6 +454,7 @@ def send_test(payload: TemplateIn, request: Request, principal: CurrentPrincipal
                                               address=client_address(request))
     value = _validated(TemplateValue, payload)
     user = db.get(UserAccount, principal.user_id)
+    assert user is not None         # it is signed in
     rendered = _render_template(value, _sample_variables(db, principal, runtime))
     notifications = NotificationService(db, runtime.email)
     outbox = notifications.queue("health_sharing_request", to_email=user.email, subject="[Test] " + rendered["subject"],

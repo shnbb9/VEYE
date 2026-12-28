@@ -27,7 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.assessments.models import HealthNumberAttempt
-from app.core.runtime import configure_runtime, get_runtime
+from app.core.runtime import configure_runtime
 from app.db.session import SessionLocal
 from app.main import app
 from app.prospects.crypto import AnswerCipher, CipherError

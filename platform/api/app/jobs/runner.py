@@ -61,6 +61,17 @@ def _reindex_knowledge(db: Session, dry_run: bool) -> dict:
     return KnowledgeService(db, runtime.object_store, runtime.embeddings).reindex(dry_run=dry_run)
 
 
+def _install_guides(db: Session, dry_run: bool) -> dict:
+    """Sprout's guided experiences, once for each new deployment and again
+    after a release that adds a version. Only the demonstration seed did this,
+    and it refuses to run there: production would have had none, and the
+    console can only activate a guide that exists (28 Dec 2026)."""
+    from app.core.config import settings
+    from app.guided_flows.catalog import ensure_builtin_flows
+
+    return dict(ensure_builtin_flows(db, publish=not settings.is_production))
+
+
 def _housekeeping(db: Session, dry_run: bool) -> dict:
     """Rows that only ever accumulate: rate-limit events, idempotency claims,
     sign-in attempts, and dead sessions and spent tokens. Each Sprout message
@@ -275,6 +286,7 @@ ON_DEMAND: dict[str, JobFn] = {
     "replay-erasures": _replay_erasures,
     # Once, when somebody has decided to search with another embedding provider.
     "reindex-knowledge": _reindex_knowledge,
+    "install-guides": _install_guides,
     # Once, when the console has nobody who could send an invitation.
     "create-administrator": _create_administrator,
 }

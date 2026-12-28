@@ -215,6 +215,7 @@ function PasswordRecovery({ initialEmail, onClose }: { initialEmail: string; onC
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Escape closes a dialog, and so does its button
     <dialog className="pwd" ref={dialog} aria-labelledby="pwTitle" onClick={(event) => { if (event.target === dialog.current) onClose(); }}>
       <div className="pwd__head">
         <h2 className="pwd__title" id="pwTitle">Reset your password</h2>

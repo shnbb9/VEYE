@@ -38,6 +38,7 @@ def definition(principal: CurrentPrincipal = Depends(require_member)) -> SimpleQ
 def calculate(
     payload: SimpleQuizRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)
 ) -> SimpleQuizResult:
+    assert principal.member_id is not None
     attempt = record_simple_quiz_attempt(db, principal.member_id, payload.input)
     db.commit()
     db.refresh(attempt)

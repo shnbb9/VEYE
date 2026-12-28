@@ -284,6 +284,7 @@ function NoteModal({ modal, todayKey, saving, onChange, onCancel, onSave }: {
       <h3 id="noteHeading">You&rsquo;re feeling <span style={{ color: mood.color }}>{mood.label}</span></h3>
       <p className="modal-sub">Capture a couple of lines about your day &mdash; what triggered the mood, what you&rsquo;d like to remember.</p>
       <div className="note-input-wrap">
+        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- a dialog opened to write this one note */}
         <textarea id="noteText" rows={3} maxLength={200} placeholder="A quick note about today..." value={modal.note} onChange={(event) => onChange(event.target.value)} autoFocus />
         <small className="char-count"><span id="charCount">{modal.note.length}</span> / 200</small>
       </div>

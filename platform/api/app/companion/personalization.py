@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MEMBER_FIRST_NAME_TOKEN = "{{MEMBER_FIRST_NAME}}"
+MEMBER_FIRST_NAME_TOKEN = "{{MEMBER_FIRST_NAME}}"  # noqa: S105 - a placeholder
 KNOWN_TOKENS = frozenset({MEMBER_FIRST_NAME_TOKEN})
 
 _TOKEN_RE = re.compile(r"\{\{[A-Z_]+\}\}")

@@ -23,6 +23,7 @@ the API; the browser renders what it is given."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 HEALTH_ASSESSMENT_CALCULATION_VERSION = "health-assessment-2026-08-25-v2"
@@ -134,7 +135,7 @@ def epa_dha_dose(total: int) -> str:
     return "7.5g"
 
 
-def calculate_health_assessment(answers: dict[str, int]) -> HealthAssessmentResult:
+def calculate_health_assessment(answers: Mapping[str, int]) -> HealthAssessmentResult:
     """`answers` maps every question key to 1 (best), 2 (middle) or 3 (worst).
     Validation of shape happens in the schema; this is pure arithmetic."""
     missing = [key for key in QUESTION_KEYS if key not in answers]

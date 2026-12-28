@@ -1,0 +1,133 @@
+"""Veye's own food lists, for Sprout to answer from.
+
+"Is pasta bad for me?" used to be met with "look in Food Choices", though the
+approved list says exactly where pasta stands (live run, 28 Dec 2026). The
+lists are food_choices/checklist.py, the only copy, and nothing is added to
+them here: a food that is not on them has no rating, and Sprout says so. No
+portion and no amount goes with a food, because Sprout never gives one.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+
+from app.companion.distress import normalise
+from app.food_choices.checklist import CATEGORIES
+
+MOST_NAMED = 6
+STANDS = {"best": "rated Best", "fair": "rated Fair", "poor": "rated Limit", "avoid": "one to avoid"}
+# The two carbohydrate portals are named for where their foods stand.
+PORTAL_STANDS = {"favorable_carbs": "favorable", "unfavorable_carbs": "unfavorable, to eat in moderation"}
+
+# Names that share a word between their foods. Taken apart at the stroke, "Soy
+# burgers/dogs/sausage" said that any sausage is rated Best (28 Dec 2026).
+_JOINED: dict[str, tuple[str, ...]] = {
+    "Soy burgers/dogs/sausage": ("soy burger", "soy dog", "soy sausage"),
+    "Pork/beef bacon": ("bacon", "pork bacon", "beef bacon"),
+    "Chicken/turkey dark meat": ("dark meat", "chicken thigh", "chicken leg", "turkey leg"),
+    "Green/wax beans": ("green bean", "wax bean", "string bean"),
+}
+# What people call a food that the list names differently.
+_ALSO: dict[str, tuple[str, ...]] = {
+    "Pasta": ("spaghetti", "noodle", "macaroni", "lasagna", "penne"),
+    "Whole eggs": ("egg",), "Fish": ("salmon", "tuna", "cod", "sardine", "trout", "tilapia"),
+    "Chicken breast, skinless": ("chicken",), "Turkey breast, skinless": ("turkey",),
+    "Chicken/turkey dark meat": ("chicken", "turkey"),      # with the breast: it depends on the cut
+    "Beef (lean cuts/ground)": ("beef", "steak"), "Fatty cuts of beef": ("beef", "steak"), "Hard or full-fat cheese": ("cheese",),
+    "Cake / Cookies / Baked goods": ("cake", "cookie", "pastry", "pastries"),
+    "Sugary drinks": ("soda", "cola"), "French fries": ("fries",), "Peanuts & peanut butter": ("peanut",),
+    "Croissants / Doughnuts": ("croissant", "donut", "doughnut"), "Rice / Rice cakes": ("rice",), "Bread": ("toast",),
+    "Fruit juice": ("orange juice", "apple juice", "grape juice", "pineapple juice", "juice"), "Vegetable juice": ("tomato juice",),
+    "Alcohol": ("vodka", "whiskey", "whisky", "cocktail", "gin", "rum", "tequila"), "Cream (half & half)": ("half and half",),
+}
+# Words of eating that are no food of the list's: the talk is about food all
+# the same, with no rating to give.
+_EATING = re.compile(r"(?<![a-z])(?:starving|starved|famished|peckish|crav\w+|munchies|appetite|pizza|burgers?|sandwich(?:es)?|salads?|soups?|chocolate|coffee|"
+                     r"tea|yog(?:h)?urt|milk|cheese|smoothies?|desserts?|ice cream|kombucha|sushi|oats|oatmeal|porridge|shrimp|prawns?|seafood|curry|tacos?|burritos?|ramen|seeds?|herbs?|"
+                     r"takeaway|takeout|drinks?|sugar|nuts?|vegan|vegetarian|cooking|"
+                     r"cenar?|desayun\w+|almuerzo|almorzar|comida|comer|merienda|hambre|manger|d[iî]ner|repas|d[eé]jeuner|faim)(?![a-z])")
+# "Fish oil" is a supplement; the others are not the food whose name they carry.
+_NOT_THAT_FOOD = re.compile(r"\bice cream\b|\b(?:coconut|oat|almond|soy|rice) (?:milk|cream)\b|\bcream soda\b|\brice vinegar\b")
+_NOT_A_FOOD = re.compile(r"\bfish oils?\b|\b(?:grape|flax ?)seed (?:oil|extract)s?\b|\bgreen tea extract\b|\bblood sugar\b|\bsugar level\w*|\borange (?:button|colou?r|bar|dot|tag)\b|\bbutton mushroom\b")
+
+
+def _said(name: str) -> list[str]:
+    """How a name on the list is said out loud: without its brackets, each of
+    the foods it joins on its own."""
+    if name in _JOINED:
+        return list(_JOINED[name])
+    bare = re.sub(r"\([^)]*\)", " ", name).split(",")[0]
+    parts = [normalise(part).strip() for part in re.split(r"\s+(?:/|&)\s+", bare)]
+    return [part for part in parts if len(part) > 2]
+
+
+def _either_number(word: str) -> str:
+    one = re.escape(word)
+    if word.endswith("ies"):
+        return re.escape(word[:-3]) + "(?:y|ies)"
+    if word.endswith("oes"):
+        return re.escape(word[:-2]) + "(?:es)?"
+    return re.escape(word[:-1]) + "s?" if word.endswith("s") and not word.endswith("ss") else one + "(?:s|es)?"
+
+
+@lru_cache(maxsize=1)
+def _table() -> tuple[tuple[re.Pattern[str], tuple[tuple[str, str, str], ...]], ...]:
+    """(how it is said, what the list has by that name), longest first, so that
+    "sweet potato" is not also "potato". One word can be several foods: beef
+    stands in three places, by its cut."""
+    rows: dict[str, list[tuple[str, str, str]]] = {}
+    for category in CATEGORIES:
+        for group in category.groups:
+            for item in group.items:
+                for word in dict.fromkeys((*_said(item), *_ALSO.get(item, ()))):
+                    rows.setdefault(word, []).append((item, PORTAL_STANDS.get(category.key) or STANDS[group.tier], category.label))
+    return tuple((re.compile(rf"(?<![a-z]){_either_number(word)}(?![a-z])"), tuple(rows[word])) for word in sorted(rows, key=lambda word: -len(word)))
+
+
+def named(text: str) -> list[tuple[str, str, str]]:
+    """The foods of Veye's list that a message names: (name, where it stands, portal)."""
+    left = _NOT_THAT_FOOD.sub(" ", _NOT_A_FOOD.sub(" ", normalise(text)))
+    found: dict[str, tuple[int, str, str, str]] = {}
+    for pattern, foods in _table():
+        hit = pattern.search(left)
+        if hit is None:
+            continue
+        for item, stands, label in foods:
+            found.setdefault(item, (hit.start(), item, stands, label))
+        left = pattern.sub(lambda m: " " * len(m.group()), left)
+    return [(item, stands, label) for _, item, stands, label in sorted(found.values())][:MOST_NAMED]
+
+
+def about_food(text: str) -> bool:
+    return bool(named(text) or _EATING.search(_NOT_A_FOOD.sub(" ", normalise(text))))
+
+
+def prompt_lines(text: str) -> list[str]:
+    """What the list says about the foods in play, and the foods it rates Best
+    to build an idea from."""
+    lines = [f"- {item}: {stands} ({label})." for item, stands, label in named(text)]
+    for category in CATEGORIES:
+        good = [_plain(item) for group in category.groups if category.key == "favorable_carbs" or group.tier == "best" for item in group.items]
+        if good:
+            lines.append(f"- Good choices, {category.label}: {', '.join(good)}.")
+    # Always there: without it carrots were offered as a good snack.
+    for category in CATEGORIES:
+        less = [_plain(item) for group in category.groups if group.tier in ("poor", "avoid") for item in group.items]
+        if less:
+            lines.append(f"- To limit or avoid, {category.label}: {', '.join(less)}.")
+    return lines
+
+
+_A_PORTION = re.compile(r"\b(?:just )?an? (?:(?:small|little|large|big|good|generous|modest|quick) )*(?:handful|cup|bowl|spoonful|tablespoon|teaspoon|scoop|serving|portion|glass|slice|piece|splash|bit) of (?P<it>(?:it|them|this|that|these|those)\b)?", re.IGNORECASE)
+
+
+def without_portions(reply: str) -> str:
+    """"A small handful of almonds" is "some almonds". The model is told to give
+    no portion and mostly gives none; this takes out the ones it still writes."""
+    # "Into a bowl of it" is "into it", not "into some it".
+    return _A_PORTION.sub(lambda m: m["it"] or ("Some " if m.group()[0].isupper() else "some "), reply)
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"\s*\([^)]*\)", "", name).split(",")[0].strip().lower()

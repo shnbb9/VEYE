@@ -48,7 +48,7 @@ def read_retention(db: Session) -> tuple[str | int, datetime | None, str | None]
     if row is None:
         return DEFAULT, None, None
     value = (row.value or {}).get("value")
-    return (value if valid(value) else DEFAULT), row.updated_at, row.updated_by
+    return (value if value is not None and valid(value) else DEFAULT), row.updated_at, row.updated_by
 
 
 def write_retention(db: Session, value: str | int, *, by: str) -> None:
@@ -93,11 +93,11 @@ def prune_conversations(db: Session, *, dry_run: bool = False, now: datetime | N
         ids = [cid for (cid,) in due.limit(batch).with_for_update(skip_locked=True)]
         if not ids:
             return removed
-        messages = [mid for (mid,) in db.query(CompanionMessage.id).filter(CompanionMessage.conversation_id.in_(ids))]
-        if messages:
-            db.query(CompanionMessageSource).filter(CompanionMessageSource.message_id.in_(messages)).delete(synchronize_session=False)
-            db.query(CompanionFeedback).filter(CompanionFeedback.message_id.in_(messages)).delete(synchronize_session=False)
-            db.query(CompanionMessage).filter(CompanionMessage.id.in_(messages)).delete(synchronize_session=False)
+        spoken = [mid for (mid,) in db.query(CompanionMessage.id).filter(CompanionMessage.conversation_id.in_(ids))]
+        if spoken:
+            db.query(CompanionMessageSource).filter(CompanionMessageSource.message_id.in_(spoken)).delete(synchronize_session=False)
+            db.query(CompanionFeedback).filter(CompanionFeedback.message_id.in_(spoken)).delete(synchronize_session=False)
+            db.query(CompanionMessage).filter(CompanionMessage.id.in_(spoken)).delete(synchronize_session=False)
         # Keyed by conversation without a foreign key, as erasure names them.
         # None of these is a hand-over: a conversation with one is never due.
         db.query(CompanionPolicyDecision).filter(CompanionPolicyDecision.conversation_id.in_(ids)).delete(synchronize_session=False)
@@ -105,4 +105,4 @@ def prune_conversations(db: Session, *, dry_run: bool = False, now: datetime | N
         db.query(CompanionConversation).filter(CompanionConversation.id.in_(ids)).delete(synchronize_session=False)
         db.commit()     # one batch, one short transaction
         removed["conversations"] += len(ids)
-        removed["messages"] += len(messages)
+        removed["messages"] += len(spoken)

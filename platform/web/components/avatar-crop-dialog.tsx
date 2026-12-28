@@ -202,6 +202,7 @@ export function AvatarCropDialog({ src, initial, title = "Crop your picture", sa
 
   if (typeof document === "undefined") return null;
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape and Cancel do the same
     <div className={styles.overlay} ref={overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className={styles.card} ref={card} role="dialog" aria-modal="true" aria-labelledby="avatarCropTitle"
            aria-describedby="avatarCropHelp" data-testid="crop-dialog">
@@ -214,6 +215,7 @@ export function AvatarCropDialog({ src, initial, title = "Crop your picture", sa
         ) : (
           <>
             <div className={styles.stage}>
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- moved with the arrow keys, and says so */}
               <div className={styles.frame} ref={frameRef} data-crop-frame tabIndex={0} role="group"
                    aria-label="Picture position. Use the arrow keys to move it, plus and minus to zoom."
                    data-testid="crop-frame" data-crop={crop ? `${crop.x},${crop.y},${crop.size}` : ""}

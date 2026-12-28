@@ -14,6 +14,7 @@ this can never sign anybody out.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -72,5 +73,5 @@ def after_successful_sign_in(db: Session, user_id: UUID, settings: Settings) -> 
         with db.begin_nested():
             prune_account(db, user_id, settings)
             prune_sign_in_attempts(db, settings)
-    except Exception:  # pragma: no cover - tidying is never worth an outage
-        pass
+    except Exception as exc:  # pragma: no cover - tidying is never worth an outage
+        logging.getLogger(__name__).warning("sign-in tidying was skipped: %s", type(exc).__name__)

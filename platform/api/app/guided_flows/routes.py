@@ -94,7 +94,7 @@ def answer(key: str, payload: AnswerRequest, background: BackgroundTasks,
            service: GuidedFlowService = Depends(get_guided_flow_service),
            companion: CompanionService = Depends(get_companion_service)) -> StepOut:
     try:
-        step = service.answer(principal, key, choice=payload.choice, text=payload.text, companion=companion)
+        step = service.answer(principal, key, choice=payload.choice, text=payload.text, companion=companion, seen=payload.steps_taken)
     except GuidedFlowError as exc:
         db.rollback()
         _raise(exc)

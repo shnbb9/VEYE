@@ -10,6 +10,9 @@
 # finish with the exit code of whatever came last (found 28 Dec 2026). Now each
 # program's exit code is read, and a suite that reports nothing counts as failed.
 #
+# ruff and mypy live apart from the API's own packages. Once, in platform/api:
+#   python -m venv .venv-tools; .venv-tools\Scripts\python -m pip install -r requirements/tools.txt
+#
 # The receipt is artifacts/gate/<commit>-<time>.json. `complete` is true only when
 # every suite ran, on committed code, and passed: anything else is not a release.
 [CmdletBinding()]
@@ -22,7 +25,10 @@ $log = Join-Path $env:TEMP ("veye-gate-" + [guid]::NewGuid().ToString('N') + '.l
 $Only = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # `-File` hands "a,b" over as one word
 $steps = @(
   @{ name = 'pytest';    in = "$platform\api"; run = '.venv\Scripts\python.exe -m pytest -o addopts="" -q -p no:cacheprovider -W ignore'; count = '(\d+) passed' }
+  @{ name = 'ruff';      in = "$platform\api"; run = '.venv-tools\Scripts\ruff.exe check app'; count = '' }
+  @{ name = 'mypy';      in = "$platform\api"; run = "`"$platform\api\.venv-tools\Scripts\mypy.exe`" --python-executable `"$platform\api\.venv\Scripts\python.exe`""; count = '' }
   @{ name = 'typecheck'; in = "$platform\web"; run = 'npx tsc --noEmit -p tsconfig.json'; count = '' }
+  @{ name = 'lint';      in = "$platform\web"; run = 'npm run lint'; count = '' }
   @{ name = 'build';     in = "$platform\web"; run = 'npm run build'; count = '' }
 )
 # The node suites are the ones the workflow lists, so the two cannot drift.

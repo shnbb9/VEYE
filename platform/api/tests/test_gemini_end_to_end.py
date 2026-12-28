@@ -167,7 +167,7 @@ def test_an_answer_that_was_not_one_is_on_the_bill_all_the_same(client):
         people = scenarios.prepare(db, stamp="bill")
         configure_runtime(llm=llm)
         reply = scenarios.converse(db, people.synthetic, scenarios.SUPPORTED)
-        assert reply.outcome == "unavailable" and reply.reply.startswith("Sprout could not reach its language model")
+        assert reply.outcome == "unavailable" and reply.reply.startswith("Sorry, I couldn't get an answer together")
         trace = db.query(AiTraceEvent).order_by(AiTraceEvent.created_at.desc()).first()
         assert (trace.error_category, trace.input_tokens, trace.output_tokens) == ("provider_cut_short", 420, 130)
         assert trace.payload["backend"] == "vertex" and trace.payload["thinking_tokens"] == 90 and trace.payload["estimated_cost_usd"] > 0

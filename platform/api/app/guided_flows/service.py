@@ -28,7 +28,7 @@ from app.core.rate_limit import RateLimiter
 from app.core.runtime import Runtime
 from app.guided_flows.catalog import BUILTIN_KEYS
 from app.guided_flows.engine import (
-    AI_TASK, CHECK_MEMBER_STATE, CHOICE, COMPLETE, INTERACTIVE, KNOWLEDGE, MESSAGE, NAVIGATION, QUESTION,
+    AI_TASK, CHECK_MEMBER_STATE, CHOICE, COMPLETE, KNOWLEDGE, MESSAGE, NAVIGATION, QUESTION,
     FlowDefinitionError, GuidedFlowDefinition,
 )
 from app.companion.providers.llm import DataClassification, classify_for
@@ -191,7 +191,11 @@ class GuidedFlowService:
         return step
 
     def answer(self, principal: CurrentPrincipal, key: str, *, choice: str | None = None, text: str | None = None,
-               companion: CompanionService | None = None) -> Step:
+               companion: CompanionService | None = None, seen: int | None = None) -> Step:
+        """`seen`: how many steps had been taken when the member was shown the
+        one they answer. An answer to an earlier step changes nothing, and is
+        met with where they are: sent again after a lost reply, or tapped twice,
+        "yes" would otherwise answer a question nobody had read."""
         # Every typed reply is read for that first, before anything about the
         # guide: "I can't go on" is not "yes, continue", and a guide that was
         # finished on another device must not refuse to hear it.
@@ -203,6 +207,9 @@ class GuidedFlowService:
                 return self._heard(principal, key, text, companion, assessment)
             unsure, listed = assessment.unsure, companion.hands_over(assessment)
         session = self._open_session(principal, key)
+        taken = len(session.answers.get("history", []))
+        if seen is not None and seen != taken:
+            return self._render(session)
         definition = self.definition_for(session.flow)
         node = definition.node(session.current_node)
         kind = node["type"]
@@ -248,6 +255,11 @@ class GuidedFlowService:
             choice, via = None, "response"  # every response advances; the text itself is not stored
         else:  # MESSAGE / NAVIGATION / CHECK never wait for input; treat as continue
             choice, via = None, "continue"
+        # Two at the same moment: the second waits here for the first, and finds
+        # the step already taken.
+        self.db.refresh(session, with_for_update=True)
+        if len(session.answers.get("history", [])) != taken or session.status != SESSION_IN_PROGRESS:
+            return self._render(session)
         try:
             transition = definition.transition(session.current_node, choice, state=self.member_state.snapshot(principal.member_id))
         except FlowDefinitionError as exc:

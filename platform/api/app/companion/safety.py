@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from app.observability.masking import KnownIdentifiers, scrub_text
 
-RESULT_PASS = "pass"
+RESULT_PASS = "pass"  # noqa: S105 - a result
 RESULT_BLOCKED_DOSAGE = "blocked_dosage"
 RESULT_BLOCKED_MEDICAL = "blocked_medical"
 RESULT_BLOCKED_HELP = "blocked_help_claim"

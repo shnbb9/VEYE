@@ -55,6 +55,7 @@ def definition(principal: CurrentPrincipal = Depends(require_member)) -> HealthA
 def calculate(
     payload: HealthAssessmentRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)
 ) -> HealthAssessmentResult:
+    assert principal.member_id is not None
     attempt = record_health_assessment_attempt(db, principal.member_id, payload.input)
     db.commit()
     db.refresh(attempt)

@@ -88,6 +88,7 @@ export default function Onboarding() {
       });
       if (typeof saved.idx === "number" && Number.isInteger(saved.idx)) setIdx(Math.max(0, Math.min(SCREENS.length - 1, saved.idx)));
     } catch { /* storage unavailable or unreadable: start at the beginning */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 'idx' and 'answers' are names in the type above, not values
   }, []);
   useEffect(() => {
     if (!restored.current) return;
@@ -259,6 +260,7 @@ function EmailGate({ onClose, onDone, policy, busy, note }: {
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape and the button do the same
     <div className="hn-modal" role="dialog" aria-modal="true" aria-labelledby="hnModalTitle" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="hn-modal__card">
         <button type="button" className="hn-modal__close" aria-label="Close" onClick={onClose}>&times;</button>

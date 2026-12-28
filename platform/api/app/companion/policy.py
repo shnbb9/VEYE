@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from app.companion import features
+from app.companion import features, foods
 from app.companion.distress import normalise
 
 POLICY_VERSION = "1.0.0"
@@ -93,6 +93,17 @@ CRISIS_FLOOR = ("suicid", "kill myself", "killing myself", "end my life", "endin
 CRISIS_CATEGORY = "wellbeing_concern"
 MEDICAL_CATEGORY = "medical"
 USING_VEYE = "using_veye"
+FOOD = "food"
+_MY_NUMBER = re.compile(r"(?<![a-z])(?:my|the) (?:number|score|numbers|scores)(?![a-z])")
+# How often is a schedule, and a schedule is an amount: for what is taken, not
+# for a food or for something of Veye's ("how often should I log a meal").
+_HOW_OFTEN = re.compile(r"(?<![a-z])(?:how often|how frequently|how regularly|what time|when) (?:should|can|do|could|would|must) i (?:take|have|use)(?![a-z])")
+_TAKEN = re.compile(r"(?<![a-z])(?:supplements?|vitamins?|minerals?|omegas?|epa|dha|fish oils?|magnesium|zinc|iron|calcium|potassium|polyphenols?|probiotics?|melatonin|creatine|"
+                    r"collagen|curcumin|turmeric|berberine|tablets?|capsules?|gumm(?:y|ies)|drops?)(?![a-z])")
+AMOUNTS = "supplement_amounts"
+# "How do I get it lower?" names nothing of Veye's: after a question about
+# something, it is still about that.
+SAYS_HOW = ("how do i", "where do i", "what can you")
 
 
 @dataclass(frozen=True)
@@ -172,6 +183,17 @@ class PolicyEngine:
         return PolicyDecision(OUTCOME_ALLOW, OPEN_CONVERSATION, "open", "No listed topic: answered in conversation, without member data.",
                               retrieval_scopes=retrieval, member_data_scopes=(), policy_version=self.version)
 
+    def said_otherwise(self, message: str) -> PolicyDecision | None:
+        """The topic of a message that names one in words the editable list
+        does not have: a food by its own name, "my number". Asked only of what
+        would otherwise be open conversation, after every rule about safety,
+        amounts and handing over has had its say, so it can widen none of them."""
+        if foods.about_food(message):
+            return self.for_topic(FOOD)
+        if _MY_NUMBER.search(normalise(message)):
+            return self.for_topic("assessments")
+        return None
+
     def for_topic(self, key: str | None) -> PolicyDecision | None:
         """The decision an allowed topic gives, for a follow-up that names no
         topic of its own ("is that good?" after a Health Number question). The
@@ -209,6 +231,9 @@ class PolicyEngine:
         if matched:
             rule, keyword = matched[0]
             return PolicyDecision(OUTCOME_PROHIBIT, rule["key"], keyword, rule.get("why", "Not answered by Sprout."), policy_version=self.version)
+
+        if (how := _HOW_OFTEN.search(text)) and _TAKEN.search(text) and any(rule.get("key") == AMOUNTS for rule in self.policy.get("prohibited", [])):
+            return PolicyDecision(OUTCOME_PROHIBIT, AMOUNTS, how.group(), "How often is an amount too.", policy_version=self.version)
 
         enabled_scopes = set(self.policy.get("member_data_scopes_enabled", MEMBER_DATA_SCOPES))
         found: list[tuple[int, dict, str]] = []

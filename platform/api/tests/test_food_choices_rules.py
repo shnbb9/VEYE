@@ -17,11 +17,8 @@ import pytest
 
 from app.food_choices import catalog, rules, schedule
 from app.food_choices.catalog import (
-    CARB_FAVORABLE,
     CARB_FAVORABLE_FRUIT,
-    CARB_SUPER_FAVORABLE,
     CARB_UNFAVORABLE_GRAIN,
-    CARB_VERY_FAVORABLE,
     CARBOHYDRATE,
     FAT,
     PROTEIN,

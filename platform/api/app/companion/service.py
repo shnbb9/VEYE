@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
-from app.companion import features
+from app.companion import features, foods
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, MEDICAL, NONE, OTHER, RANK, SELF_HARM, UNSURE, Assessment, assess
 from app.companion.models import (
     CompanionConversation,
@@ -41,12 +41,15 @@ from app.companion.personalization import MEMBER_FIRST_NAME_TOKEN, as_written, s
 from app.companion.policy import (
     CRISIS_CATEGORY,
     CRISIS_FLOOR,
+    FOOD,
     MEDICAL_CATEGORY,
     OUTCOME_ALLOW,
     OUTCOME_ESCALATE,
     OUTCOME_OFF_TOPIC,
     OUTCOME_PROHIBIT,
     OUTCOME_SUPPORT,
+    SAYS_HOW,
+    USING_VEYE,
     PolicyDecision,
     PolicyEngine,
 )
@@ -118,7 +121,7 @@ TURNED_OFF_MEANWHILE = ("Your settings changed while I was answering, so I set t
                         "with them as they are now.")
 SOURCE_WITHDRAWN = ("Some of what I was answering from was changed by the Veye team while I was writing, so I set that answer aside. "
                     "Ask me again and I'll use what is approved now.")
-NOT_REACHED = "Sprout could not reach its language model just now. Please try again in a moment."
+NOT_REACHED = "Sorry, I couldn't get an answer together just then. Could you send that again in a moment?"
 NOT_CONNECTED = ("Sprout is not connected to a language model in this environment yet, so I would rather not guess. "
                  "Your saved results are in My Progress.")
 # The same worry is emailed again if nobody has read it by then.
@@ -134,6 +137,10 @@ def passing(exc: Exception) -> bool:
 
 # Words that point back at what was just said.
 _POINTS_BACK = re.compile(r"\b(it|its|it's|that|this|those|these|them|they|so|then|also|and|but|what about|how about|why|instead|more)\b", re.IGNORECASE)
+
+
+_THANKS = re.compile(r"(?:(?:ok(?:ay)?|alright|cool|great|got it|fine|no worries|thanks?|thank you|thx|ty|cheers|bye|then|so much|a lot|anyway)[\s,.!]*)+", re.IGNORECASE)
+_ASKS = re.compile(r"(?:(?:and|so|ok|okay|but|also),? )*(?:can|could|do|does|is|are|where|how|what|which|will|when)\b", re.IGNORECASE)
 
 
 def follows_on(text: str) -> bool:
@@ -333,6 +340,8 @@ class CompanionService:
         decision = self._decide(assessment)
         if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
             decision = self._follow_up(conversation.id, text, now) or decision
+        elif decision.outcome == OUTCOME_ALLOW and decision.matched_rule in SAYS_HOW and decision.hits == {USING_VEYE: 1} and not features.asked_about(text):
+            decision = self._follow_up(conversation.id, text, now) or decision
         # Anything else is still answered in conversation, by the model, without
         # the member's data (owner, 26 Dec 2026) -- unless the address is not
         # proved yet, or somebody was worried about them a moment ago, when the
@@ -345,7 +354,8 @@ class CompanionService:
         if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified:
             worried = self._worried_lately(principal.member_id, now)
             if not (worried and follows_on(text)):
-                decision = PolicyEngine(self.settings.policy).open_conversation()
+                engine = PolicyEngine(self.settings.policy)
+                decision = engine.said_otherwise(text) or engine.open_conversation()
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -375,6 +385,8 @@ class CompanionService:
             reply_text = self._support_words(assessment, kind, decision)
         elif decision.outcome == OUTCOME_PROHIBIT:
             reply_text, outcome = " ".join(filter(None, (kind, self.settings.safe_response))), OUTCOME_PROHIBITED
+            if decision.matched_rule == "follow-up" and _THANKS.fullmatch(text.strip()):
+                reply_text = "You're welcome!"      # no model is asked, and nothing was
         elif decision.outcome == OUTCOME_OFF_TOPIC:
             outcome = OUTCOME_OFF_TOPIC
             reply_text = STILL_HERE if RANK[self._before(principal.member_id)[0]] >= RANK[CHECK_IN] else self.settings.fallback
@@ -587,7 +599,7 @@ class CompanionService:
         #    What is too far from the question to be about it is left out.
         outbound = OutboundPrivacyFilter(known)
         try:
-            passages = self.knowledge.search(outbound.scrub(text), scopes=list(decision.retrieval_scopes),
+            passages = self.knowledge.search(outbound.scrub(self._in_full(conversation, member_message, text)), scopes=list(decision.retrieval_scopes),
                                              limit=self.runtime.settings.retrieval_limit,
                                              classification=classify_for(principal), before_leaving=self.db.commit, only_used=True)
         except SEARCH_FAILED as exc:
@@ -608,13 +620,25 @@ class CompanionService:
         step = features.next_step(state.saved) if state.saved is not None else None
         personal = bool(context.scopes) or recalled or state.saved is not None
         health = self._health_context(principal, decision, context, used=state.saved is not None)
+        # A part of Veye is offered when they ask for one, or when Sprout has
+        # not just offered one: pointing somewhere in every reply is what made
+        # it read like an advertisement (live run, 28 Dec 2026).
+        lately = [said for role, said in history[-4:] if role == "member"]
+        asked = (bool(features.asked_about(text)) or decision.matched_rule in SAYS_HOW
+                 # "can I add a photo?", after "how do I log a meal"
+                 or (bool(lately) and bool(features.asked_about(lately[-1])) and len(text.split()) <= 8 and bool(_ASKS.match(text)) and not foods.about_food(text)))
+        pointed = any(features.mentioned(said) for role, said in history[-4:] if role == "sprout")
+        # Nor about food, which Sprout answers itself.
+        offer = self.options["feature_recommendations"] and (asked or not (pointed or decision.category == FOOD))
+        in_play = " ".join([*lately, text]) if follows_on(text) else text
         request = builder.build(
             decision=decision, passages=passages, context=context, history=history, message=text,
             # Whose conversation this is, from the session rather than from
             # anything the browser sent. A member's own message can carry health
             # information no context block mentions.
             classification=classify_for(principal), quoted=quoted,
-            features=features.prompt_lines() if self.options["feature_recommendations"] else None,
+            features=features.prompt_lines() if offer else None, asked=asked,
+            food_list=foods.prompt_lines(in_play) if decision.category == FOOD else None,
             state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"],
         )
         # 6. Minimum-necessary / PII-PHI filter on everything that would leave the boundary.
@@ -640,8 +664,8 @@ class CompanionService:
             trace.error_category = getattr(exc, "category", "provider_error")
             trace.provider, trace.model = self.llm.name, getattr(self.llm, "model", None)
             trace.latency_ms = int((time.perf_counter() - started) * 1000)
-            if getattr(exc, "spent", None) is not None:     # no answer, and paid for
-                self._used(trace, exc.spent)
+            if (spent := getattr(exc, "spent", None)) is not None:     # no answer, and paid for
+                self._used(trace, spent)
             log.warning("no answer: %s from the language model (%s)", type(exc).__name__, trace.error_category)
             return NOT_REACHED, OUTCOME_UNAVAILABLE, passages, {"health_context": health, "error": f"{type(exc).__name__}"}
         # The member may have switched personalization off while the model was
@@ -665,7 +689,7 @@ class CompanionService:
         safety = OutputSafety(safe_response=self.settings.safe_response, fallback=self.settings.fallback, known=known).check(response.text)
         # 9. Personalization inside the trust boundary: a redaction mark the
         #    model copied becomes words, and only the known token is replaced.
-        unmarked, _ = without_marks(safety.text)
+        unmarked, _ = without_marks(foods.without_portions(safety.text) if decision.category == FOOD else safety.text)
         personalized = substitute(unmarked, {MEMBER_FIRST_NAME_TOKEN: principal.first_name})
         trace.provider, trace.model = response.provider, response.model
         self._used(trace, response)
@@ -684,6 +708,26 @@ class CompanionService:
             "safety_result": safety.result, "personalized": bool(personalized.substituted), "privacy_redactions": privacy_report.redactions,
         }
         return personalized.text, OUTCOME_ANSWERED, passages, extra
+
+    def _in_full(self, conversation: CompanionConversation, member_message: CompanionMessage, text: str) -> str:
+        """What to search for. "Is that good?" says nothing by itself and found
+        the page about signing in: a follow-up is looked for together with the
+        question it follows, unless that one was not Sprout's to answer."""
+        if not follows_on(text):
+            return text
+        earlier = (self.db.query(CompanionMessage).options(selectinload(CompanionMessage.policy_decision))
+                   .filter(CompanionMessage.conversation_id == conversation.id, CompanionMessage.id != member_message.id, CompanionMessage.role == "member")
+                   .order_by(CompanionMessage.created_at.desc()).limit(3).all())
+        said = [text]
+        for before in earlier:
+            if before.policy_decision is None or before.policy_decision.outcome != OUTCOME_ALLOW:
+                break
+            if _aware(member_message.created_at) - _aware(before.created_at) > ANSWER_WITHIN:
+                break
+            said.insert(0, before.content)
+            if not follows_on(before.content):
+                break       # the question all of them follow
+        return " ".join(said)
 
     def _returning(self, principal: CurrentPrincipal, conversation: CompanionConversation) -> bool:
         return conversation.message_count > 0 or self.has_previous_conversations(principal)
@@ -787,7 +831,7 @@ class CompanionService:
             return HEALTH_USED
         if not decision.member_data_scopes:
             return HEALTH_NONE
-        on = SproutPermissionService(self.db).personalizes(principal.member_id)
+        on = principal.member_id is not None and SproutPermissionService(self.db).personalizes(principal.member_id)
         return HEALTH_RESTRICTED if on else HEALTH_OFF
 
     def _store_reply(self, conversation: CompanionConversation, member_message: CompanionMessage, decision_row: CompanionPolicyDecision,

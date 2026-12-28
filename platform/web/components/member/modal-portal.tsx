@@ -22,6 +22,7 @@ export function ModalPortal({ id, open, onBackdrop, children }: {
   useEffect(() => { setHost(document.body); }, []);
   if (!host) return null;
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- Escape and the buttons do the same
     <div className={`modal-overlay${open ? " open" : ""}`} id={id} aria-hidden={!open}
          onClick={(event: MouseEvent<HTMLDivElement>) => { if (event.target === event.currentTarget) onBackdrop(); }}>
       {children}

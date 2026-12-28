@@ -169,7 +169,7 @@ def reply_to_request(request_id: UUID, payload: RequestReplyIn, principal: Curre
         db.commit()
         sent = db.get(MemberRequestReply, UUID(replay.entity_id))
         if sent is None or sent.request_id != request_id or sent.body.strip() != payload.body.strip():
-            raise key_in_use()   # never "sent" for a reply that was not
+            raise key_in_use() from None   # never "sent" for a reply that was not
         return _console(db, RequestService(db).get(request_id))
     sender = db.get(UserAccount, principal.user_id)
     support = read_support(db).support_email

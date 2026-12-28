@@ -35,7 +35,7 @@ def _run(args: list[str], env: dict) -> subprocess.CompletedProcess:
 
 
 @pytest.mark.parametrize("job", ["purge-prospects", "deliver-outbox", "process-erasures", "housekeeping", "daily-tip", "replay-erasures",
-                                 "reindex-knowledge", "all"])
+                                 "reindex-knowledge", "install-guides", "all"])
 def test_every_scheduled_job_starts_on_its_own(job, own_database):
     result = _run(["-m", "app.jobs", "run", job, "--dry-run"], own_database)
     assert result.returncode == 0, result.stderr[-1500:]

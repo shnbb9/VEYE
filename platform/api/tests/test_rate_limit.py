@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.rate_limit import LIMITS, RateLimitEvent, RateLimiter, prune_rate_limit_events
@@ -299,3 +300,23 @@ def test_one_ipv6_network_is_one_caller_however_many_addresses_it_uses():
         db.close()
         _clear(bucket)
     assert network_of("::ffff:198.51.100.4") == "198.51.100.4"
+
+
+@pytest.mark.parametrize("bucket", ["public_request", "prospect_capture", "prospect_token", "prospect_recover"])
+def test_a_visitor_limit_counts_an_ipv6_network_too(bucket):
+    """These are limited by the address alone, handed over as the subject, and
+    that one was counted address by address (28 Dec 2026): one connection could
+    write to the contact form, or have Veye email strangers, without end."""
+    _clear(bucket)
+    db = SessionLocal()
+    try:
+        limiter = RateLimiter(db)
+        for n in range(limiter._allowance(LIMITS[bucket].per_subject)):
+            limiter.enforce(bucket, subject=f"ip:2001:db8:9:9::{n + 1:x}")
+        db.commit()
+        assert limiter.check(bucket, subject="ip:2001:db8:9:9:ffff::1") is not None
+        assert limiter.check(bucket, subject="ip:2001:db8:9:8::1") is None
+        assert limiter.check(bucket, subject="ip:203.0.113.7") is None
+    finally:
+        db.close()
+        _clear(bucket)

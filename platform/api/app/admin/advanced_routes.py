@@ -35,7 +35,6 @@ from app.admin.schemas import (
     SampleQuestionOut,
     TraceRowOut,
 )
-from app.admin.audit import record_audit
 from app.auth.principal import CurrentPrincipal, require_admin
 from app.companion import preview as sprout_preview
 from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision

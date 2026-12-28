@@ -48,6 +48,7 @@ def preview(payload: HealthNumberRequest) -> HealthNumberPreview:
 def calculate(
     payload: HealthNumberRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)
 ) -> HealthNumberResponse:
+    assert principal.member_id is not None
     attempt, result = record_health_number_attempt(db, principal.member_id, payload.answers)
     db.commit()
     db.refresh(attempt)

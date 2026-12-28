@@ -159,6 +159,12 @@ def network_of(address: str) -> str:
     return str(ip)
 
 
+def _counted(subject: str) -> str:
+    """Where a visitor is known by nothing but an address, the address is the
+    subject. It is made its network here, so that no caller has to remember."""
+    return f"ip:{network_of(subject[3:])}" if subject.startswith("ip:") and "/" not in subject else subject
+
+
 @dataclass(frozen=True)
 class Refusal:
     retry_after: int
@@ -184,6 +190,7 @@ class RateLimiter:
         limit = LIMITS.get(bucket)
         if limit is None or limit.per_subject <= 0:
             return None
+        subject = _counted(subject)
         since = datetime.now(timezone.utc) - limit.window
 
         if subject:
@@ -199,6 +206,7 @@ class RateLimiter:
     def record(self, bucket: str, *, subject: str, address: str = "") -> None:
         if bucket not in LIMITS:
             return
+        subject = _counted(subject)
         if subject:
             self.db.add(RateLimitEvent(bucket=bucket, subject=subject))
         if LIMITS[bucket].per_address and address:

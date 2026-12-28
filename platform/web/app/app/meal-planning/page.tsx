@@ -132,6 +132,7 @@ function Overlay({ id, open, onBackdrop, children }: { id: DialogId; open: boole
   useEffect(() => { setHost(document.body); }, []);
   if (!host) return null;
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- Escape and the Close button do the same
     <div className={`modal-overlay${open ? " open" : ""}`} id={id} aria-hidden={!open}
          onClick={(event: MouseEvent<HTMLDivElement>) => { if (event.target === event.currentTarget) onBackdrop(); }}>
       {children}
@@ -182,6 +183,7 @@ export default function MealPlanningPage() {
     let live = true;
     loadDays();
     getSampleDays().then((result) => { if (live) setSamples(result); }).catch(() => { /* the sample dialog stays empty */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a counter, meant to be read as it is then
     return () => { live = false; loadTurn.current++; };
   }, [loadDays]);
 
@@ -417,17 +419,17 @@ export default function MealPlanningPage() {
 
             <div className="day-form">
               <div className="day-field">
-                <label>Day name</label>
+                <label htmlFor="dayName">Day name</label>
                 <input type="text" id="dayName" placeholder="e.g. Regular work day" maxLength={160} value={name} onChange={(event) => setName(event.target.value)} />
               </div>
 
               <div className="day-field">
-                <label>Notes (optional)</label>
+                <label htmlFor="dayNotes">Notes (optional)</label>
                 <input type="text" id="dayNotes" placeholder="Optional notes" maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
               </div>
 
               <div className="day-field" id="dayDescribeField" hidden={mode === "ai"}>
-                <label>Describe your day (optional)</label>
+                <label htmlFor="dayDescribe">Describe your day (optional)</label>
                 <textarea id="dayDescribe" rows={3} placeholder="e.g. Work day, early meeting, prefer lighter lunch…" maxLength={4000} value={describe}
                           onChange={(event) => setDescribe(event.target.value)} />
               </div>
@@ -444,6 +446,7 @@ export default function MealPlanningPage() {
 
               <div className="day-field">
                 <div className="day-meals-head">
+                  {/* eslint-disable-next-line jsx-a11y/label-has-associated-control -- the heading of the rows below, drawn like the labels beside it */}
                   <label>Meals</label>
                   <button className="day-add-meal" id="dayAddMeal" type="button"
                           onClick={() => setMeals((current) => [...current, { name: "", type: "Snack", time: "", notes: "" }])}><span className="plus">+</span> Add meal</button>

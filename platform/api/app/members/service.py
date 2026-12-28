@@ -212,11 +212,11 @@ class MemberProfileService:
         key = thumb_key(user.photo_object_key) if size == "thumb" else user.photo_object_key
         try:
             return self.media.get(key), user.photo_content_type
-        except ObjectNotFound:
+        except ObjectNotFound as exc:
             if size == "thumb":
                 # A photo saved before variants existed has no thumbnail.
                 return self.read_photo(user, "full")
-            raise ProfileError(404, "No profile photo.")
+            raise ProfileError(404, "No profile photo.") from exc
 
     # ---- export ------------------------------------------------------------------
     def export(self, user: UserAccount) -> dict[str, Any]:

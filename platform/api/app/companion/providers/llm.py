@@ -268,7 +268,8 @@ class GroqLLMProvider:
         messages = [{"role": "system", "content": request.system}]
         messages += [{"role": m.role, "content": m.content} for m in request.messages]
         completion = self._client.chat.completions.create(
-            model=self.model, messages=messages, max_tokens=request.max_tokens, temperature=request.temperature,
+            model=self.model, messages=messages,  # type: ignore[arg-type]  # plain role and content, as the SDK takes them
+            max_tokens=request.max_tokens, temperature=request.temperature,
         )
         choice = completion.choices[0]
         usage = getattr(completion, "usage", None)

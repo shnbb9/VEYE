@@ -28,7 +28,7 @@ import time
 from collections import deque
 from concurrent.futures import Future
 from datetime import date, datetime, timezone
-from typing import Callable, TypeVar
+from typing import Any, Callable, TypeVar
 
 from app.companion.providers.llm import ProviderFailed, ProviderNotConfigured
 
@@ -345,7 +345,7 @@ class GoogleBackend:
         return genai.Client(vertexai=True, project=self.project, location=self.location, credentials=credentials, **shared)
 
     # ---- a call ---------------------------------------------------------------
-    def call(self, send: Callable[[object, int], T]) -> tuple[T, int]:
+    def call(self, send: Callable[[Any, int], T]) -> tuple[T, int]:
         """`send(client, timeout_ms)`, and how many times it took. Tried once
         more when Google says to and there is time, never longer than one
         answer was allowed to take."""
@@ -367,12 +367,13 @@ class GoogleBackend:
             if self._identity is not None and isinstance(failure, NotAuthenticated):
                 self._identity.forget()             # looked for again, not refused for good
             wait = getattr(failure, "wait", None)
-            wait = wait if wait is not None else FIRST_WAIT * (1 + random.random() / 2)
+            wait = wait if wait is not None else FIRST_WAIT * (1 + random.random() / 2)  # noqa: S311 - spreads retries, protects nothing
             if not getattr(failure, "retry", False) or attempt == ATTEMPTS or self._clock() + wait + LEAST_LEFT > until:
                 break
             log.info("%s: %s; trying once more in %.1fs", self.model, self.last, wait)
             self._sleep(wait)
         # Raised out here, where Google's own exception is no longer attached.
+        assert failure is not None
         raise failure
 
     def spent(self, input_tokens: int | None, output_tokens: int | None) -> float | None:
@@ -484,7 +485,7 @@ def _a_day(details: list[dict]) -> bool:
     return "perday" in re.sub(r"[^a-z]", "", named.lower())
 
 
-def _named(exc: Exception, *names: str) -> bool:
+def _named(exc: BaseException, *names: str) -> bool:
     """By name, so that no transport library has to be imported to be recognised."""
     return any(cls.__name__ in names for cls in type(exc).__mro__)
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from app.food_choices import how_to, rules
-from app.food_choices.catalog import CARBOHYDRATE, FAT, PROTEIN
+from app.food_choices.catalog import CARBOHYDRATE
 
 
 def _say(state, **answer):

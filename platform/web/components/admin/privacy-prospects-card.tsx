@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useUnsavedChanges } from "@/lib/unsaved";
 import { ask } from "@/components/confirm-dialog";
@@ -92,7 +93,7 @@ export function PrivacyProspectsCard() {
       <div className="card__head">
         <div>
           <h2 className="card__title">Privacy &amp; prospects</h2>
-          <p className="t-support">How long a visitor&rsquo;s saved assessment result is kept if they do not sign up. Prospects are listed under <a href="/admin/members/prospects">Members → Prospects</a>.</p>
+          <p className="t-support">How long a visitor&rsquo;s saved assessment result is kept if they do not sign up. Prospects are listed under <Link href="/admin/members/prospects">Members → Prospects</Link>.</p>
         </div>
         {settings && <Chip label={settings.is_default ? "Default: Never" : `Version ${settings.version}`} tone={settings.mode === "never" ? "draft" : "live"} />}
       </div>

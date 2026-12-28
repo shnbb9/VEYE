@@ -258,8 +258,8 @@ def _extract_pdf(data: bytes) -> Extracted:
             # An empty password opens most "protected" PDFs; a real one does not.
             try:
                 reader.decrypt("")
-            except Exception:  # pragma: no cover - depends on the file
-                raise ExtractionError(422, "That PDF is password protected and was not read.")
+            except Exception as exc:  # pragma: no cover - depends on the file
+                raise ExtractionError(422, "That PDF is password protected and was not read.") from exc
         pages = reader.pages
     except ExtractionError:
         raise

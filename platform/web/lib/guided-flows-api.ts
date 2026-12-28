@@ -51,7 +51,7 @@ export const startFlow = (key: string) => postJson<Step>(`${BASE}/${key}/start`,
 export const restartFlow = (key: string) => postJson<Step>(`${BASE}/${key}/restart`, {});
 export const getFlowSession = (key: string) => apiJson<Step | null>(`${BASE}/${key}/session`);
 // A typed answer may be read by Sprout, so it is given a model's time.
-export const answerFlow = (key: string, payload: { choice?: string; text?: string }) => postJson<Step>(`${BASE}/${key}/answer`, payload, "POST", SLOW_TIMEOUT_MS);
+export const answerFlow = (key: string, payload: { choice?: string; text?: string; steps_taken?: number }) => postJson<Step>(`${BASE}/${key}/answer`, payload, "POST", SLOW_TIMEOUT_MS);
 export const pauseFlow = (key: string) => postJson<Step>(`${BASE}/${key}/pause`, {});
 export const skipFlow = (key: string) => postJson<Step>(`${BASE}/${key}/skip`, {});
 export const askInFlow = (key: string, question: string) => postJson<{ reply: AskResponse; step: Step }>(`${BASE}/${key}/ask`, { question }, "POST", SLOW_TIMEOUT_MS);

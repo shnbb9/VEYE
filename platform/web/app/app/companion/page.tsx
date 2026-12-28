@@ -142,6 +142,7 @@ function CompanionView() {
     });
     void refreshGuided();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens: the member cannot change while it is open
   }, [refreshGuided]);
 
   // Arriving with ?flow=<key> (from the dashboard offer, My Progress, or a START_FLOW action) starts or resumes that flow.
@@ -257,7 +258,7 @@ function CompanionView() {
   async function choose(key: string, label: string) {
     if (!step || flowBusy) return;
     setFlowBusy(true); setError("");
-    try { applyStep(await answerFlow(step.flow_key, { choice: key }), label); }
+    try { applyStep(await answerFlow(step.flow_key, { choice: key, steps_taken: step.steps_taken }), label); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Sprout could not record that choice."); }
     finally { setFlowBusy(false); }
   }
@@ -307,7 +308,7 @@ function CompanionView() {
       const isQuestion = /\?\s*$/.test(trimmed);
       if (!isQuestion) {
         setFlowBusy(true);
-        try { applyStep(await answerFlow(step.flow_key, { text: trimmed }), trimmed); }
+        try { applyStep(await answerFlow(step.flow_key, { text: trimmed, steps_taken: step.steps_taken }), trimmed); }
         catch (reason) {
           if (unverifiedRefusal(reason)) setRefusedUnverified(true);
           else setError(sendProblem(reason, trimmed, "Sprout could not read that reply."));

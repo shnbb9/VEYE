@@ -28,7 +28,6 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import UserAccount
 from app.health_permission.models import (
-    SOURCE_ADMIN_CONSOLE,
     SOURCE_AUTOMATIC,
     STATE_DECLINED,
     STATE_GRANTED,

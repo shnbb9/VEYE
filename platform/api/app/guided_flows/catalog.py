@@ -28,14 +28,16 @@ def validate_all() -> list[GuidedFlowDefinition]:
     return definitions
 
 
-def ensure_builtin_flows(db: Session) -> dict[str, str]:
+def ensure_builtin_flows(db: Session, *, publish: bool = True) -> dict[str, str]:
+    """`publish`: whether a guide nobody has yet starts Active. In production
+    it starts as a Draft, and a person activates it in the console."""
     outcome: dict[str, str] = {}
     for definition in validate_all():
         row = (db.query(GuidedFlow).filter(GuidedFlow.key == definition.key, GuidedFlow.version == definition.version).one_or_none())
         active_exists = db.query(GuidedFlow).filter(GuidedFlow.key == definition.key, GuidedFlow.status == STATUS_ACTIVE).count() > 0
         source = definition.content_meta.get("source_file")
         if row is None:
-            status = STATUS_DRAFT if active_exists else STATUS_ACTIVE
+            status = STATUS_DRAFT if active_exists or not publish else STATUS_ACTIVE
             row = GuidedFlow(key=definition.key, title=definition.title, version=definition.version, definition=definition.data,
                              status=status, source=source,
                              published_at=datetime.now(timezone.utc) if status == STATUS_ACTIVE else None,

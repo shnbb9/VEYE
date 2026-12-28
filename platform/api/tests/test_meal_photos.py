@@ -16,11 +16,10 @@ from PIL import Image
 
 from app.core.runtime import get_runtime
 from app.db.session import SessionLocal
-from app.food.models import FoodDiaryEntry
 from app.food.photos import member_prefix
 from app.main import app
 from app.storage.remote_image import LinkRefused
-from tests.conftest import MEMBER_PASSWORD, decide_sharing, sign_up, verify_member_email
+from tests.conftest import MEMBER_PASSWORD, sign_up, verify_member_email
 
 DIARY = "/api/v1/members/me/food-diary"
 

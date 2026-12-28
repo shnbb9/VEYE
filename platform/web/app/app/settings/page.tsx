@@ -63,7 +63,6 @@ function SettingsView() {
 
   useEffect(() => {
     loadPreferences();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // The emailed "Review sharing request" link lands here (architecture V2

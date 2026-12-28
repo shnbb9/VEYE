@@ -74,6 +74,8 @@ class AnswerRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     choice: str | None = Field(default=None, max_length=64)
     text: str | None = Field(default=None, max_length=500)
+    # How many steps had been taken when this one was shown (StepOut.steps_taken).
+    steps_taken: int | None = Field(default=None, ge=0)
 
 
 class AskInFlowRequest(BaseModel):

@@ -72,7 +72,7 @@ class EmbeddingProvider(Protocol):
 def normalise_tokens(text: str) -> list[str]:
     words = [w for w in _WORD_RE.findall(text.lower()) if w not in _STOPWORDS and len(w) > 1]
     stems = [_stem(w) for w in words]
-    bigrams = [f"{a}_{b}" for a, b in zip(stems, stems[1:])]
+    bigrams = [f"{a}_{b}" for a, b in zip(stems, stems[1:], strict=False)]
     return stems + bigrams
 
 
@@ -115,7 +115,7 @@ class HashingEmbeddingProvider:
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
     return dot / (na * nb) if na and nb else 0.0
@@ -246,7 +246,8 @@ class GoogleEmbeddingProvider:
         if any(getattr(getattr(item, "statistics", None), "truncated", None) for item in answered):
             # The end of it would never be found, and nothing would say so.
             raise Refused(f"A text is too long for {self.model}, which read only the beginning of it.")
-        self.backend.spent(int(sum(counted)) if answered and all(c is not None for c in counted) else None, None)
+        known = [count for count in counted if count is not None]
+        self.backend.spent(int(sum(known)) if answered and len(known) == len(counted) else None, None)
         vectors = [list(getattr(item, "values", None) or []) for item in answered]
         if len(vectors) != len(texts):
             raise Refused(f"Google returned {len(vectors)} embeddings for {len(texts)} inputs.")

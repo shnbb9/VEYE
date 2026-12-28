@@ -16,6 +16,7 @@ Health Number history untouched."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 SIMPLE_QUIZ_CALCULATION_VERSION = "simple-quiz-2026-08-20-v1"
@@ -45,7 +46,7 @@ class SimpleQuizResult:
     progress_note: str
 
 
-def calculate_simple_quiz(answers: dict[str, str]) -> SimpleQuizResult:
+def calculate_simple_quiz(answers: Mapping[str, str]) -> SimpleQuizResult:
     missing = [key for key in QUESTION_KEYS if key not in answers]
     extra = [key for key in answers if key not in QUESTION_KEYS]
     if missing or extra:

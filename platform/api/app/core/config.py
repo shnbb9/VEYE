@@ -365,4 +365,4 @@ def reveal(value: SecretStr | str | None) -> str | None:
     return value
 
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-arg]  # its values come from the environment

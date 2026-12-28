@@ -23,13 +23,11 @@ are harder than the messages Sprout is sent: plain ones are not in question.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import pytest
 
 from app.companion import second_reading
-from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, IMMINENT, MEDICAL, NONE, OTHER, RANK, SELF, SELF_HARM, UNCLEAR, UNSURE, assess, second_reading_text
+from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, IMMINENT, MEDICAL, NONE, OTHER, SELF, SELF_HARM, UNCLEAR, UNSURE, assess, second_reading_text
 from tests.train_second_reading import AT_RISK, TRAINED_ON, fingerprint, rows
 
 # Counted once, on sentences nobody had read, before a single one was used to

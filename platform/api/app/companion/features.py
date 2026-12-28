@@ -59,7 +59,7 @@ CATALOGUE: tuple[Feature, ...] = (
             ("blood markers?", "blood tests?", "blood results?", "lab results?"), action=("OPEN_TRACKER", "blood_markers")),
     Feature("health_assessment", "the Health Assessment", "a longer questionnaire about health and habits",
             ("health assessment", "health questionnaire", "health status report"), action=("OPEN_TRACKER", "health_assessment"), button="Open Health Assessment"),
-    Feature("simple_quiz", "the Simple Quiz", "a short quiz, for a quick baseline", ("simple quiz", "the quiz"),
+    Feature("simple_quiz", "the Simple Quiz", "eight yes or no questions, counted by themselves: it never changes the Health Number", ("simple quiz", "the quiz"),
             action=("OPEN_TRACKER", "simple_quiz"), button="Open Simple Quiz"),
     Feature("mood", "the Mood Tracker", "one tap a day for how the member feels, with a calendar and a balance score",
             ("mood tracker", "log my mood", "log a mood", "track my mood", "mood calendar", "check-in", "check in"), action=("OPEN_MOOD", None), button="Open Mood Tracker"),
@@ -84,7 +84,7 @@ CATALOGUE: tuple[Feature, ...] = (
 )
 BY_KEY = {feature.key: feature for feature in CATALOGUE}
 # Named here because a member asks for them and none of them exists.
-NOT_IN_VEYE = ("meals or a plan written by Sprout", "device or wearable syncing", "orders or deliveries", "booking an appointment")
+NOT_IN_VEYE = ("meals or a plan written by Sprout", "device or wearable syncing", "counting steps", "orders or deliveries", "booking an appointment")
 
 _WORDS = {feature.key: re.compile(r"(?<![a-z0-9])(?:" + "|".join(feature.words) + r")(?![a-z0-9])") for feature in CATALOGUE}
 _NAMES = {feature.key: re.compile(r"(?<![a-z0-9])" + re.escape(normalise(feature.name.removeprefix("the "))) + r"(?![a-z0-9])") for feature in CATALOGUE}
@@ -97,10 +97,16 @@ def asked_about(question: str) -> list[Feature]:
     return [feature for _, feature in sorted(found, key=lambda item: item[0])]
 
 
+# Names that are ordinary words too: "in my resources" and "better food choices"
+# are not a page, and had a button to it (28 Dec 2026).
+_EVERYDAY = {key: re.compile(rf"\b{re.escape(BY_KEY[key].name)}\b") for key in ("food_choices", "supplements", "fitness", "resources", "mindfulness")}
+
+
 def mentioned(reply: str) -> list[Feature]:
     """The features a reply sends the member to, by name."""
     text = normalise(reply)
-    found = [(hit.start(), feature) for feature in CATALOGUE if (hit := _NAMES[feature.key].search(text))]
+    found = [(hit.start(), feature) for feature in CATALOGUE if (hit := _NAMES[feature.key].search(text))
+             and (feature.key not in _EVERYDAY or _EVERYDAY[feature.key].search(reply))]
     return [feature for _, feature in sorted(found, key=lambda item: item[0])]
 
 

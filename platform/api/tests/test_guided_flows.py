@@ -543,7 +543,7 @@ class TestVersioning:
         step = answer(member, choice="yes")
         assert step["flow_version"] == 1 and node_id(step) == "b2"
         # a new member starts the new one
-        from tests.conftest import sign_in, sign_up as _sign_up
+        from tests.conftest import sign_up as _sign_up
         from fastapi.testclient import TestClient
         from app.main import app
         with TestClient(app) as other:
@@ -736,3 +736,35 @@ class TestKnowledgeNode:
         assert step["messages"][0] == "Here is what Veye says about the Health Number."
         assert len(step["messages"]) >= 2  # at least one approved passage followed the copy
         assert step["status"] == "completed" and step["node"]["type"] == "COMPLETE"
+
+
+def test_a_new_deployment_can_be_given_the_guides_and_production_gets_them_as_drafts():
+    """Only the demonstration seed added them, and it never runs there."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.db.base import Base
+    from app.guided_flows.models import STATUS_DRAFT, GuidedFlow
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        ensure_builtin_flows(db, publish=False)
+        assert {row.status for row in db.query(GuidedFlow)} == {STATUS_DRAFT}, "a person activates them"
+        assert db.query(GuidedFlow).count() == len(BUILTIN_DEFINITIONS)
+        assert set(ensure_builtin_flows(db, publish=False).values()) == {f"unchanged ({STATUS_DRAFT})"}, "twice changes nothing"
+
+
+def test_an_answer_sent_twice_never_answers_the_next_question(member):
+    """A reply lost on the way back is sent again by a phone. It used to be
+    taken for the answer to the next question, which nobody had seen."""
+    start(member)
+    first = answer(member, choice="why_to")
+    sent = {"choice": "yes", "steps_taken": first["steps_taken"]}
+    second = answer(member, **sent)
+    assert second["steps_taken"] == first["steps_taken"] + 1
+    assert second["node"] != first["node"] and "yes" in [choice["key"] for choice in second["node"]["choices"]]
+    again = answer(member, **sent)
+    assert again["steps_taken"] == second["steps_taken"] and again["node"] == second["node"]
+    # A page from before the change says nothing about where it was, and still works.
+    assert answer(member, choice="yes")["steps_taken"] == second["steps_taken"] + 1

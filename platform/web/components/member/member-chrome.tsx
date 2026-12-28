@@ -153,6 +153,7 @@ function MemberFrame({ children }: { children: ReactNode }) {
       <div className={`app${navOpen ? " is-nav-open" : ""}`}>
         {/* A tap on a link closes the drawer at once, so the tap visibly took
             while the next page loads. */}
+        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- hears the links inside it, which are links */}
         <aside className="sidebar" id="memberSidebar" aria-label="Member menu"
                onClick={(event) => { if (navOpen && (event.target as Element).closest("a")) setNavOpen(false); }}>
           <Link href="/" className="sidebar-logo" title="Back to site">

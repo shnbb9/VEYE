@@ -73,3 +73,29 @@ exclude = ["alembic*", "tests*"]
 
 [tool.setuptools.package-data]
 app = ["**/*.md", "**/*.txt", "**/*.json"]
+
+[tool.ruff]
+line-length = 200
+target-version = "py312"
+
+[tool.ruff.lint]
+# Mistakes, not style: syntax and unused names (E9, F), likely bugs (B), security (S), blocking calls in async code (ASYNC).
+select = ["E9", "F", "B", "S", "ASYNC"]
+# S101: an assert here tells the reader and the type checker something; none of them guards a request.
+ignore = ["S101"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI reads these from a default argument, which is how it is meant to be used. Any other call in a default is still reported (B008).
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.File", "fastapi.Body", "fastapi.Header", "fastapi.Path", "fastapi.Form"]
+
+[tool.mypy]
+# The parts where a wrong type would matter most: who somebody is, what they
+# allowed, what is worked out about them, and what Sprout is given. Each has no
+# error at all. Another folder joins the list when it has none either: there is
+# no list of errors to put up with.
+files = ["app/core", "app/db", "app/auth", "app/sprout_permission", "app/health_permission", "app/assessments", "app/progress", "app/companion", "app/storage"]
+python_version = "3.12"
+ignore_missing_imports = true
+follow_imports = "silent"
+warn_unused_ignores = true
+warn_redundant_casts = true

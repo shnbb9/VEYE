@@ -12,7 +12,6 @@ import io
 import json
 from uuid import UUID
 
-import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 

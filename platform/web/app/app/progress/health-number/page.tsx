@@ -66,6 +66,7 @@ function HealthNumberView() {
     setOther(usable ? kept.other : blankOther());
     setStep(usable ? Math.min(Math.max(0, Number(kept.step) || 0), blankAnswers().length - 1) : 0);
     setMode("wizard");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 'step', 'answers' and 'other' are names in the type above, not values
   }, [keptKey]);
 
   useEffect(() => {

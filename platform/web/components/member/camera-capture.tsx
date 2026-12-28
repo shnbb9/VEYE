@@ -120,6 +120,7 @@ export function CameraCapture({ onUse, onCancel, onChooseFile }: Props) {
 
   if (typeof document === "undefined") return null;
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape and the buttons do the same
     <div className={styles.overlay} ref={overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className={styles.card} ref={card} role="dialog" aria-modal="true" aria-labelledby="cameraTitle" data-testid="camera-dialog">
         <h2 className={styles.title} id="cameraTitle">Snap a photo of your meal</h2>

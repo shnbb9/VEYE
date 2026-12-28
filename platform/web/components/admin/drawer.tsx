@@ -22,6 +22,7 @@ export function Drawer({ eyebrow, title, desc, children, foot, onClose }: {
 
   return (
     <>
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- Escape and Close do the same */}
       <div className="drawer-scrim" ref={scrim} onClick={onClose} />
       <aside className="drawer" ref={panel} role="dialog" aria-modal="true" aria-labelledby={id}>
         <div className="drawer__head">

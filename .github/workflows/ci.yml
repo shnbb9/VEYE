@@ -60,6 +60,9 @@ jobs:
         # itself is not installed.
         working-directory: platform/api
         run: pip install --require-hashes -r requirements/ci.lock
+      - name: Ruff and mypy
+        working-directory: platform/api
+        run: pip install -r requirements/tools.txt && ruff check app && mypy
       - name: pytest
         working-directory: platform/api
         env:
@@ -86,6 +89,9 @@ jobs:
       - name: TypeScript
         working-directory: platform/web
         run: npm run typecheck
+      - name: ESLint
+        working-directory: platform/web
+        run: npm run lint
       - name: Production build
         working-directory: platform/web
         env:

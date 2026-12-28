@@ -60,7 +60,7 @@ def started(payload: StartIn, principal: CurrentPrincipal = Depends(require_memb
             .filter(AssessmentStart.member_id == principal.member_id, AssessmentStart.instrument == payload.instrument)
             .order_by(AssessmentStart.started_at.desc()).first())
     again = last is None or now - _aware(last.started_at) > SAME_ATTEMPT
-    if not again:
+    if last is not None and not again:
         model = _models()[payload.instrument]
         again = any(_aware(at) >= _aware(last.started_at) for (at,) in
                     db.query(model.completed_at).filter(model.member_id == principal.member_id).all())

@@ -41,14 +41,14 @@ def features(text: str) -> tuple[set[str], set[str]]:
     """What is said, and the letters it is said with."""
     words = _WORD.findall(re.sub(r"[~']", "", text))
     letters = {"#" + word[at:at + n] for word in (f" {w} " for w in set(words)) for n in LETTERS for at in range(len(word) - n + 1)}
-    return {*words, *(f"{a} {b}" for a, b in zip(words, words[1:]))}, letters
+    return {*words, *(f"{a} {b}" for a, b in zip(words, words[1:], strict=False))}, letters
 
 
 def score(text: str) -> float:
     """From 0 to 1, over words whose sayings and denials were already set aside."""
     weights = table()["weights"]
     total = table()["bias"]
-    for block, fewest in zip(features(text), (FEWEST, 1)):
+    for block, fewest in zip(features(text), (FEWEST, 1), strict=True):
         known = sorted(feature for feature in block if feature in weights)
         if len(known) < fewest:
             return 0.0

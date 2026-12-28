@@ -10,7 +10,6 @@ is the capture response itself — to the person who just took the quiz.
 from __future__ import annotations
 
 import hashlib
-import re
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -25,7 +24,6 @@ from app.assessments.service import CALCULATION_VERSION
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal, require_admin, require_member
 from app.auth.schemas import EmailAddress
-from app.core.config import settings as configured_settings
 from app.core.rate_limit import RateLimiter, client_address
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import SessionLocal, get_db

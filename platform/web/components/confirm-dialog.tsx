@@ -54,6 +54,7 @@ function ConfirmDialog({ question, onAnswer }: { question: Question; onAnswer: (
   useModalDialog(true, card, () => onAnswer(false), "[data-confirm-no]");
   useExitGhost(overlay, "shrink");
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape and the buttons do the same
     <div className={styles.overlay} ref={overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) onAnswer(false); }}>
       <div className={styles.card} ref={card} role="alertdialog" aria-modal="true" aria-labelledby={id}
            aria-describedby={question.text ? `${id}-text` : undefined} data-testid="confirm-dialog">

@@ -28,6 +28,11 @@ from app.sprout_permission.service import SproutPermissionService
 from app.sprout_permission.terms import ADDED_IN_V2, COVERS_OUTSIDE_AI, POLICY_VERSION
 
 
+ResultTrend = Literal["improved", "higher", "unchanged", "first"]
+MoodTrend = Literal["steadier", "lower", "unchanged", "too_few"]
+HowOften = Literal["most_days", "some_days", "occasional", "none"]
+
+
 class _Summary(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -38,7 +43,7 @@ class HealthNumberSummary(_Summary):
     category: str
     completed_month: str
     attempts: int
-    trend: Literal["improved", "higher", "unchanged", "first"]
+    trend: ResultTrend
 
 
 class BodyCompositionSummary(_Summary):
@@ -71,7 +76,7 @@ class MoodSummary(_Summary):
     balance_score: int | None          # 0-100, the client's formula
     balance_entries: int
     balance_window_days: int
-    trend: Literal["steadier", "lower", "unchanged", "too_few"]
+    trend: MoodTrend
     day_streak: int
     latest_month: str | None
 
@@ -88,7 +93,7 @@ class FoodPatternSummary(_Summary):
     days_saved_30d: int
     entries_per_logged_day: float | None
     common_meal_times: list[str]
-    logging: Literal["most_days", "some_days", "occasional", "none"]
+    logging: HowOften
     meal_plans_saved: int
     plan_assigned_within_7d: bool
 
@@ -101,7 +106,7 @@ class HealthAssessmentSummary(_Summary):
     status: str
     completed_month: str
     attempts: int
-    trend: Literal["improved", "higher", "unchanged", "first"]
+    trend: ResultTrend
 
 
 class SimpleQuizSummary(_Summary):
@@ -275,7 +280,8 @@ class MemberContextService:
                        .filter(MemberGuidedFlowSession.member_id == principal.member_id, MemberGuidedFlowSession.flow_key == "first_time_user")
                        .order_by(MemberGuidedFlowSession.started_at.desc()).first())
             guide = session.status if session is not None else "not_started"
-        return ApplicationState(returning=returning, intro_guide=guide, saved=self._saved(principal.member_id) if may and with_saved else None)
+        return ApplicationState(returning=returning, intro_guide=guide,  # type: ignore[arg-type]  # one of its words: checked when saved, and again here
+                                saved=self._saved(principal.member_id) if may and with_saved else None)
 
     def _saved(self, member_id: UUID) -> dict[str, bool]:
         from app.food.models import FoodDiaryEntry
@@ -298,7 +304,8 @@ class MemberContextService:
         if not self.may_use(principal):
             context["scopes"] = ()
             withheld = UnavailableSummary(
-                reason="the member has not turned on Sprout personalization, so Sprout answers without their health information")
+                reason="the member has not turned on Sprout personalization, so Sprout answers without their health information; "
+                       "they can turn it on in Settings, under Your privacy choices")
             for scope, field in (("health_number_summary", "health_number"),
                                  ("body_composition_summary", "body_composition"),
                                  ("blood_marker_summary", "blood_markers"),
@@ -314,6 +321,7 @@ class MemberContextService:
             if history:
                 latest = history[0]
                 previous = history[1] if len(history) > 1 else None
+                trend: ResultTrend
                 if previous is None:
                     trend = "first"
                 elif float(latest.displayed_score) < float(previous.displayed_score):
@@ -329,24 +337,24 @@ class MemberContextService:
             else:
                 context["health_number"] = UnavailableSummary(reason="no Health Number saved yet")
         if "body_composition_summary" in allowed:
-            history = body_composition_history(self.db, member_id)
-            if history:
-                latest = history[0]
+            bodies = body_composition_history(self.db, member_id)
+            if bodies:
+                body = bodies[0]
                 context["body_composition"] = BodyCompositionSummary(
-                    bmi=float(latest.bmi) if latest.bmi is not None else None, body_fat_percent=latest.body_fat_percent,
-                    body_fat_available=latest.body_fat_percent is not None, completed_month=_month(latest.completed_at),
-                    attempts=len(history),
+                    bmi=float(body.bmi) if body.bmi is not None else None, body_fat_percent=body.body_fat_percent,
+                    body_fat_available=body.body_fat_percent is not None, completed_month=_month(body.completed_at),
+                    attempts=len(bodies),
                 )
             else:
                 context["body_composition"] = UnavailableSummary(reason="no Body Composition saved yet")
         if "blood_marker_summary" in allowed:
-            history = blood_markers_history(self.db, member_id)
-            if history:
-                latest = history[0]
+            bloods = blood_markers_history(self.db, member_id)
+            if bloods:
+                blood = bloods[0]
                 context["blood_markers"] = BloodMarkerSummary(
-                    in_range=dict(latest.results.get("in_range", {})), classification=dict(latest.results.get("classification", {})),
-                    recommendation_state=str(latest.results.get("recommendation", {}).get("state", "none")),
-                    completed_month=_month(latest.completed_at), attempts=len(history),
+                    in_range=dict(blood.results.get("in_range", {})), classification=dict(blood.results.get("classification", {})),
+                    recommendation_state=str(blood.results.get("recommendation", {}).get("state", "none")),
+                    completed_month=_month(blood.completed_at), attempts=len(bloods),
                 )
             else:
                 context["blood_markers"] = UnavailableSummary(reason="no Blood Test Markers saved yet")
@@ -360,24 +368,24 @@ class MemberContextService:
             allowed = [scope for scope in allowed if scope not in ADDED_IN_V2]
             context["scopes"] = tuple(allowed)
         if "health_assessment_summary" in allowed:
-            history = health_assessment_history(self.db, member_id)
-            if history:
-                latest, previous = history[0], (history[1] if len(history) > 1 else None)
-                trend = ("first" if previous is None else "improved" if latest.total < previous.total
-                         else "higher" if latest.total > previous.total else "unchanged")
+            longer = health_assessment_history(self.db, member_id)
+            if longer:
+                now, before = longer[0], (longer[1] if len(longer) > 1 else None)
+                went: ResultTrend = ("first" if before is None else "improved" if now.total < before.total
+                                     else "higher" if now.total > before.total else "unchanged")
                 context["health_assessment"] = HealthAssessmentSummary(
-                    total=int(latest.total), status=latest.status, completed_month=_month(latest.completed_at),
-                    attempts=len(history), trend=trend)
+                    total=int(now.total), status=now.status, completed_month=_month(now.completed_at),
+                    attempts=len(longer), trend=went)
             else:
                 context["health_assessment"] = UnavailableSummary(reason="no Health Assessment saved yet")
         if "simple_quiz_summary" in allowed:
-            history = simple_quiz_history(self.db, member_id)
-            if history:
-                latest = history[0]
+            quizzes = simple_quiz_history(self.db, member_id)
+            if quizzes:
+                quiz = quizzes[0]
                 context["simple_quiz"] = SimpleQuizSummary(
-                    yes_count=int(latest.yes_count), no_count=int(latest.no_count),
-                    previous_yes_count=int(history[1].yes_count) if len(history) > 1 else None,
-                    completed_month=_month(latest.completed_at), attempts=len(history))
+                    yes_count=int(quiz.yes_count), no_count=int(quiz.no_count),
+                    previous_yes_count=int(quizzes[1].yes_count) if len(quizzes) > 1 else None,
+                    completed_month=_month(quiz.completed_at), attempts=len(quizzes))
             else:
                 context["simple_quiz"] = UnavailableSummary(reason="no Simple Quiz taken yet")
         if "mood_summary" in allowed:
@@ -409,7 +417,7 @@ class MemberContextService:
         # and Veye does not grade it.
         earlier_cut = cutoff - timedelta(days=30)
         earlier = [e for e in entries if earlier_cut <= e.entry_date < cutoff]
-        trend = "too_few"
+        trend: MoodTrend = "too_few"
         if len(window) >= 3 and len(earlier) >= 3:
             now_balance = _balance(window)
             was_balance = _balance(earlier)
@@ -445,8 +453,8 @@ class MemberContextService:
         days = {e.entry_date for e in entries}
         buckets = Counter(_meal_bucket(e.meal_time) for e in entries)
         logged = len(days)
-        logging = ("most_days" if logged >= 20 else "some_days" if logged >= 8
-                   else "occasional" if logged >= 1 else "none")
+        logging: HowOften = ("most_days" if logged >= 20 else "some_days" if logged >= 8
+                             else "occasional" if logged >= 1 else "none")
         return FoodPatternSummary(
             entries_30d=len(entries), days_logged_30d=logged, days_saved_30d=saved,
             entries_per_logged_day=round(len(entries) / logged, 1) if logged else None,

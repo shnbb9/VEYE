@@ -158,7 +158,7 @@ class GeminiLLMProvider:
             latency_ms=int((time.perf_counter() - started) * 1000), finish_reason=reason,
             backend=self.backend.kind, thinking_tokens=thinking, attempts=attempts, estimated_cost_usd=cost,
         )
-        failure = None
+        failure: CutShort | Refused | None = None
         if reason == "MAX_TOKENS":
             failure = CutShort(f"{self.model} reached its limit before it had finished.")
         elif not text or reason not in (None, "STOP", "FINISH_REASON_UNSPECIFIED"):

@@ -1,0 +1,3 @@
+# Checkers, never part of an image: see scripts/verify.ps1.
+mypy==2.5.0
+ruff==0.17.8

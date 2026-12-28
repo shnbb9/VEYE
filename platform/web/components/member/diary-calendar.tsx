@@ -65,6 +65,7 @@ export function DiaryCalendar({ selected, today, days, onSelect }: {
         <button className="fdxcal-turn" type="button" aria-label="Next month" onClick={() => turn(1)}>&rsaquo;</button>
       </div>
 
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- the focus is on its days, one at a time */}
       <div className="fdxcal-grid" role="grid" aria-labelledby={`${id}-month`} aria-busy={days === null} ref={grid} onKeyDown={onKeyDown}>
         <div className="fdxcal-row fdxcal-row--head" role="row">
           {WEEKDAYS.map((name) => <span key={name} className="fdxcal-weekday" role="columnheader" aria-label={name}>{name.slice(0, 2)}</span>)}

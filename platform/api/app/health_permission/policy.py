@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
@@ -37,8 +37,8 @@ NOTIFICATION_KEY = "health_sharing_notification"
 TEMPLATE_KEY = "health_sharing_email"
 TERMS_KEY = "health_sharing_terms"
 
-MODE_MANUAL = "manual"
-MODE_AUTOMATIC = "automatic"
+MODE_MANUAL: Final = "manual"
+MODE_AUTOMATIC: Final = "automatic"
 RESEND_CHOICES = (24, 72, 168, 336)  # hours: 1 day, 3 days, 1 week, 2 weeks
 
 TEMPLATE_VARIABLES = frozenset({"first_name", "organization_name", "support_email", "review_link", "request_expiry"})

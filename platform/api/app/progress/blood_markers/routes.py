@@ -37,7 +37,7 @@ def history_item(attempt: BloodMarkerAttempt) -> BloodMarkersHistoryItem:
         tg_hdl=_float(attempt.tg_hdl),
         homa_ir=_float(attempt.homa_ir),
         aa_epa=_float(attempt.aa_epa),
-        aa_epa_source=attempt.aa_epa_source,
+        aa_epa_source=attempt.aa_epa_source,  # type: ignore[arg-type]  # one of its words: checked when saved, and again here
         in_range=results["in_range"],
         classification=results["classification"],
         recommendation=BloodMarkersRecommendation(**results["recommendation"]),
@@ -64,7 +64,8 @@ def preview(payload: BloodMarkersRequest, principal: CurrentPrincipal = Depends(
     result = calculate_blood_markers(payload.input)
     return BloodMarkersPreview(
         tg_hdl=result.tg_hdl, homa_ir=result.homa_ir, aa_epa=result.aa_epa,
-        aa_epa_source=result.aa_epa_source, in_range=result.in_range,
+        aa_epa_source=result.aa_epa_source,  # type: ignore[arg-type]  # one of its words: checked when saved, and again here
+        in_range=result.in_range,
         calculation_version=BLOOD_MARKERS_CALCULATION_VERSION,
     )
 
@@ -73,6 +74,7 @@ def preview(payload: BloodMarkersRequest, principal: CurrentPrincipal = Depends(
 def calculate(
     payload: BloodMarkersRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)
 ) -> BloodMarkersResult:
+    assert principal.member_id is not None
     attempt = record_blood_markers_attempt(db, principal.member_id, payload.input)
     db.commit()
     db.refresh(attempt)
