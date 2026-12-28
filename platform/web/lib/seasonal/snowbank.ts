@@ -54,7 +54,8 @@ export class Snowbank {
 
   /** Follow the card. Its snow is shaped once for its width, then kept. */
   place(x: number, y: number, w: number, depth: number, settled: boolean) {
-    if (x !== this.x || y !== this.y) { this.x = x; this.y = y; this.changed = true; }
+    this.x = x; this.y = y;
+    this.pin(x, y, w);
     if (Math.abs(w - this.w) <= 1) return;
     this.w = w;
     const columns = Math.max(6, Math.ceil(w / COLUMN) + 1), next = repeatable(this.seed), a = next() * 9, b = next() * 9;
@@ -71,6 +72,20 @@ export class Snowbank {
       this.lumps.push({ x: at, drop: 2 + next() * 3.6 });
     }
     this.changed = true;
+  }
+
+  /** Sit on the card where it is now, drawn or not. The canvas used to move only
+   *  when it was redrawn, and only a card in view is redrawn: one that a
+   *  narrower page pushed out of view left its snow behind, across whatever
+   *  came there instead (28 Dec 2026). Between two drawings the picture is
+   *  stretched to the card's width, so it never hangs over the edge. */
+  pin(x: number, y: number, w: number) {
+    const stretch = this.wide > 0 ? w / this.wide : 1, style = this.canvas.style;
+    if (!this.wide) { style.width = `${w + SIDE * 2}px`; style.height = `${LOW_HEAD + FOOT}px`; } // not drawn yet: blank, and already its own size
+    style.left = `${x - SIDE}px`;
+    style.top = `${y - (this.head || LOW_HEAD)}px`;
+    style.transformOrigin = `${SIDE}px 0`;
+    style.transform = Math.abs(w - this.wide) <= 1 || !this.wide ? "" : `scaleX(${stretch})`;
   }
 
   touch() { this.changed = true; }
@@ -180,8 +195,7 @@ export class Snowbank {
       this.canvas.style.width = `${this.w + SIDE * 2}px`;
       this.canvas.style.height = `${head + FOOT}px`;
     }
-    this.canvas.style.left = `${this.x - SIDE}px`;
-    this.canvas.style.top = `${this.y - this.head}px`;
+    this.pin(this.x, this.y, this.w);
   }
 
   private outline(c: Ink, dy: number) { // a rounded bank above, soft uneven lumps over the edge

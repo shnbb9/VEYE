@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useExitGhost } from "@/components/use-exit-ghost";
 import { Fragment, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MemberAvatar } from "@/components/member/member-avatar";
 import { MEMBER_NAV, activeNavKey, type NavKey } from "@/components/member/member-nav";
@@ -28,7 +29,7 @@ const MEMBER_FONTS =
 const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
 // The last is generated from the first two (theme/build.mjs) and applies only
 // under html[data-theme="dark"]: the approved sheets are untouched.
-const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=4", "/theme/member-dark.css?v=1"];
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=5", "/theme/member-dark.css?v=1"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);
@@ -76,6 +77,13 @@ function Toast({ message }: { message: string }) {
       {message || words}
     </div>
   );
+}
+
+/** The dimmed page beside the open phone menu: it dims in and clears again with it. */
+function NavScrim({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useExitGhost(ref, undefined, 200);
+  return <button type="button" ref={ref} className="nav-scrim" aria-label="Close the menu" onClick={onClose} />;
 }
 
 export function MemberChrome({ children }: { children: ReactNode }) {
@@ -171,7 +179,7 @@ function MemberFrame({ children }: { children: ReactNode }) {
             </button>
           </div>
         </aside>
-        {navOpen && <button type="button" className="nav-scrim" aria-label="Close the menu" onClick={() => setNavOpen(false)} />}
+        {navOpen && <NavScrim onClose={() => setNavOpen(false)} />}
 
         {/* Sprout keeps its bar and heading still and scrolls only the conversation
             (owner, 24 Dec 2026); every other page scrolls as a page. */}

@@ -45,6 +45,7 @@ try {
   # A broken pin is its own kind of risk: it means the tree resolved to
   # something nobody chose.
   & $python -m pip check
+  if ($LASTEXITCODE -ne 0) { $problems++ }
 } finally { Pop-Location }
 
 # ---- 2. Python static analysis ----------------------------------------------
@@ -85,7 +86,8 @@ try {
     # every run. A scanner that reports a finding it cannot ever clear is one
     # people learn to ignore, which is worse than not running it.
     $found = git grep -nIE $pattern -- ':!*.lock' ':!package-lock.json' ':!platform/scripts/security-scan.ps1' 2>$null
-    if ($found) { $hits++; Write-Host "MATCH $pattern"; $found }
+    # Where, never what: this is read on screens and kept in logs.
+    if ($found) { $hits++; Write-Host "MATCH $pattern"; $found | ForEach-Object { '  ' + (($_ -split ':', 3)[0..1] -join ':') } }
   }
   if ($hits -eq 0) { Write-Host 'No credential patterns in tracked files.' } else { $problems++ }
 } finally { Pop-Location }

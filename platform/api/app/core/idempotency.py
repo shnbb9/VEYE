@@ -70,6 +70,15 @@ class Replay(Exception):
         self.entity_id = entity_id
 
 
+def key_in_use() -> HTTPException:
+    """The key belongs to a different operation: somebody else's, or this
+    person's with other words. The same answer for both, so it says nothing
+    about whose it is. Answering with the first result would report work done
+    that never was."""
+    return HTTPException(status_code=status.HTTP_409_CONFLICT,
+                         detail="That request could not be matched to the one it repeats. Please send it again.")
+
+
 class Idempotency:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -89,7 +98,7 @@ class Idempotency:
 
         existing = self._find(scope, key)
         if existing is not None:
-            self._resolve(existing)
+            self._resolve(existing, subject)
 
         record = IdempotencyRecord(scope=scope, idempotency_key=key, subject=subject)
         self.db.add(record)
@@ -102,7 +111,7 @@ class Idempotency:
             existing = self._find(scope, key)
             if existing is None:  # pragma: no cover - the row must exist for the constraint to have fired
                 raise
-            self._resolve(existing)
+            self._resolve(existing, subject)
 
     def release(self, scope: str, key: str | None) -> None:
         """Give an unfinished claim back after the work failed, so the caller's
@@ -132,7 +141,9 @@ class Idempotency:
                 .one_or_none())
 
     @staticmethod
-    def _resolve(record: IdempotencyRecord) -> None:
+    def _resolve(record: IdempotencyRecord, subject: str) -> None:
+        if record.subject != subject:
+            raise key_in_use()
         if record.entity_id:
             raise Replay(record.entity_id)
         raise HTTPException(

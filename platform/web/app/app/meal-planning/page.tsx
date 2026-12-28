@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useListMotion } from "@/components/motion";
 import { createPortal } from "react-dom";
 import { useToast } from "@/components/member/member-chrome";
 import { CardsSkeleton } from "@/components/skeleton";
@@ -144,6 +145,8 @@ export default function MealPlanningPage() {
   const toast = useToast();
   const dialogs = useVeyeDialogs();
   const [days, setDays] = useState<PlanDay[] | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  useListMotion(grid);
   // Not knowing is never shown as "no days yet": a failed load is said, with a retry.
   const [loadError, setLoadError] = useState("");
   const loadTurn = useRef(0);
@@ -331,7 +334,7 @@ export default function MealPlanningPage() {
       )}
 
       <h3 className="days-list-title" id="daysListTitle" hidden={!hasDays}>Saved days</h3>
-      <div className="days-grid" id="daysGrid" data-testid="days-grid">
+      <div className="days-grid" id="daysGrid" data-testid="days-grid" ref={grid}>
         {hasDays && (days ?? []).map((d) => (
           <div className="day-card" data-id={d.id} key={d.id}>
             <div className="day-card-head">

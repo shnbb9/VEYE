@@ -139,7 +139,9 @@
      and stay centred. They keep their size, colours and r100 pill shape. */
   .stats { position: static; height: auto; isolation: auto; margin-top: 44px;
     display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-  .stat { position: static; left: auto; top: auto; }
+  /* relative, not static: its own white ring (.stat::after) otherwise drew itself
+     around the whole section, over the words (28 Dec 2026). */
+  .stat { position: relative; left: auto; top: auto; }
   .stats::before, .stats::after { display: none; }
   /* the rings and the mark are decoration for the overlapping cluster, which no
      longer exists once the pills stack. .stats is static here, so the mark would
@@ -150,4 +152,26 @@
   .why-diff__title { font-size: 28px; line-height: 1.1; }
   .review-card, .review { width: 100%; }
   .review { height: auto; min-height: 260px; }
+}
+
+/* Below the 1200px column its words ran to both edges of the screen, and from
+   1025 to 1239px the second of two fixed columns ran past it (28 Dec 2026).
+   The photographs of a single column stay as wide as the screen. */
+@media (max-width: 1240px) {
+  .container--why { padding-left: 20px; padding-right: 20px; }
+}
+@media (min-width: 1025px) and (max-width: 1240px) { .why-diff__grid { grid-template-columns: minmax(560px, 634fr) minmax(0, 566fr); } }
+@media (max-width: 680px) { .why-block__media { margin-inline: -20px; } }
+/* The feature circles have their own margin: the column's is not added to it. */
+@media (max-width: 1024px) { .why-features { margin: 0 -20px; } }
+/* The three photographs and their words were placed for a 1440 screen, so below
+   1326px the words lay on the photographs. The photographs shrink with the
+   screen there and the words keep 40 to 60px from them; from 1326px up nothing moves. */
+@media (min-width: 1025px) and (max-width: 1325px) {
+  .why-block--1 { width: 44vw; height: auto; }
+  .why-block--2 { left: 50%; width: 50vw; height: auto; }
+  .why-block--3 { width: 36vw; height: auto; }
+  .why-block .why-block__media img { height: auto; }
+  .why-body--1 { left: calc(50% - 6vw + 40px); }
+  .why-body--3 { left: calc(50% - 14vw + 60px); }
 }

@@ -46,18 +46,18 @@ export default function FeedbackPage() {
           {rows && rows.length === 0 && <div style={{ padding: "var(--s-6)" }}><EmptyState icon="thumbs" title="No feedback here" msg={filter === "unreviewed" ? "Every response has been read." : "Members have not left feedback yet."} /></div>}
           {rows && rows.length > 0 && (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table--stack">
                 <thead><tr><th>Member</th><th>Rating</th><th>Reason</th><th>Sprout said</th><th>Submitted</th><th>Status</th><th /></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id}>
-                      <td>{row.member_name}</td>
-                      <td><Chip label={row.rating} /></td>
-                      <td>{row.reason ?? "—"}{row.comment && <div className="t-support">“{row.comment}”</div>}</td>
-                      <td className="t-support">{row.reply_excerpt}</td>
-                      <td className="t-nowrap">{fmtDate(row.submitted_at)}</td>
-                      <td>{row.reviewed_at ? <span className="t-support">Reviewed by {row.reviewed_by}</span> : <Chip label="Unreviewed" tone="attention" />}</td>
-                      <td className="t-nowrap">
+                      <td data-label="Member">{row.member_name}</td>
+                      <td data-label="Rating"><span><Chip label={row.rating} /></span></td>
+                      <td data-label="Reason"><div>{row.reason ?? "—"}{row.comment && <div className="t-support">“{row.comment}”</div>}</div></td>
+                      <td className="t-support" data-label="Sprout said">{row.reply_excerpt}</td>
+                      <td className="t-nowrap" data-label="Submitted">{fmtDate(row.submitted_at)}</td>
+                      <td data-label="Status">{row.reviewed_at ? <span className="t-support">Reviewed by {row.reviewed_by}</span> : <span><Chip label="Unreviewed" tone="attention" /></span>}</td>
+                      <td className="t-nowrap" data-label="Action">
                         <Link className="btn btn--secondary btn--sm" href={`/admin/companion/conversations?conversation=${row.conversation_id}`}>Open</Link>
                         {!row.reviewed_at && <button className="btn btn--secondary btn--sm" type="button" disabled={busy === row.id} onClick={() => void review(row)}>Mark reviewed</button>}
                       </td>

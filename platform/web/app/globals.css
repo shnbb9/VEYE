@@ -128,3 +128,14 @@ html[data-theme="dark"] .noscript-note { background: #3D1F1A; border-bottom-colo
     transition: background-color .16s ease, color .16s ease, border-color .16s ease, fill .16s ease, stroke .16s ease, box-shadow .16s ease !important;
   }
 }
+
+/* A disclosure ("Published versions", "Show the full terms") opens and closes to
+   its own height, and what is below it moves along. A browser that cannot
+   measure "auto" opens it at once, as before. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) {
+    details { interpolate-size: allow-keywords; }
+    details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 240ms cubic-bezier(.2,.8,.2,1), opacity 200ms ease, content-visibility 240ms allow-discrete; }
+    details[open]::details-content { block-size: auto; opacity: 1; }
+  }
+}

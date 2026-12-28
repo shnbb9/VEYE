@@ -51,16 +51,16 @@ export function AuditTable({ area }: { area: AuditArea }) {
           {rows && rows.length === 0 && page === 1 && <p className="empty-row">No administrator actions recorded yet.</p>}
           {rows && rows.length > 0 && (
             <div className="table-wrap">
-              <table className="table table--compact">
+              <table className="table table--compact table--stack">
                 <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id}>
-                      <td className="t-nowrap">{fmtDate(row.created_at)}</td>
-                      <td className="t-nowrap">{row.actor_name}</td>
-                      <td>{row.action}</td>
-                      <td className="mono">{row.entity_type}{row.entity_id ? ` ${row.entity_id.slice(0, 8)}…` : ""}</td>
-                      <td className="t-support">{Object.entries(row.details).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value ?? "—")}`).join(" · ") || "—"}</td>
+                      <td className="t-nowrap" data-label="When">{fmtDate(row.created_at)}</td>
+                      <td className="t-nowrap" data-label="Who">{row.actor_name}</td>
+                      <td data-label="What">{row.action}</td>
+                      <td className="mono" data-label="Entity">{row.entity_type}{row.entity_id ? ` ${row.entity_id.slice(0, 8)}…` : ""}</td>
+                      <td className="t-support" data-label="Details">{Object.entries(row.details).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value ?? "—")}`).join(" · ") || "—"}</td>
                     </tr>
                   ))}
                 </tbody>

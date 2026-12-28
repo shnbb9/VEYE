@@ -60,7 +60,7 @@ export function AvatarCropDialog({ src, initial, title = "Crop your picture", sa
   const close = useCallback(() => { if (!busy) onCancel(); }, [busy, onCancel]);
   const overlay = useRef<HTMLDivElement>(null);
   useModalDialog(true, card, close, "[data-crop-frame]");
-  useExitGhost(overlay);
+  useExitGhost(overlay, "shrink");
 
   const minSide = natural ? Math.min(natural.w, natural.h) : 1;
   const maxZoom = natural ? clamp(minSide / Math.min(MIN_CROP_SIDE, minSide), 1, MAX_ZOOM) : 1;

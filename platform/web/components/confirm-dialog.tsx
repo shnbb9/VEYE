@@ -52,7 +52,7 @@ function ConfirmDialog({ question, onAnswer }: { question: Question; onAnswer: (
   const overlay = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   useModalDialog(true, card, () => onAnswer(false), "[data-confirm-no]");
-  useExitGhost(overlay);
+  useExitGhost(overlay, "shrink");
   return createPortal(
     <div className={styles.overlay} ref={overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) onAnswer(false); }}>
       <div className={styles.card} ref={card} role="alertdialog" aria-modal="true" aria-labelledby={id}

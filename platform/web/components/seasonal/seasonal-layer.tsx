@@ -18,7 +18,7 @@ import type { Choice, RunningSeason } from "@/lib/seasonal/engine";
 
 export const SEASONAL_EVENT = "veye:seasonal-look";
 const REMEMBER = "veye.seasonal-look";
-const SHEET = "/seasonal/season.css?v=2";
+const SHEET = "/seasonal/season.css?v=3";
 
 /* The last answer, kept in this browser: a return visit starts the look at
    once instead of drawing the page plain and then wintry (owner, 26 Dec 2026).

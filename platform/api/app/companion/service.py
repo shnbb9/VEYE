@@ -193,6 +193,13 @@ def _level_of(rule: str | None) -> str:
     return SELF_HARM if rule in CRISIS_FLOOR else DISTRESS
 
 
+def level_read(decision: CompanionPolicyDecision) -> str | None:
+    """How worried the fixed rules were, from what was recorded. None where they
+    were not, or where the approved list alone decided."""
+    level = _level_of(decision.matched_rule) if (decision.matched_rule or "").startswith(SAFETY_RULE) else NONE
+    return level if level != NONE else None
+
+
 # Earlier turns are read this many at a time, newest first (see _history).
 HISTORY_PAGE = 50
 

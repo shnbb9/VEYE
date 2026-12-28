@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ask } from "@/components/confirm-dialog";
+import { useListMotion } from "@/components/motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { MemberAppearanceCard } from "@/components/appearance";
@@ -314,6 +315,8 @@ function SettingsView() {
    on the signed-in account only, and the member always proves who they are
    with their current password before anything changes. */
 function SecuritySection({ account, onEmailChangeRequested }: { account: Account; onEmailChangeRequested: () => void }) {
+  const sessionList = useRef<HTMLUListElement>(null);
+  useListMotion(sessionList);
   const session = useSession();
   const [open, setOpen] = useState<"password" | "email" | null>(null);
   const [busy, setBusy] = useState<"password" | "email" | "cancel" | "sessions" | "link" | null>(null);
@@ -470,7 +473,7 @@ function SecuritySection({ account, onEmailChangeRequested }: { account: Account
             Signed in {sessions.length === 1 ? "here only" : `on ${sessions.length} sessions`}
             {others > 0 ? ` — ${others} other than this one.` : "."}
           </p>
-          <ul className="settings-session-list">
+          <ul className="settings-session-list" ref={sessionList}>
             {/* The newest handful: an account that has been signed in many
                 times should not turn this card into a wall of rows. */}
             {sessions.slice(0, 5).map((row) => (

@@ -16,7 +16,7 @@ import { prefersReducedMotion } from "@/lib/member-format";
 
 const NAMES = ["id", "name", "for", "role", "data-testid", "autofocus", "aria-label", "aria-labelledby", "aria-modal", "aria-live"];
 
-function picture(el: HTMLElement): HTMLElement {
+export function picture(el: HTMLElement): HTMLElement {
   const copy = el.cloneNode(true) as HTMLElement;
   const from = [el, ...el.querySelectorAll<HTMLElement>("*")];
   const to = [copy, ...copy.querySelectorAll<HTMLElement>("*")];
@@ -35,9 +35,10 @@ function picture(el: HTMLElement): HTMLElement {
 
 /**
  * @param ref   what leaves
- * @param to    where it goes as it fades (a transform), if anywhere
+ * @param to    where it goes as it fades (a transform), if anywhere. "shrink":
+ *              what lies on it, a dialog's card, draws back a little
  */
-export function useExitGhost(ref: RefObject<HTMLElement | null>, to?: string, ms = 150) {
+export function useExitGhost(ref: RefObject<HTMLElement | null>, to?: string, ms = 180) {
   useLayoutEffect(() => {
     const el = ref.current;
     return () => {
@@ -50,8 +51,9 @@ export function useExitGhost(ref: RefObject<HTMLElement | null>, to?: string, ms
         if (el.isConnected || !document.body) return;
         (parent.isConnected ? parent : document.body).appendChild(copy);
         copy.dispatchEvent(new Event("veye:shown"));
-        const leave = copy.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: to ?? "none" }],
-          { duration: ms, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+        const how: KeyframeAnimationOptions = { duration: ms, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" }, shrink = to === "shrink";
+        if (shrink) copy.firstElementChild?.animate([{ transform: "none" }, { transform: "scale(.96)" }], how);
+        const leave = copy.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: shrink ? "none" : to ?? "none" }], how);
         leave.onfinish = leave.oncancel = () => copy.remove();
         // Nothing depends on the fade being drawn: a page that is not on screen
         // draws nothing, and the picture must not be waiting when it comes back.

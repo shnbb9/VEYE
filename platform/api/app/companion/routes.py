@@ -24,10 +24,10 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from app.core.idempotency import Idempotency, Replay
+from app.core.idempotency import Idempotency, Replay, key_in_use
 from app.core.rate_limit import RateLimiter, client_address
 from app.companion.personal_tip import PersonalTipService
-from app.companion.service import CompanionError, CompanionReply, CompanionService, unverified_error
+from app.companion.service import CompanionError, CompanionReply, CompanionService, level_read, unverified_error
 from app.core.errors import CodedHTTPException
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import SessionLocal, get_db
@@ -167,7 +167,7 @@ def ask(payload: AskRequest, request: Request, background: BackgroundTasks,
         idempotency.claim("companion_message", payload.idempotency_key, subject=subject)
     except Replay as replay:
         db.commit()
-        return _answered_earlier(db, principal, replay.entity_id)
+        return _answered_earlier(db, principal, service, replay.entity_id, payload.message)
     db.commit()
 
     try:
@@ -258,7 +258,8 @@ def personal_tip(principal: CurrentPrincipal = Depends(require_member), db: Sess
                           source=tip.source, tip_version=tip.context_version)
 
 
-def _answered_earlier(db: Session, principal: CurrentPrincipal, reply_message_id: str) -> AskResponse:
+def _answered_earlier(db: Session, principal: CurrentPrincipal, service: CompanionService, reply_message_id: str,
+                      message_text: str) -> AskResponse:
     """The answer the first attempt produced, read back rather than stored.
 
     Only the message id is kept against the idempotency key, so a member's
@@ -272,14 +273,24 @@ def _answered_earlier(db: Session, principal: CurrentPrincipal, reply_message_id
                .one_or_none())
     if message is None:
         raise HTTPException(status_code=404, detail="That earlier answer is no longer available.")
+    # The words it answered, found by the decision both turns carry. Other words
+    # under the same key are another question, not a repeat of this one.
+    asked = (db.query(CompanionMessage)
+             .filter(CompanionMessage.conversation_id == message.conversation_id, CompanionMessage.role == "member",
+                     CompanionMessage.policy_decision_id == message.policy_decision_id)
+             .first()) if message.policy_decision_id else None
+    if asked is None:
+        raise HTTPException(status_code=404, detail="That earlier answer is no longer available.")
+    if asked.content != " ".join(message_text.split()):
+        raise key_in_use()
+    decision = message.policy_decision
     return AskResponse(
-        conversation_id=message.conversation_id, member_message_id=message.id, reply_message_id=message.id,
+        conversation_id=message.conversation_id, member_message_id=asked.id, reply_message_id=message.id,
         reply=message.content, outcome=message.outcome or "answered",
-        # The policy decision belongs to the attempt, not to the message row;
-        # a replay reports the answer it is handing back, not a fresh ruling.
-        policy_outcome="allow", policy_category=None,
-        sources=[], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], context_scopes=list(message.context_scopes or []),
-        provider=message.provider or "", model=message.model or "",
-        safety_result=message.safety_result or "ok", trace_id=message.trace_id, personalized=False,
-        health_context="used" if message.personal else "none",
+        policy_outcome=decision.outcome, policy_category=decision.category,
+        sources=[SourceOut(source_id=str(s.source_id), document_id=str(s.document_id), chunk_id=str(s.chunk_id), source_version=s.source_version,
+                           score=round(s.score, 4), title=s.source_title) for s in message.sources] if service.options["show_sources"] else [], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], context_scopes=list(message.context_scopes or []),
+        provider=message.provider, model=message.model,
+        safety_result=message.safety_result, trace_id=message.trace_id, personalized=bool(message.personal),
+        health_context="used" if message.personal else "none", safety_level=level_read(decision),
     )

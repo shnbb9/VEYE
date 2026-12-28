@@ -23,12 +23,12 @@ from app.admin.audit import record_audit
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal, require_admin, require_member
 from app.core.runtime import Runtime, get_runtime
-from app.core.idempotency import Idempotency, Replay
+from app.core.idempotency import Idempotency, Replay, key_in_use
 from app.core.rate_limit import RateLimiter, client_address
 from app.db.session import get_db
 from app.notifications.service import deliver_after
 from app.product_settings.routes import read_support
-from app.requests.models import KINDS, MemberRequest
+from app.requests.models import KINDS, MemberRequest, MemberRequestReply
 from app.requests.schemas import (
     MemberRequestIn,
     MemberRequestOut,
@@ -167,6 +167,9 @@ def reply_to_request(request_id: UUID, payload: RequestReplyIn, principal: Curre
         idempotency.claim("request_reply", payload.idempotency_key, subject=str(principal.user_id))
     except Replay as replay:
         db.commit()
+        sent = db.get(MemberRequestReply, UUID(replay.entity_id))
+        if sent is None or sent.request_id != request_id or sent.body.strip() != payload.body.strip():
+            raise key_in_use()   # never "sent" for a reply that was not
         return _console(db, RequestService(db).get(request_id))
     sender = db.get(UserAccount, principal.user_id)
     support = read_support(db).support_email

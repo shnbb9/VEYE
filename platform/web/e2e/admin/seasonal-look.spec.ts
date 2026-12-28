@@ -77,6 +77,8 @@ test("on the website the snow stays with its card, and links still work", async 
     const banks = [...document.querySelectorAll(".ws-layer .ws-bank")].map((el) => el.getBoundingClientRect());
     return Math.min(...banks.map((bank) => Math.abs(bank.bottom - card.top)));
   });
+  // New snow comes down onto its card from 10px above it: measured once it lies there.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll(".ws-layer .ws-bank")].every((el) => el.getAnimations().length === 0))).toBe(true);
   const at = await gap();
   expect(at).toBeLessThan(60);
   // Straight after the wheel, before anything of ours could have caught up.
@@ -89,6 +91,51 @@ test("on the website the snow stays with its card, and links still work", async 
   await page.locator('.nav__links a[href="/pricing"]').click();
   await expect(page).toHaveURL(/\/pricing$/);
   await expect(page.locator(".ws-layer")).toHaveCount(1);
+});
+
+test("the snow rides its card while the window is dragged, and never lies across anything else", async ({ page }) => {
+  // Owner, 28 Dec 2026: at some widths the snow came away from the page. It waited
+  // for a drag to end, and snow whose card had left the view was never moved at all.
+  await put(christmas);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/");
+  await expect(snow(page)).toBeAttached();
+  await page.evaluate(() => {
+    const cards = ".conditions, .page-banner, .band--assess, .band--cta, .review-card, .footer";
+    const SIDE = 26, FOOT = 14; // what the picture has around the card (lib/seasonal/snowbank.ts)
+    // The furthest any snow in view is from the nearest card: its left, its right and its foot.
+    const astray = () => Math.max(0, ...[...document.querySelectorAll<HTMLElement>(".ws-layer .ws-bank")].filter((el) => {
+      const r = el.getBoundingClientRect(), look = getComputedStyle(el);
+      return el.style.width && look.visibility !== "hidden" && look.display !== "none" && r.bottom > 0 && r.top < innerHeight;
+    }).map((el) => {
+      const r = el.getBoundingClientRect(), k = r.width / parseFloat(el.style.width);
+      return Math.min(...[...document.querySelectorAll(cards)].map((card) => { const c = card.getBoundingClientRect();
+        return Math.max(Math.abs(r.left + SIDE * k - c.left), Math.abs(r.right - SIDE * k - c.right), Math.min(Math.abs(r.bottom - FOOT - c.top), Math.abs(r.bottom - FOOT - c.bottom))); }));
+    }));
+    const seen: number[] = [];
+    Object.assign(window, { astray, seen });
+    // After each frame is drawn, not before the page's own scripts have had their turn in it.
+    const drawn = new MessageChannel();
+    drawn.port1.onmessage = () => { seen.push(astray()); };
+    const watch = () => { drawn.port2.postMessage(0); requestAnimationFrame(watch); };
+    requestAnimationFrame(watch);
+  });
+  type Probe = { astray: () => number; seen: number[] };
+  const settled = () => page.evaluate(() => (window as unknown as Probe).astray());
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await expect.poll(settled).toBeLessThan(4);
+  await page.evaluate(() => { (window as unknown as Probe).seen.length = 0; });
+  for (let width = 1440; width >= 400; width -= 40) { await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(20); }
+  const frames = await page.evaluate(() => [...(window as unknown as Probe).seen]);
+  expect(frames.length).toBeGreaterThan(20);
+  // One reading can fall between a resize and the frame that draws it; two running is something a person sees.
+  const running = Math.max(0, ...frames.map((off, i) => Math.min(off, frames[i + 1] ?? 0)));
+  expect(running, `astray by frame: ${frames.map(Math.round).join(" ")}`).toBeLessThan(8);
+  for (const width of [320, 768, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(700);
+    expect(await settled(), `at ${width}px`).toBeLessThan(4);
+  }
 });
 
 test("a visitor can hide it, and it stays hidden", async ({ page }) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Fold } from "@/components/motion";
 import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -234,7 +235,7 @@ function HistoryList({ entries, definition }: { entries: HealthAssessmentHistory
               <span className="history-meta">{item.status}</span>
               <span className="history-caret">▶</span>
             </button>
-            <div className="history-detail" hidden={!isOpen}>
+            <Fold className="history-detail" open={isOpen}>
               <div className="history-detail-head">Report</div>
               <div className="history-detail-line"><span>Score</span><b>{item.total} / {definition.scale_max}</b></div>
               <div className="history-detail-line"><span>Interpretation</span><b>{item.status}</b></div>
@@ -248,7 +249,7 @@ function HistoryList({ entries, definition }: { entries: HealthAssessmentHistory
                 const label = q.options.find((o) => o.value === value)?.label ?? "—";
                 return <div className="history-detail-line" key={q.key}><span>{q.label}</span><b>{label}{value ? ` (${value})` : ""}</b></div>;
               })}
-            </div>
+            </Fold>
           </div>
         );
       })}

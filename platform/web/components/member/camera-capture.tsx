@@ -21,6 +21,7 @@ type Props = {
 };
 
 type Phase = "starting" | "live" | "taken" | "blocked";
+const CAMERA_WAIT_MS = 8000;
 
 export function CameraCapture({ onUse, onCancel, onChooseFile }: Props) {
   const card = useRef<HTMLDivElement>(null);
@@ -42,11 +43,20 @@ export function CameraCapture({ onUse, onCancel, onChooseFile }: Props) {
     setMessage("");
     const mine = Date.now() + Math.random();
     opening.current = mine;
+    // A browser may never answer (the question is still open, or was never shown):
+    // the file is offered meanwhile. Should the camera start after all, it is used.
+    const waiting = window.setTimeout(() => {
+      if (opening.current !== mine) return;
+      setMessage("The camera is taking a while. Allow it if your browser is asking, or choose a file instead.");
+      setPhase("blocked");
+    }, CAMERA_WAIT_MS);
     try {
       const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1600 }, height: { ideal: 1200 } }, audio: false });
       // Permission can be given after the dialog closed (or was reopened): a
       // camera nobody is waiting for is switched straight off.
       if (opening.current !== mine) { media.getTracks().forEach((track) => track.stop()); return; }
+      window.clearTimeout(waiting);
+      setMessage("");
       stream.current = media;
       if (video.current) {
         video.current.srcObject = media;
@@ -54,6 +64,7 @@ export function CameraCapture({ onUse, onCancel, onChooseFile }: Props) {
       }
       setPhase("live");
     } catch (reason) {
+      window.clearTimeout(waiting);
       if (opening.current !== mine) return;
       const name = reason instanceof DOMException ? reason.name : "";
       setMessage(name === "NotAllowedError" || name === "SecurityError"
@@ -75,7 +86,7 @@ export function CameraCapture({ onUse, onCancel, onChooseFile }: Props) {
   const close = useCallback(() => { stop(); onCancel(); }, [onCancel, stop]);
   const overlay = useRef<HTMLDivElement>(null);
   useModalDialog(true, card, close, "[data-camera-cancel]");
-  useExitGhost(overlay);
+  useExitGhost(overlay, "shrink");
   // The main button changes with each step; focus follows it, never lost
   // behind the dialog.
   useEffect(() => {

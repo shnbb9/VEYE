@@ -49,7 +49,7 @@ const broken = [];
 for (const file of [...walk(path.join(root, "app"), ".tsx"), ...walk(path.join(root, "components"), ".tsx")]) {
   const rel = path.relative(root, file).replaceAll("\\", "/");
   fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
-    if (!/(?<!aria-)hidden=\{/.test(line)) return;
+    if (!/(?<!aria-)hidden=\{|<Fold\b/.test(line)) return;   // a Fold hides with the attribute too
     const classes = line.match(/className="([^"]+)"/);
     if (!classes) return;
     for (const cls of classes[1].split(/\s+/)) {

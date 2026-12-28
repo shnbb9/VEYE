@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Fold } from "@/components/motion";
 import { useEffect, useState } from "react";
 import { ask } from "@/components/confirm-dialog";
 import { useToast } from "@/components/member/member-chrome";
@@ -225,7 +226,7 @@ function SproutPersonalization() {
             )}
           </div>
 
-          <div className="choice__panel" id="sproutTerms" hidden={!open} data-testid="sprout-terms">
+          <Fold className="choice__panel" id="sproutTerms" open={open} data-testid="sprout-terms">
             <h4>Why</h4>
             <p>{terms.purpose} <b>{terms.recipient}</b></p>
             <h4>{on ? "What Sprout uses" : "What Sprout would use"}</h4>
@@ -258,7 +259,7 @@ function SproutPersonalization() {
                 </button>
               </div>
             ))}
-          </div>
+          </Fold>
           {note && <p className="settings-help settings-note" role="status">{note}</p>}
 
           <History label="What has happened" testId="sprout-history"

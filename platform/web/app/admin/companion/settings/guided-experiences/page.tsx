@@ -81,25 +81,25 @@ export default function GuidedExperiencesPage() {
             </div>
             <div className="card__body card__body--flush">
               <div className="table-wrap">
-                <table className="table table--compact">
+                <table className="table table--compact table--stack">
                   <caption className="sr-only">Versions of {group.title}</caption>
                   <thead><tr><th>Version</th><th>Source</th><th>Steps</th><th>Members</th><th>Published</th><th className="t-right">Actions</th></tr></thead>
                   <tbody>
                     {group.versions.map((version) => (
                       <tr key={version.id}>
-                        <td className="t-nowrap">v{version.version} <span className={`tag${version.status === "Active" ? " tag--ok" : version.status === "Archived" ? " tag--muted" : ""}`}>{version.status}</span></td>
-                        <td>
+                        <td className="t-nowrap" data-label="Version"><span>v{version.version} <span className={`tag${version.status === "Active" ? " tag--ok" : version.status === "Archived" ? " tag--muted" : ""}`}>{version.status}</span></span></td>
+                        <td data-label="Source"><div>
                           <div>{String(version.content_meta.source ?? version.source ?? "—")}{version.content_meta.source_version ? ` · ${String(version.content_meta.source_version)}` : ""}</div>
                           {version.content_meta.client_supplied
                             ? <div className="t-support">Client-supplied · clinical review {String(version.content_meta.clinical_review_status ?? "pending")}</div>
                             : null}
-                        </td>
-                        <td className="t-num">{version.node_count}</td>
-                        <td className="t-num">
+                        </div></td>
+                        <td className="t-num" data-label="Steps">{version.node_count}</td>
+                        <td className="t-num" data-label="Members"><div>
                           {version.sessions_total}
                           {version.sessions_total ? <div className="t-support">{version.sessions_in_progress} in progress · {version.sessions_completed} completed</div> : null}
-                        </td>
-                        <td>
+                        </div></td>
+                        <td data-label="Published"><div>
                           <div className="t-nowrap">{version.published_at ? fmtDate(version.published_at) : "Not published"}</div>
                           <div className="t-support">
                             {version.published_at && version.published_by ? `by ${version.published_by}` : null}
@@ -107,8 +107,8 @@ export default function GuidedExperiencesPage() {
                               ? `${version.published_at && version.published_by ? " · " : ""}updated ${fmtDate(version.updated_at)}`
                               : null}
                           </div>
-                        </td>
-                        <td className="t-right">
+                        </div></td>
+                        <td className="t-right" data-label="Action">
                           <div className="row gap-2" style={{ justifyContent: "flex-end" }}>
                             <button className="btn btn--secondary btn--sm" type="button" disabled={busy === version.id} onClick={() => void preview(version)}><Icon name="eye" size={16} /> Preview</button>
                             {version.status === "Draft" && <button className="btn btn--primary btn--sm" type="button" disabled={busy === version.id} onClick={() => void transition(version, "activate")}>Activate</button>}

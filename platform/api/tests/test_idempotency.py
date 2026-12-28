@@ -11,6 +11,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.core.idempotency import Idempotency, IdempotencyRecord, Replay, prune_idempotency_records
@@ -70,7 +71,53 @@ def test_without_a_key_the_old_behaviour_is_unchanged(member_client, admin_clien
     assert len(admin_client.get(f"/api/v1/admin/requests/{request_id}").json()["replies"]) == 2
 
 
+def test_a_reply_key_used_for_something_else_is_refused_and_sends_nothing(member_client, admin_client, mailbox):
+    """The key once answered for the request in the address, whatever it had been
+    used for: a reply to a second request came back 200 with nothing sent."""
+    ids = [member_client.post("/api/v1/members/me/requests", json={"kind": "contact_us", "message": f"Question {n}"}).json()["id"] for n in (1, 2)]
+    assert _reply(admin_client, ids[0], "The answer to one.", key="reply-key-0003").status_code == 200
+    before = len(mailbox.sent)
+    assert _reply(admin_client, ids[1], "The answer to two.", key="reply-key-0003").status_code == 409
+    assert _reply(admin_client, ids[0], "Different words.", key="reply-key-0003").status_code == 409
+    assert len(mailbox.sent) == before
+    assert admin_client.get(f"/api/v1/admin/requests/{ids[1]}").json()["replies"] == []
+
+
 # ---- the Companion message: one model call, not two -------------------------
+
+def test_a_retried_message_is_told_the_same_thing_about_its_answer(member_client):
+    """Everything the screen uses: both messages under their own ids, and what was
+    decided about it. A retry was handed the reply's id as the member's own, and
+    "allow" for a refusal (recovery review V-API-01, 28 Dec 2026)."""
+    for key, message in (("ask-key-0010", "What is a Health Number?"), ("ask-key-0011", "How many mg of omega 3 should I take?"),
+                         ("ask-key-0012", "I feel suicidal")):
+        body = {"message": message, "idempotency_key": key}
+        first, again = member_client.post(ASK, json=body).json(), member_client.post(ASK, json=body).json()
+        assert first["member_message_id"] != first["reply_message_id"]
+        for field in ("conversation_id", "member_message_id", "reply_message_id", "reply", "outcome", "policy_outcome", "policy_category",
+                      "sources", "actions", "context_scopes", "provider", "model", "safety_result", "safety_level", "trace_id"):
+            assert again[field] == first[field], f"{message!r}: {field}"
+
+
+def test_a_message_key_used_for_other_words_is_refused(member_client):
+    """Answering the new words with the old answer reads as Sprout not listening."""
+    assert member_client.post(ASK, json={"message": "What is a Health Number?", "idempotency_key": "ask-key-0020"}).status_code == 201
+    other = member_client.post(ASK, json={"message": "What should I eat for lunch?", "idempotency_key": "ask-key-0020"})
+    assert other.status_code == 409 and "Health Number" not in other.text
+
+
+def test_a_key_answers_only_whoever_claimed_it():
+    with SessionLocal() as db:
+        idem = Idempotency(db)
+        idem.claim("request_reply", "owned-key-0001", subject="admin-1")
+        idem.complete("request_reply", "owned-key-0001", "reply-1")
+        db.commit()
+        with pytest.raises(HTTPException) as refused:
+            idem.claim("request_reply", "owned-key-0001", subject="admin-2")
+        assert refused.value.status_code == 409
+        with pytest.raises(Replay):
+            idem.claim("request_reply", "owned-key-0001", subject="admin-1")
+
 
 def test_a_retried_message_pays_for_one_model_call(member_client):
     from app.companion.providers.llm import MockLLMProvider

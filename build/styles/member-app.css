@@ -86,11 +86,8 @@ a.settings-outline { text-decoration:none; box-sizing:border-box; }
 .hn-value { animation: fdxArrive .2s ease; }
 .btn-primary, .btn-ghost, .consent__choice, .settings-save, .settings-outline { transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, transform .12s ease; }
 .btn-primary:active, .btn-ghost:active, .consent__choice:active, .settings-save:active, .settings-outline:active { transform: translateY(1px); }
-.choice__panel { transition: opacity .18s ease, transform .18s ease, display .18s allow-discrete; }
-.choice__panel[hidden] { opacity: 0; transform: translateY(-4px); }
-@starting-style { .choice__panel:not([hidden]) { opacity: 0; transform: translateY(-4px); } }
-.choice__history[open] > ul, .consent__details[open] > div { animation: fdxArrive .18s ease; }
-.settings-session-list li { animation: fdxArrive .18s ease; }
+/* Words for somebody who may not be safe, and errors, are there at once (owner, 26 Dec 2026). */
+.msg-row.is-safety { animation: none; }
 
 /* ---- Settings: the two privacy choices (25 Nov 2026) ----------------------- */
 .settings-card--choices { grid-column: 1 / -1; }
@@ -128,15 +125,13 @@ a.settings-outline { text-decoration:none; box-sizing:border-box; }
 @keyframes fdxWait { to { opacity: 1; } }
 .fdx-loaderr { margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: #FBEDEA; color: #8A2E26; font-size: 14px; }
 .fdx-loaderr p { margin: 0 0 12px; }
-.fdx-meal { transition: border-color .16s ease, background .16s ease; animation: fdxArrive .18s ease; }
+.fdx-meal { transition: border-color .16s ease, background .16s ease; }   /* comes and goes with useListMotion */
 .fdx-meal.is-editing { border-color: #8DC412; background: #F8FBEF; }
 .fdx-empty:not([hidden]) { animation: fdxArrive .18s ease; }
 @keyframes fdxArrive { from { opacity: 0; transform: translateY(4px); } }
 .fdx-meal-btn:disabled, .fdx-action:disabled { opacity: .55; cursor: progress; }
 .fdx-target { margin: 14px 0 -8px; font-size: 12.5px; }
-.fdx-history { transition: opacity .18s ease, transform .18s ease, display .18s allow-discrete; }
-.fdx-history[hidden] { display: none; opacity: 0; transform: translateY(-4px); }
-@starting-style { .fdx-history:not([hidden]) { opacity: 0; transform: translateY(-4px); } }
+.fdx-history[hidden] { display: none; }   /* opens and closes as a Fold (components/motion.tsx) */
 .fdx-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .fdx-history .fdx-history-head h3 { margin: 0; }
 .fdx-views { display: inline-flex; padding: 3px; border-radius: 999px; background: #F1F3E8; }

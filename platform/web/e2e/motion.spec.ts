@@ -1,14 +1,14 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { ADITYA, ADMIN } from "./fixtures/accounts";
-import { adminSignIn, confirmDialog, expectAdminHome, expectMemberDashboard, expectNoHorizontalOverflow, memberSignIn, open } from "./fixtures/helpers";
+import { ADITYA, ADMIN, freshMember } from "./fixtures/accounts";
+import { adminSignIn, confirmDialog, expectAdminHome, expectMemberDashboard, expectNoHorizontalOverflow, memberSignIn, open, sendAs, signUpMember } from "./fixtures/helpers";
 
-/* Motion, as approved on 25 Nov 2026: 120 to 220 ms, opacity and a few pixels,
-   nothing that moves what is around it, nothing that holds anything up, no
-   health value on its way to itself, and none of it for a reader who asked for
-   less. What is approved on screen is in the screenshots; here it is what must
+/* Motion, as approved on 26 Dec 2026: panels, dialogs, sections and list rows
+   arrive and leave smoothly and what is around them moves along, in 300 ms at
+   most; nothing holds anything up, no health value is on its way to itself, and
+   none of it for a reader who asked for less. What is approved on screen is in the screenshots; here it is what must
    not happen. */
 
-const LONGEST = 220;
+const LONGEST = 300;   // owner, 26 Dec 2026: 200-300 ms for a panel, less for small things
 
 /** Every element on the page that is moving, for how long, and what moves. */
 const moving = (page: Page, within = "body") => page.evaluate((within) =>
@@ -113,6 +113,70 @@ for (const portal of ["member", "admin"] as const) {
     await page.context().close();
   });
 }
+
+test("a part of the page opens and closes with what is below it, and is what it will be at once", async ({ browser }) => {
+  const page = await as(browser, "member");
+  await open(page, "/app/food-diary");
+  await expect(page.getByTestId("diary-day")).toHaveAttribute("aria-busy", "false");
+  // Every frame of one press: the height, and what the page says about itself.
+  const press = () => page.evaluate(() => new Promise<{ heights: number[]; said: string | null; hidden: boolean }>((done) => {
+    const block = document.querySelector<HTMLElement>("#fdxHistory")!, button = document.querySelector<HTMLElement>("#fdxHistoryBtn")!;
+    button.click();
+    const heights: number[] = [];
+    let said: string | null = null, hidden = false;
+    const look = () => {
+      heights.push(Math.round(block.getBoundingClientRect().height));
+      if (heights.length === 2) { said = button.getAttribute("aria-expanded"); hidden = block.hidden === true; }
+      if (heights.length < 40) requestAnimationFrame(look); else done({ heights, said, hidden });
+    };
+    requestAnimationFrame(look);
+  }));
+  const opened = await press(), full = opened.heights.at(-1)!;
+  expect(opened).toMatchObject({ said: "true", hidden: false });
+  expect(full).toBeGreaterThan(30);
+  expect(opened.heights.filter((h) => h > 0 && h < full).length, opened.heights.join(" ")).toBeGreaterThan(3);
+  const closed = await press();
+  expect(closed, "told to the keyboard and the screen reader at once").toMatchObject({ said: "false", hidden: true });
+  expect(closed.heights.filter((h) => h > 0 && h < full).length, closed.heights.join(" ")).toBeGreaterThan(3);
+  expect(closed.heights.at(-1)).toBe(0);
+  // Pressed three times before the first has finished: the last press is what counts, and nothing is left over.
+  await page.evaluate(() => { for (let i = 0; i < 3; i++) (document.querySelector("#fdxHistoryBtn") as HTMLElement).click(); });
+  await expect(page.locator("#fdxHistory")).toBeVisible();
+  await expect.poll(() => page.locator("#fdxHistory").evaluate((el) => [el.getAttribute("style") ?? "", (el as HTMLElement).inert, el.getAnimations().length])).toEqual(["", false, 0]);
+  await page.context().close();
+});
+
+test("a removed meal draws back, the others close the gap, and nothing of it stays", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await signUpMember(page, freshMember("motion"));
+  for (const [time, what] of [["08:00", "Porridge"], ["12:30", "Lentil soup"], ["19:00", "Rice and greens"]]) {
+    const sent = await sendAs(page, "POST", "/api/v1/members/me/food-diary", { entry_date: await page.evaluate(() => new Date().toLocaleDateString("en-CA")), meal_time: time, description: what, feelings: [], notes: "" });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+  }
+  await open(page, "/app/food-diary");
+  const meals = page.getByTestId("diary-meals").locator(".fdx-meal:not([data-leaving])");
+  await expect(meals).toHaveCount(3);
+  await page.evaluate(() => {
+    const seen = { copies: 0, moved: 0 };
+    Object.assign(window, { seen });
+    const look = () => {
+      const list = document.querySelector("[data-testid=diary-meals]")!;
+      seen.copies = Math.max(seen.copies, list.querySelectorAll("[data-leaving]").length);
+      const last = list.querySelector(".fdx-meal:not([data-leaving]):last-of-type, .fdx-meal:nth-of-type(2)");
+      if (last?.getAnimations().length) seen.moved++;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await meals.nth(1).getByRole("button", { name: /Remove/ }).click();
+  await confirmDialog(page);
+  await expect(meals).toHaveCount(2);
+  await expect(page.locator("[data-leaving]")).toHaveCount(0, { timeout: 1500 });
+  const seen = await page.evaluate(() => (window as unknown as { seen: { copies: number; moved: number } }).seen);
+  expect(seen.copies).toBe(1);
+  expect(seen.moved, "the meal below moved up rather than jumping").toBeGreaterThan(2);
+  await page.context().close();
+});
 
 test("a health value is never shown as anything but itself", async ({ browser }) => {
   const page = await as(browser, "member");

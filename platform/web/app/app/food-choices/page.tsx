@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fold } from "@/components/motion";
 import { useToast } from "@/components/member/member-chrome";
 import {
   getFoodChecklist, getFoodChecklistCatalog, saveFoodChecklist,
@@ -283,7 +284,7 @@ export default function FoodChoicesPage() {
             <button className="fc-tier-info" id="fcTierInfoBtn" type="button" aria-expanded={tierInfoOpen}
               aria-controls="fcTierInfoPanel" aria-label="What the tiers mean" onClick={() => setTierInfoOpen((open) => !open)}>i</button>
           </h2>
-          <div className="fc-tier-panel" id="fcTierInfoPanel" hidden={!tierInfoOpen}>{category?.tier_info ?? ""}</div>
+          <Fold className="fc-tier-panel" id="fcTierInfoPanel" open={tierInfoOpen}>{category?.tier_info ?? ""}</Fold>
           <div className="fc-info-box" id="fcInfoBox">
             <p id="fcInfoText">{category?.info ?? ""}</p>
             <button className={`fc-info-cta${gotit ? " done" : ""}`} id="fcGotIt" type="button" onClick={toggleGotIt}>

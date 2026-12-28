@@ -13,8 +13,8 @@ export function Drawer({ eyebrow, title, desc, children, foot, onClose }: {
   const id = useId();
   const panel = useRef<HTMLElement>(null);
   const scrim = useRef<HTMLDivElement>(null);
-  useExitGhost(scrim);
-  useExitGhost(panel, "translateX(20px)");
+  useExitGhost(scrim, undefined, 240);
+  useExitGhost(panel, "translateX(100%)", 240);
   // Escape, the focus trap, the scroll lock and returning focus to whatever
   // opened the drawer. Escape alone used to be all of it, so Tab out of an
   // open editor landed on Unpublish in the row behind the scrim.

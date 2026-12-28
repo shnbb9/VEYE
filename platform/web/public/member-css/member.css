@@ -113,6 +113,10 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 .cmsg__reply p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: #3C4A30; white-space: pre-wrap; }
 
 /* Contact Us card: a reply is waiting to be read. */
+/* The card was 116px whatever was on it: with "1 reply from Veye" the icon touched
+   the top and the badge hung out of the bottom (owner, 28 Dec 2026). It grows, and
+   its neighbour with it. */
+.mini-card { height: auto; min-height: 116px; padding-block: 12px; }
 .mini-card-flag {
   margin-top: 6px; display: inline-block; padding: 3px 10px; border-radius: 999px;
   background: #446514; color: #fff; font: 600 12px 'Teachers', sans-serif;
@@ -416,11 +420,8 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 .hn-value { animation: fdxArrive .2s ease; }
 .btn-primary, .btn-ghost, .consent__choice, .settings-save, .settings-outline { transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, transform .12s ease; }
 .btn-primary:active, .btn-ghost:active, .consent__choice:active, .settings-save:active, .settings-outline:active { transform: translateY(1px); }
-.choice__panel { transition: opacity .18s ease, transform .18s ease, display .18s allow-discrete; }
-.choice__panel[hidden] { opacity: 0; transform: translateY(-4px); }
-@starting-style { .choice__panel:not([hidden]) { opacity: 0; transform: translateY(-4px); } }
-.choice__history[open] > ul, .consent__details[open] > div { animation: fdxArrive .18s ease; }
-.settings-session-list li { animation: fdxArrive .18s ease; }
+/* Words for somebody who may not be safe, and errors, are there at once (owner, 26 Dec 2026). */
+.msg-row.is-safety { animation: none; }
 
 /* ---- Settings: the two privacy choices (25 Nov 2026) ----------------------- */
 .settings-card--choices { grid-column: 1 / -1; }
@@ -458,15 +459,13 @@ button.mini-card:hover { box-shadow: 0 8px 20px rgba(56,76,12,.10); }
 @keyframes fdxWait { to { opacity: 1; } }
 .fdx-loaderr { margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: #FBEDEA; color: #8A2E26; font-size: 14px; }
 .fdx-loaderr p { margin: 0 0 12px; }
-.fdx-meal { transition: border-color .16s ease, background .16s ease; animation: fdxArrive .18s ease; }
+.fdx-meal { transition: border-color .16s ease, background .16s ease; }   /* comes and goes with useListMotion */
 .fdx-meal.is-editing { border-color: #8DC412; background: #F8FBEF; }
 .fdx-empty:not([hidden]) { animation: fdxArrive .18s ease; }
 @keyframes fdxArrive { from { opacity: 0; transform: translateY(4px); } }
 .fdx-meal-btn:disabled, .fdx-action:disabled { opacity: .55; cursor: progress; }
 .fdx-target { margin: 14px 0 -8px; font-size: 12.5px; }
-.fdx-history { transition: opacity .18s ease, transform .18s ease, display .18s allow-discrete; }
-.fdx-history[hidden] { display: none; opacity: 0; transform: translateY(-4px); }
-@starting-style { .fdx-history:not([hidden]) { opacity: 0; transform: translateY(-4px); } }
+.fdx-history[hidden] { display: none; }   /* opens and closes as a Fold (components/motion.tsx) */
 .fdx-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .fdx-history .fdx-history-head h3 { margin: 0; }
 .fdx-views { display: inline-flex; padding: 3px; border-radius: 999px; background: #F1F3E8; }
@@ -751,7 +750,7 @@ a.progress-hero__guide { line-height: normal; }
   .sidebar-logo { padding: 20px 24px; }
   .sidebar-logo-img { max-width: none; height: 30px; width: auto; }
   .nav-scrim { display: block; position: fixed; inset: 0; z-index: 200; border: 0; padding: 0;
-    background: rgba(23, 31, 12, .38); cursor: pointer; }
+    background: rgba(23, 31, 12, .38); cursor: pointer; animation: fdxTurn .2s ease; }
   .main > .topbar { justify-content: space-between; }
   .nav-toggle { display: flex; flex: none; width: 42px; height: 42px; background: #fff; color: #446514;
     box-shadow: 0 2px 10px rgba(46, 74, 26, .08); }
@@ -759,6 +758,7 @@ a.progress-hero__guide { line-height: normal; }
 }
 @media (max-width: 600px) and (prefers-reduced-motion: reduce) {
   .sidebar, .app.is-nav-open .sidebar { transition: none; }
+  .nav-scrim { animation: none; }
 }
 
 /* - Settings: the arrow after "Sign out everywhere else" and "Email me a change
@@ -879,3 +879,8 @@ a.progress-hero__guide { line-height: normal; }
   .fdx-date-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
   .fdx-day-head .fdx-date-nav { display: none; }
 }
+
+/* Links and the "i" drawn 15 to 22px tall: they look the same, a finger gets 40 (28 Dec 2026). */
+.tracker-section__link, .progress-hero__guide, .fit-rec__alt, .info-i { position: relative; }
+.tracker-section__link::after, .progress-hero__guide::after, .fit-rec__alt::after { content: ""; position: absolute; inset: -12px -4px; }
+.info-i::after { content: ""; position: absolute; inset: -9px; }

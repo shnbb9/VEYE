@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fold, useListMotion } from "@/components/motion";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -152,6 +153,8 @@ function FoodDiary() {
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const open = useRef(date);
   const body = useRef<HTMLDivElement>(null);
+  const mealList = useRef<HTMLDivElement>(null);
+  useListMotion(mealList);
   const dayTitle = useRef<HTMLHeadingElement>(null);
   const [hold, setHold] = useState(0);      // the day's height, kept while the next one loads
   const memberId = useSession().member?.id;
@@ -568,7 +571,7 @@ function FoodDiary() {
             <p>Nothing logged for this day yet.</p>
           </div>
 
-          <div className="fdx-meals" id="fdxMeals" data-testid="diary-meals">
+          <div className="fdx-meals" id="fdxMeals" data-testid="diary-meals" ref={mealList}>
             {meals.map((meal, i) => (
               <article className={`fdx-meal${editing === meal.id ? " is-editing" : ""}`} key={meal.id}>
                 <div className="fdx-meal-top">
@@ -602,12 +605,12 @@ function FoodDiary() {
           </div>
           <p className="fdx-savednote" id="fdxSavedNote" role="status" hidden={!savedNote}>Day saved.</p>
 
-          <div className="fdx-feedback-out" id="fdxFeedbackOut" hidden={feedback === null}>
+          <Fold className="fdx-feedback-out" id="fdxFeedbackOut" open={feedback !== null}>
             <p id="fdxFeedbackText">{feedback}</p>
             <p className="fdx-macro-note">Prototype-generated feedback &mdash; based on fixed rules over your saved entries, not a live AI service.</p>
-          </div>
+          </Fold>
 
-          <div className="fdx-history" id="fdxHistory" hidden={!history.open}>
+          <Fold className="fdx-history" id="fdxHistory" open={history.open}>
             <div className="fdx-history-head">
               <h3>History</h3>
               <div className="fdx-views" role="group" aria-label="Show history as">
@@ -642,7 +645,7 @@ function FoodDiary() {
               <p className="fdx-macro-note">Saved in the previous table format and kept exactly as written.</p>
               <div className="fdx-legacy-table" id="fdxLegacyRows" />
             </div>
-          </div>
+          </Fold>
         </section>
       </div>
       {viewing?.photo_version && <PhotoViewer meal={viewing} version={viewing.photo_version} onClose={() => setViewing(null)} />}
@@ -666,7 +669,7 @@ function PhotoViewer({ meal, version, onClose }: { meal: Meal; version: string; 
   const card = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   useModalDialog(true, card, onClose, "[data-photo-close]");
-  useExitGhost(overlay);
+  useExitGhost(overlay, "shrink");
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className={dialog.overlay} ref={overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>

@@ -158,7 +158,7 @@
 }
 
 @keyframes veil { from { opacity: 0; } }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { .overlay, .card { animation: none; } }
 
 @media (max-width: 480px) {

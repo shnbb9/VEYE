@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { myConsolePhotoUrl } from "@/lib/admin-console-api";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { prefersReducedMotion } from "@/lib/member-format";
 import { ask } from "@/components/confirm-dialog";
 import { forgetUnsavedChanges, hasUnsavedChanges } from "@/lib/unsaved";
 import { ScreenStyles } from "@/components/screen-styles";
@@ -115,7 +116,7 @@ const ADMIN_FONTS = "https://fonts.googleapis.com/css2?family=Kumbh+Sans:wght@30
 // The dark sheet is generated from the console's own (theme/build.mjs), which
 // stay byte-identical to the console prototype's; it applies only under
 // html[data-theme="dark"].
-const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=2"];
+const ADMIN_SHEETS = [...[...ADMIN_CSS, "admin-app"].map((name) => `/admin-css/${name}.css`), "/theme/admin-dark.css?v=3"];
 
 function Opening() {
   return <ConsoleSkeleton />;
@@ -251,13 +252,42 @@ export function PageHead({ title, desc, crumbs, actions }: { title: string; desc
  *  selector was missing, which left every sectioned screen on a phone with no
  *  way between its sections (found mirroring the console into the prototype,
  *  15 Nov 2026). */
+/* The underline travels from the tab that was open to the one that is, also when
+   the two are different pages. The tab itself is marked at once; the travelling
+   line is only drawn over it, and is gone when it arrives. */
+let lastInk: { tabs: string; left: number; top: number; width: number } | null = null;
+function useTravellingInk(bar: RefObject<HTMLElement | null>, active: string) {
+  useLayoutEffect(() => {
+    const nav = bar.current, tab = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !tab || !tab.offsetWidth) return;
+    const tabs = [...nav.querySelectorAll("a")].map((a) => a.getAttribute("href")).join("|");
+    const from = lastInk?.tabs === tabs ? lastInk : null, to = { tabs, left: tab.offsetLeft, top: tab.offsetTop, width: tab.offsetWidth };
+    lastInk = to;
+    if (!from || from.left === to.left || from.top !== to.top || prefersReducedMotion() || typeof nav.animate !== "function") return;
+    const ink = document.createElement("span");
+    ink.className = "subnav__ink";
+    ink.setAttribute("aria-hidden", "true");
+    ink.style.top = `${tab.offsetTop + tab.offsetHeight - 2}px`;
+    nav.append(ink);
+    nav.classList.add("has-ink");
+    const end = () => { ink.remove(); if (!nav.querySelector(".subnav__ink")) nav.classList.remove("has-ink"); };
+    const move = ink.animate([{ transform: `translateX(${from.left}px)`, width: `${from.width}px` }, { transform: `translateX(${to.left}px)`, width: `${to.width}px` }],
+      { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both" });
+    move.onfinish = move.oncancel = end;
+    const late = window.setTimeout(end, 500);
+    return () => { window.clearTimeout(late); end(); };
+  }, [bar, active]);
+}
+
 export function Subnav({ items, active }: { items: readonly { key: string; label: string; href: string; count?: number }[]; active: string }) {
   const router = useRouter();
   const pickerId = useId();
   const current = items.find((item) => item.key === active);
+  const bar = useRef<HTMLElement>(null);
+  useTravellingInk(bar, active);
   return (
     <>
-      <nav className="subnav" aria-label="Section">
+      <nav className="subnav" aria-label="Section" ref={bar}>
         {items.map((item) => (
           <Link key={item.key} className={`subnav__btn${item.key === active ? " is-active" : ""}`} href={item.href} aria-current={item.key === active ? "page" : undefined}>
             {item.label}{item.count != null && item.count > 0 && <span className="subnav__count">{item.count}</span>}

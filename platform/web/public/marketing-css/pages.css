@@ -362,3 +362,18 @@ body.site { position: relative; overflow-x: clip; }
 
 /* "Ask a Question" is at least 40px tall to tap (owner, 24 Dec 2026); it looks the same. */
 .help__more { min-height: 44px; }
+
+/* Between a phone and the width of its column the text of Terms and Privacy,
+   and About's headline, ran to both edges of the screen (screen sweep, 28 Dec
+   2026). Privacy's heading starts where its text does. */
+@media (max-width: 760px) {
+  .terms { padding-left: 20px; padding-right: 20px; }
+  .privacy-head { padding: 0 20px; }
+  .terms p, .terms h2, .terms li { overflow-wrap: break-word; }
+}
+@media (max-width: 1270px) {
+  .container--about { padding-left: 20px; padding-right: 20px; }
+  .about-intro__img { margin-left: -20px; width: calc(100% + 20px); }
+}
+/* One column: the photograph is as wide as the screen, as it was. */
+@media (max-width: 1024px) { .about-intro__img { margin-left: -20px; width: calc(100% + 40px); } }

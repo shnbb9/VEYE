@@ -603,8 +603,8 @@
 @keyframes veye-row-in { from { opacity: 0; } }
 .loading-row { opacity: 0; animation: veye-wait-in 160ms ease 140ms forwards; }
 @keyframes veye-wait-in { to { opacity: 1; } }
-.errorbar { animation: veye-msg-in 160ms var(--ease-out); }
-.disclose[open] > :not(summary) { animation: veye-row-in 160ms ease; }
+/* An error is there at once, without moving (owner, 26 Dec 2026). */
+/* .disclose opens with every other <details>: app/globals.css. */
 
 /* =========================================================================
    REDUCED MOTION

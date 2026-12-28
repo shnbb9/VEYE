@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Fold } from "@/components/motion";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   getProgressScales, type BloodCalculationKey, type BloodMarkersHistory, type BodyCompositionHistory, type HealthAssessmentHistory,
@@ -159,11 +160,11 @@ function Card({ testid, name, color, headline, chip, change, children, href, act
         <Link className="tracker-btn tracker-btn--main" href={href}>{action}<span className="sr-only"> {name}</span></Link>
       </div>
       {table && (
-        <div id={id} hidden={!open} className="tracker-table">
+        <Fold id={id} open={open} className="tracker-table">
           <table><caption className="sr-only">{table.caption}</caption>
             <thead><tr>{table.heads.map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => j === 0 ? <th scope="row" key={j}>{c}</th> : <td key={j}>{c}</td>)}</tr>)}</tbody></table>
-        </div>
+        </Fold>
       )}
     </article>
   );

@@ -72,6 +72,8 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
   let origin = { x: 0, y: 0 }, W = 0, H = 0, scale = 1;
   let frame = 0, last = 0, time = 0, touched = 0, looked = 0, ticks = 0, stopped = false;
   const goneHome = new Map<Snowbank, { at: number; size: number; back: number }>();
+  const alongFoot = new Set<HTMLElement>(); // the pictures the snow lies under rather than on
+  let chasing = 0; // the frame that keeps the snow on its cards while the page is changing shape
   const hand = { x: -999, y: -999, vx: 0, vy: 0, t: 0, on: false };
 
   const now = () => win.performance.now();
@@ -162,11 +164,12 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     const fresh = readPage(doc, view.place);
     if (!fresh || !layer) return;
     parts = fresh;
-    W = win.innerWidth; H = win.innerHeight; scale = Math.min(2, win.devicePixelRatio || 1);
+    const sharpness = scale;
+    measure();
+    if (scale !== sharpness) for (const bank of banks) bank.touch(); // zoomed: drawn again at the new sharpness
     looked = now();
     findOrigin();
     findField();
-    if (sky && (sky.width !== Math.round(W * scale) || sky.height !== Math.round(H * scale))) { sky.width = Math.round(W * scale); sky.height = Math.round(H * scale); }
     solid = parts.solid.map((el) => onPage(boxOf(el))).filter((b) => b.w > 0 && b.h > 0);
     words = [
       ...parts.words.map((el) => onPage(wordsOf(el))),
@@ -178,6 +181,52 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     for (const scene of scenes) scene.fit(scale);
     laidOn = ledgeShape();
   }
+  function measure() {
+    W = win.innerWidth; H = win.innerHeight; scale = Math.min(2, win.devicePixelRatio || 1);
+    if (sky && (sky.width !== Math.round(W * scale) || sky.height !== Math.round(H * scale))) { sky.width = Math.round(W * scale); sky.height = Math.round(H * scale); }
+  }
+
+  /* While the page changes shape (a window being dragged, a menu opening, a card
+     lifting) the snow rides its card in every frame, and loose snow shakes off.
+     Waiting for the page to stop first left it hanging in mid-air for as long as
+     the change lasted (28 Dec 2026: 99 of 103 frames of a drag). Positions only;
+     look() lays it properly a few times a second meanwhile, and once at the end. */
+  let calm = 0;
+  function ride() {
+    if (!parts || !layer) return;
+    findOrigin();
+    for (const bank of banks) {
+      const at = onPage(boxOf(bank.el)), y = alongFoot.has(bank.el) ? at.y + at.h : at.y;
+      const moved = Math.abs(at.x - bank.x) + Math.abs(y - bank.y) + Math.abs(at.w - bank.w) > 3;
+      bank.canvas.style.visibility = at.w > 120 && at.h > 34 ? "" : "hidden";
+      bank.pin(at.x, y, at.w);
+      if (moved && !still() && Math.random() < 0.12) puff(origin.x + at.x + Math.random() * at.w, origin.y + y, 1, 0, 14, 22);
+    }
+  }
+  function chase() {
+    calm = 0;
+    if (chasing || stopped || choice.hidden || !layer) return;
+    let shape = ledgeShape();
+    const next = () => {
+      chasing = 0;
+      if (stopped || !layer) return;
+      const is = ledgeShape();
+      calm = is === shape ? calm + 1 : 0;
+      shape = is;
+      if (calm < 12) {
+        measure();
+        ride();
+        findField();
+        placeLights();
+        placeBranches();
+        paint(true);
+        chasing = win.requestAnimationFrame(next);
+      } else { look(); paint(true); clearTheSwitch(); } // it has stopped: laid for good, and the snowman may come back
+    };
+    chasing = win.requestAnimationFrame(next);
+  }
+  undo.push(() => { if (chasing) win.cancelAnimationFrame(chasing); chasing = 0; });
+
   function findField() {
     const area = boxOf(parts!.field), top = parts!.header ? boxOf(parts!.header) : null;
     const y = Math.max(0, area.y, top ? top.y + top.h : 0), x = Math.max(0, area.x);
@@ -197,6 +246,8 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
         layer!.append(bank.canvas);
       }
       const b = onPage(boxOf(el));
+      if (foot) alongFoot.add(el);
+      bank.canvas.style.visibility = "";
       bank.place(b.x, foot ? b.y + b.h : b.y, b.w, depth, still());
       kept.push(bank);
     });
@@ -205,19 +256,19 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     inside.banks = banks;
     if (view.look === "garden") { // a sprig on one card, not on all of them
       for (const bank of banks) bank.canvas.style.display = goneHome.has(bank) || bank === banks[0] && ![...goneHome.keys()].some((b) => banks.includes(b)) ? "" : "none";
-    } else settleIn();
+    } else { seeHomeless(); if (!chasing) settleIn(); }
     if (oneCard) for (const bank of banks) bank.canvas.style.display = bank.stacks.length ? "" : "none";
   }
 
   /* The snowman stands only where he covers nothing: his own spot if it is
      free, otherwise the first free one, a little smaller if he must be. */
-  function room(bank: Snowbank, at: number, size: number, overlap = 0): boolean {
+  function room(bank: Snowbank, at: number, size: number, overlap = 0, self?: Stack): boolean {
     if (at < 16 || at > bank.w - 16) return false;
     const box = { x: bank.x + at - 21 * size, y: bank.y - 62 * size, w: 42 * size, h: 58 * size - 1 };
     if (box.x < field.x - origin.x || box.x + box.w > field.x - origin.x + field.w || (bank.y - 62 * size < startOfPage())) return false;
     const own = (b: Box) => Math.abs(b.x - bank.x) < 1 && Math.abs(b.y - bank.y) < 1;
     const hit = (b: Box, spare: number) => box.x < b.x + b.w && box.x + box.w > b.x && box.y + spare < b.y + b.h && box.y + box.h > b.y + 1;
-    return !solid.some((b) => !own(b) && hit(b, overlap)) && !words.some((b) => hit(b, 0)) && !bank.stacks.some((s) => Math.abs(s.at - at) < 24 * (s.size + size) * 0.75);
+    return !solid.some((b) => !own(b) && hit(b, overlap)) && !words.some((b) => hit(b, 0)) && !bank.stacks.some((s) => s !== self && Math.abs(s.at - at) < 24 * (s.size + size) * 0.75);
   }
   /** Where the page begins under its bar, when it is scrolled to the top. */
   const startOfPage = () => {
@@ -225,6 +276,16 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     const next = parts?.header?.nextElementSibling;
     return next ? boxOf(next).y - origin.y : 0;
   };
+  /** The card under a snowman became too narrow, or something moved to where he
+   *  stands: he leaves, and settleIn() finds him a new place once the page rests. */
+  function seeHomeless() {
+    for (const bank of banks) for (const one of [...bank.stacks]) {
+      if (one.falling || (one.resident ? room(bank, one.at, one.size, 0, one) : one.at <= bank.w - 16)) continue;
+      bank.stacks.splice(bank.stacks.indexOf(one), 1);
+      if (one.resident) { bank.trees = []; const home = goneHome.get(bank); if (home) home.back = Math.max(time, 0.001); }
+      bank.touch();
+    }
+  }
   function settleIn() {
     if (view.look === "garden") return;
     const big = fullSize(), waiting = [...goneHome].filter(([bank, home]) => banks.includes(bank) && !bank.stacks.some((s) => s.resident) && home.back <= time);
@@ -238,7 +299,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
       const spot = tries.find(([one, at, size]) => room(one, at, size));
       if (!spot) continue;
       const [on, at, size] = spot, man = newStack(at, size, 3, true);
-      if (home.back > 0) man.grow = 0;
+      if (home.back > 0 && !still()) man.grow = 0;
       on.stacks.push(man);
       if (on !== bank) { goneHome.delete(bank); goneHome.set(on, { ...home, at: -1 }); }
       if (view.look === "day") on.trees = [[-46, 50], [-74, 36]].map(([away, height]) => ({ at: at + away * size, height: height * size })).filter((t) => t.at > 20 && room(on, t.at, t.height / 62));
@@ -409,7 +470,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
 
   /* ---- drawing ---- */
 
-  function paint() {
+  function paint(all = false) {
     if (!layer || choice.hidden) return;
     findOrigin();
     const showing = (y: number, h: number) => y + h > field.y - 20 && y < H + 20;
@@ -422,7 +483,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
       branch.draw(scale, boxes.map((b) => ({ ...b, x: b.x - at.x, y: b.y - at.y })));
     }
     for (const scene of scenes) scene.draw(time);
-    if (wireInk && lights.length && (still() || ticks % 2 === 0)) drawLights(wireInk);
+    if (wireInk && lights.length && (all || still() || ticks % 2 === 0)) drawLights(wireInk);
     if (sky && air) drawSky(air);
   }
   function drawSky(c: Ink) {
@@ -678,8 +739,17 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
       win.addEventListener(name, act, opts);
       undo.push(() => win.removeEventListener(name, act, opts));
     };
-    let soon = 0;
-    const lookSoon = (wait = 120) => { win.clearTimeout(soon); soon = win.setTimeout(() => { if (stopped) return; look(); if (still() || !frame) paint(); clearTheSwitch(); }, wait); };
+    let soon = 0, due = 0;
+    // Asked again while one is waiting, the sooner of the two stands: a stream of
+    // changes is laid as it goes, not once after it has ended.
+    const lookSoon = (wait = 120) => {
+      chase();
+      const at = now() + wait;
+      if (soon && due <= at) return;
+      win.clearTimeout(soon);
+      due = at;
+      soon = win.setTimeout(() => { soon = 0; if (stopped) return; look(); if (still() || !frame) paint(); clearTheSwitch(); }, wait);
+    };
     undo.push(() => win.clearTimeout(soon));
     if (full) {
       on("pointermove", move, { passive: false });
@@ -704,15 +774,22 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
       quietened = win.setTimeout(clearTheSwitch, 160);
     }, { capture: true, passive: true });
     undo.push(() => { win.clearTimeout(quietened); root.classList.remove("ws-tucked"); });
-    on("resize", () => lookSoon(60));
+    on("resize", () => lookSoon(110));
     on("load", () => lookSoon(0));
     const seen = () => { if (doc.hidden) rest(); else wake(); };
     doc.addEventListener("visibilitychange", seen);
     // Cards fade and slide in when a page opens, and lift a little under the pointer.
-    const settled = () => lookSoon(40);
-    for (const name of ["animationend", "transitionend"]) doc.addEventListener(name, settled, true);
-    undo.push(() => { doc.removeEventListener("visibilitychange", seen); for (const name of ["animationend", "transitionend"]) doc.removeEventListener(name, settled, true); });
-    const ours = (node: Node | null): boolean => !!node && node.nodeType === 1 && (node as Element).closest(".ws") !== null;
+    const ours = (node: Node | null): boolean => !!node && node.nodeType === 1 && (node as Element).closest(".ws, .ws-layer") !== null;
+    const settled = (event: Event) => { if (!ours(event.target as Node)) lookSoon(40); };
+    const setOff = (event: Event) => { if (!ours(event.target as Node)) chase(); };
+    const ENDS = ["animationend", "transitionend"], STARTS = ["animationstart", "transitionrun"];
+    for (const name of ENDS) doc.addEventListener(name, settled, true);
+    for (const name of STARTS) doc.addEventListener(name, setOff, true);
+    undo.push(() => {
+      doc.removeEventListener("visibilitychange", seen);
+      for (const name of ENDS) doc.removeEventListener(name, settled, true);
+      for (const name of STARTS) doc.removeEventListener(name, setOff, true);
+    });
     const changes = new win.MutationObserver((list) => {
       if (list.every((m) => ours(m.target) || (m.addedNodes.length + m.removedNodes.length > 0 && [...m.addedNodes, ...m.removedNodes].every((n) => ours(n) || (n.nodeType === 1 && (n as Element).classList.contains("ws")))))) return;
       if (!layer) { if (build()) start(); return; }
@@ -721,7 +798,7 @@ export function runSeason(win: Win, path: string, view: SeasonView, options: Sea
     changes.observe(doc.body, { childList: true, subtree: true });
     undo.push(() => changes.disconnect());
     if (win.ResizeObserver) {
-      const sizes = new win.ResizeObserver(() => lookSoon());
+      const sizes = new win.ResizeObserver(() => { ride(); lookSoon(); }); // before this frame is drawn
       for (const el of [doc.body, doc.querySelector(".content"), doc.querySelector(".public-site"), doc.querySelector("#main-content")]) if (el) sizes.observe(el);
       undo.push(() => sizes.disconnect());
     }

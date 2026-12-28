@@ -45,7 +45,7 @@
 .yes:focus-visible, .no:focus-visible { outline: 3px solid #8dc412; outline-offset: 2px; }
 
 @keyframes veil { from { opacity: 0; } }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
 
 @media (max-width: 480px) {
   .card { padding: 22px 18px 18px; }

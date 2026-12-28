@@ -201,3 +201,17 @@ button.kpi--button[aria-pressed="true"] { border-color: var(--green-deep, #44651
     position: sticky; right: 0; z-index: 2;
   }
 }
+
+/* Below 900px a row of these is a card (.table--stack, screens.css). Pinning is
+   for a table that scrolls sideways: two pinned buttons covered a phone's row,
+   and one squeezed column made it 350px tall (screen sweep, 28 Dec 2026). */
+@media (max-width: 900px) {
+  .table.table--stack tbody td:last-child:has(.btn, a) { position: static; box-shadow: none; }
+  .table.table--stack tbody td, .table.table--stack tbody td:first-child, .table.table--stack tbody td:last-child { padding: 5px 0; border-bottom: 0; }
+  .table--stack td > * { min-width: 0; }
+  .table--stack td:empty { display: none; }
+  .table--stack td.t-nowrap { white-space: normal; }
+  .table--stack td[data-label="Action"] { display: flex; flex-wrap: wrap; gap: 8px; }
+  .table--stack td[data-label="Action"] .row { justify-content: flex-start !important; flex-wrap: wrap; }
+}
+@media (max-width: 640px) { .table--stack tr { margin-inline: 0; } }

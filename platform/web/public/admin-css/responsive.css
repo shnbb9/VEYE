@@ -109,6 +109,7 @@
   .app.is-rail-open .rail { transform: none; }
   .app.is-rail-open::after {
     content: ""; position: fixed; inset: 0; background: rgba(46,61,20,.3); z-index: 99;
+    animation: fade-in var(--t-base) var(--ease);
   }
   .rail__brand { padding: var(--s-5); justify-content: flex-start; }
   .rail__brand img { width: 108px; object-fit: fill; }

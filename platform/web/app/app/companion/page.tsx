@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Fold } from "@/components/motion";
 import { ask } from "@/components/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -655,14 +656,14 @@ function BotRow({ row, content, typed, safety = false, withoutHealth = false, ac
             <button type="button" className="msg-action msg-sources__toggle" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((open) => !open)}>
               Sources · {sources.length}
             </button>
-            {sourcesOpen && (
+            <Fold open={sourcesOpen}>
               <ul className="msg-sources__list">
                 {sources.map((source) => (
                   // The version and the retrieval score are the console's business; the member reads the title.
                   <li key={source.chunk_id}>{source.title}</li>
                 ))}
               </ul>
-            )}
+            </Fold>
           </div>
         )}
         {row && (
@@ -676,11 +677,11 @@ function BotRow({ row, content, typed, safety = false, withoutHealth = false, ac
               </span>
             </div>
             {onRate && (
-              <div className="msg-feedback" hidden={!feedbackOpen}>
+              <Fold className="msg-feedback" open={feedbackOpen}>
                 {["Not relevant", "Incorrect", "Other"].map((reason) => (
                   <button key={reason} type="button" onClick={() => { setFeedbackOpen(false); onRate("not_helpful", reason); }}>{reason}</button>
                 ))}
-              </div>
+              </Fold>
             )}
             {row.feedback && row.feedback.rating === "not_helpful" && <p className="msg-note">Feedback noted{row.feedback.reason ? `: ${row.feedback.reason}` : ""}.</p>}
           </>

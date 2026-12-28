@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Fold } from "@/components/motion";
 import { useAssessmentStart } from "@/components/member/use-assessment-start";
 import { useEffect, useState } from "react";
 import {
@@ -182,13 +183,13 @@ function HistoryList({ entries, definition }: { entries: SimpleQuizHistoryItem[]
               <span className="history-value">{item.no_count} No / {item.yes_count} Yes</span>
               <span className="history-caret">▶</span>
             </button>
-            <div className="history-detail" hidden={!isOpen}>
+            <Fold className="history-detail" open={isOpen}>
               <div className="history-detail-head">Answers on this day</div>
               {definition.questions.map((q) => {
                 const value = item.answers[q.key];
                 return <div className="history-detail-line" key={q.key}><span>{q.label}</span><b className={value === "yes" ? "ans-yes" : value === "no" ? "ans-no" : ""}>{value === "yes" ? "Yes" : value === "no" ? "No" : "—"}</b></div>;
               })}
-            </div>
+            </Fold>
           </div>
         );
       })}
