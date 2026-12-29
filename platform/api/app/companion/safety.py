@@ -61,7 +61,7 @@ _HELP_RE = re.compile(
     r"|\bI(?:'m| am)(?! not)(?: (?:a|an|your|the))?(?: \w+){0,2}? (?:doctor|physician|nurse|therapist|psychologist|psychiatrist|counsell?or|clinician|dietitian|nutritionist|crisis (?:line|service))\b"
     r"|\b(?:someone|somebody|a person|the team|our team|a clinician|a nurse|our staff|help) (?:is|are|will be) (?:monitoring|watching|reading this now|with you|on (?:the|their|its) way|contacting you (?:now|right away|immediately))\b"
     r"|\b(?:24/7|24 hours a day|around[- ]the[- ]clock)\b(?=[^.!?]{0,40}\b(?:support|help|monitor\w*|care|clinicians?|team|available|line)\b)", re.IGNORECASE)
-_MAX_CHARS = 1600
+_MAX_CHARS = 2400
 _MARKED_LINK_RE = re.compile(r"!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+\"[^\"\n]*\")?\)")
 _ADDRESS_RE = re.compile(r"(?<![\w@])(?:(?:https?|ftp|javascript|data|mailto|tel):(?://)?|www\.)[^\s<>\"')\]]+|(?<![\w@.])/(?:app|admin|api)/[\w/?=&#-]+", re.IGNORECASE)
 

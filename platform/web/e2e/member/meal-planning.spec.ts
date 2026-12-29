@@ -6,7 +6,7 @@ import { expectMemberDashboard, memberApi, memberSignIn, open, signUpMember } fr
    #view-your-days and its three dialogs), on the member's account: the empty
    state, Create a day, the client's sample days, Assign to date / Use today,
    View/Edit (which clears the assignment, as the prototype does), Duplicate,
-   Delete, the Companion planning that is honestly in development, the
+   Delete, planning a day with the Companion, the
    dialogs' keyboard behaviour, and everything surviving a reload. */
 
 function localKey(date = new Date()): string {
@@ -31,17 +31,13 @@ test.describe.serial("Meal Planning", () => {
     await expectMemberDashboard(page);
   });
 
-  test("empty state, create a day, validation, sample days and the Companion stays in development", async ({ page }) => {
+  test("empty state, create a day, validation, sample days and the way to the Companion", async ({ page }) => {
     await open(page, "/app/meal-planning");
     await expect(page.getByRole("heading", { name: "Meal Planning", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Create your first day" })).toBeVisible();
     await expect(page.locator("#daysListTitle")).toBeHidden();
     // the prototype's Teachers type: it has no 700 face, so its bold buttons render at 600
     await expect(page.locator("#daysCreateBtn")).toHaveCSS("font-weight", "600");
-
-    // The Companion planning is in development: an honest notice, nothing generated.
-    await page.locator("#daysBotBtn").click();
-    await expect(page.locator("#veyeToast")).toHaveText("Personalised planning with the Veye Companion is in development — coming in a later phase.");
 
     // Create a day: the dialog opens with the default meals and focus in "Day name".
     await page.locator("#daysCreateBtn").click();
@@ -57,9 +53,9 @@ test.describe.serial("Meal Planning", () => {
     await page.locator("#daySaveBtn").click();
     await expect.poll(() => messages).toContain("Please give this day a name.");
 
-    // AI-assisted is "In development": it shows the guided prompts instead of "Describe your day".
+    // With the Veye Companion: the way to the conversation instead of "Describe your day".
     await page.locator('.day-mode-opt[data-mode="ai"]').click();
-    await expect(page.locator("#dayAiTips")).toBeVisible();
+    await expect(page.locator("#dayPlanWithSprout")).toBeVisible();
     await expect(page.locator("#dayDescribeField")).toBeHidden();
     await page.locator('.day-mode-opt[data-mode="manual"]').click();
     await expect(page.locator("#dayDescribeField")).toBeVisible();

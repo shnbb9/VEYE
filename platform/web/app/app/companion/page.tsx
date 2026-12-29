@@ -6,14 +6,17 @@ import { ask } from "@/components/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useToast } from "@/components/member/member-chrome";
+import { PlannedDay } from "@/components/member/planned-day";
+import { ReplyText } from "@/components/reply-text";
 import { useSession } from "@/components/session";
-import { EMAIL_UNVERIFIED, getEarlierMessages, hasEarlier as answerHasEarlier, askSprout, clearConversation, getCompanionSession, sendFeedback, type AskResponse, type CompanionSession, type Message, type Source, type SuggestedAction } from "@/lib/companion-api";
+import { EMAIL_UNVERIFIED, getEarlierMessages, hasEarlier as answerHasEarlier, askSprout, clearConversation, getCompanionSession, savePlannedDay, sendFeedback, stopPlanning, type AskResponse, type CompanionSession, type DayPlan, type Message, type Source, type SuggestedAction } from "@/lib/companion-api";
 import { resendVerification } from "@/lib/auth-api";
 import {
   FIRST_TIME_FLOW, PROGRESS_GUIDE_FLOW, answerFlow, askInFlow, getFlowSession, getGuidedOverview, pauseFlow, restartFlow, routeForAction,
   skipFlow, startFlow, type FlowSummary, type GuidedOverview, type Step,
 } from "@/lib/guided-flows-api";
 import { prefersReducedMotion } from "@/lib/member-format";
+import { plainReply } from "@/lib/reply-blocks";
 import { soundsUrgent, URGENT_UNREACHABLE } from "@/lib/urgent";
 import { ApiError, SubmissionKey } from "@/lib/api";
 import { clearDraft, draftKey, readDraft, useDraft } from "@/lib/drafts";
@@ -40,6 +43,9 @@ const OUTCOME_NOTE: Record<string, string> = {
 };
 
 const FLOW_LABEL: Record<string, string> = { [FIRST_TIME_FLOW]: "Introduction to the Veye program", [PROGRESS_GUIDE_FLOW]: "Progress Tracker Guide" };
+
+/** What "Plan with Veye Companion" says for them (Meal Planning opens this page with ?plan=1). */
+const PLAN_A_DAY = "Help me plan a day of meals.";
 
 /** A message the server has stored (local rows carry made-up ids). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -85,6 +91,8 @@ function CompanionView() {
   const [guided, setGuided] = useState<GuidedOverview | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [flowBusy, setFlowBusy] = useState(false);
+  const [plan, setPlan] = useState<DayPlan | null>(null);
+  const [planBusy, setPlanBusy] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   // Sprout opens on the latest 50 messages; older ones load on request, above,
   // without moving what the member is reading.
@@ -123,6 +131,7 @@ function CompanionView() {
     load.then((data) => {
       if (cancelled) return;
       setSession(data);
+      setPlan(data.conversation.plan ?? null);
       // A guide's messages live only in this tab (they are not conversation
       // messages), so a reload put them away mid-guide (human test F4, 26 Dec
       // 2026). The thread kept here comes back only while it still holds every
@@ -164,7 +173,7 @@ function CompanionView() {
       return;
     }
     thread.scrollTop = thread.scrollHeight;
-  }, [rows, thinking]);
+  }, [rows, thinking, plan, speaking]);     // the planned day appears once Sprout has finished typing
 
   async function showEarlier() {
     const oldest = rows.find((row) => !row.pending && UUID.test(row.id));
@@ -209,6 +218,7 @@ function CompanionView() {
   /* ---------------- guided experiences ---------------- */
   function applyStep(next: Step, echo?: string) {
     const additions: Row[] = [];
+    if (next.reply) setPlan(next.reply.plan ?? null);
     if (next.reply) {  // it was not an answer to the step: Sprout answers, and the step waits
       setRows((current) => [...current, { ...memberRow(echo ?? ""), id: next.reply!.member_message_id, guided: false }, replyRow(next.reply!)]);
       setStep(next);
@@ -322,6 +332,7 @@ function CompanionView() {
       setThinking(true);
       try {
         const { reply, step: same } = await askInFlow(step.flow_key, trimmed);
+        setPlan(reply.plan ?? null);
         setRows((current) => [
           ...current.filter((row) => row.id !== optimistic.id),
           { ...optimistic, id: reply.member_message_id, pending: false },
@@ -343,6 +354,7 @@ function CompanionView() {
     try {
       const reply = await askSprout(trimmed, session.conversation.id, sproutKey.current.for(trimmed));
       sproutKey.current.settle();
+      setPlan(reply.plan ?? null);
       setRows((current) => [
         ...current.filter((row) => row.id !== optimistic.id),
         { ...optimistic, id: reply.member_message_id, pending: false },
@@ -356,6 +368,39 @@ function CompanionView() {
       else setError(sendProblem(reason, trimmed, "Sprout could not answer just now."));
       setInput((typed) => typed || trimmed);  // what they wrote is not lost with it
     } finally { setThinking(false); }
+  }
+
+  // "Plan with Veye Companion" in Meal Planning: asked once, when Sprout is ready to answer.
+  const askedToPlan = params.get("plan") !== null;
+  const planAsked = useRef(false);
+  useEffect(() => {
+    if (!askedToPlan || !session || planAsked.current) return;
+    planAsked.current = true;
+    router.replace("/app/companion");
+    if (!plan) void send(PLAN_A_DAY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the conversation has loaded
+  }, [askedToPlan, session !== null]);
+
+  async function savePlan() {
+    if (!session || planBusy) return;
+    setPlanBusy(true); setError("");
+    try {
+      await savePlannedDay(session.conversation.id);
+      setPlan(null);
+      setRows((current) => [...current, sproutRow("Saved. It is in Meal Planning now, where you can rename it, change it or put it on a date.",
+        { actions: [{ type: "OPEN_MEAL_PLANNING", target: null, label: "Open Meal Planning" }] })]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The day could not be saved. Please try again.");
+    } finally { setPlanBusy(false); }
+  }
+
+  async function stopPlan() {
+    if (!session || planBusy) return;
+    if (plan?.can_save && !(await ask({ title: "Stop planning this day?", text: "The day you have put together so far is not kept.", confirm: "Stop planning", cancel: "Keep going" }))) return;
+    setPlanBusy(true);
+    try { await stopPlanning(session.conversation.id); setPlan(null); }
+    catch { toast.flash("Could not stop planning"); }
+    finally { setPlanBusy(false); }
   }
 
   function submit(event: FormEvent) {
@@ -375,6 +420,7 @@ function CompanionView() {
     try {
       const conversation = await clearConversation();
       setRows([]);
+      setPlan(null);
       setEarlier({ more: false, busy: false, error: "" });
       setSession((current) => current ? { ...current, conversation, welcome: current.welcome } : current);
     } catch { toast.flash("Could not clear the conversation"); }
@@ -389,7 +435,7 @@ function CompanionView() {
   }
 
   function copy(text: string) {
-    navigator.clipboard?.writeText(text).then(() => toast.flash("Message copied")).catch(() => toast.flash("Copy is not available"));
+    navigator.clipboard?.writeText(plainReply(text)).then(() => toast.flash("Message copied")).catch(() => toast.flash("Copy is not available"));
   }
 
   async function sendLinkAgain() {
@@ -496,6 +542,7 @@ function CompanionView() {
                         withoutHealth={healthNoteAt[index]}
                         actions={offered(row, guided)} busy={flowBusy} onAct={act}
                         onRate={row.guided ? undefined : (rating, reason) => void rate(row, rating, reason)} onCopy={copy} />)}
+            {plan && plan.meals.length > 0 && !thinking && !speaking && <PlannedDay plan={plan} busy={planBusy} onSave={() => void savePlan()} onStop={() => void stopPlan()} />}
             {thinking && (
               <div className="msg-row bot msg-typing" id="typingIndicator">
                 <div className="msg-avatar">🌿</div>
@@ -548,6 +595,7 @@ function CompanionView() {
               <div className="chat-add-menu" role="menu" hidden={!menuOpen}>
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void openFlow(PROGRESS_GUIDE_FLOW, "start"); }}>Progress Tracker Guide</button>
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void openFlow(FIRST_TIME_FLOW, "start"); }}>{FLOW_LABEL[FIRST_TIME_FLOW]}</button>
+                <button type="button" role="menuitem" disabled={thinking} onClick={() => { setMenuOpen(false); void send(PLAN_A_DAY); }}>Plan a day of meals</button>
                 <button type="button" role="menuitem" onClick={() => router.push("/app/food-diary")}>Add a food diary entry</button>
                 <button type="button" role="menuitem" onClick={() => router.push("/app/mood")}>Log today&rsquo;s mood</button>
                 <button type="button" role="menuitem" onClick={() => router.push("/app/progress")}>View My Progress</button>
@@ -638,7 +686,7 @@ function BotRow({ row, content, typed, safety = false, withoutHealth = false, ac
     <div className={`msg-row bot${safety ? " is-safety" : ""}`}>
       <div className="msg-avatar">🌿</div>
       <div className="msg-content">
-        <div className="msg-bubble"><span className="msg-typewriter">{shown}</span></div>
+        <div className="msg-bubble"><div className="msg-typewriter"><ReplyText text={shown} partial={shown.length < content.length} /></div></div>
         {note && <p className="msg-note">{note}</p>}
         {withoutHealth && (
           <p className="msg-note" data-testid="without-health">

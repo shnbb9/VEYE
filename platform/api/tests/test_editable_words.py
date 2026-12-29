@@ -93,14 +93,14 @@ AS_BUILT = {
     "hurt_too": "0d885620dc8c", "program": "bba615cadf6d", "marked": "d2c049f6e347", "not_watched": "413e0b70810b",
     "unsure_question": "5863efb30841", "unsure_line": "7f699a7b3058", "steadier": "16919f01e12a", "still_here": "d695a01c8666",
     "still_here_after": "15369de4df22", "medical_care": "2c46aa9a005d", "distress": "546050515298", "grief": "81c930585944",
-    "ask_the_team": "e975f69c92e9", "support": "8861129ec409", "acknowledge_anxious": "d6dd3c58a401", "acknowledge_sad": "c8cec900973f",
+    "ask_the_team": "e975f69c92e9", "support": "8861129ec409", "acknowledge_anxious": "d6dd3c58a401", "acknowledge_sad": "4ce6d25c03f8",
     "acknowledge_frustrated": "81d0f410fd30", "acknowledge_stressed": "6193a2ae06ee",
 }
 
 
 def test_the_built_in_words_have_not_changed():
     assert {key: hashlib.sha256(text.encode()).hexdigest()[:12] for key, text in BUILT_IN.items()} == AS_BUILT
-    assert SAFETY_COPY_VERSION == "safety-2026-12-26-draft5"
+    assert SAFETY_COPY_VERSION == "safety-2026-12-29-draft6"
     built = sprout.current_terms()
     assert (built.version, built.label, built.hash) == (3, "sprout-personalization-2026-12-29-v3", "f6903227aa877658fa35dd508580299aeefc6f44cc4fe52aa0b191c7887227c3")
     assert sharing.terms_hash(sharing.DEFAULT_TERMS) == "f13f3f5216ed9becf6cabe0af8c0c072ab0fb7c05f21c445e1548f4209cad162"

@@ -46,6 +46,31 @@ class MessageOut(BaseModel):
     created_at: datetime
 
 
+class PlannedMealOut(BaseModel):
+    kind: str
+    time: str
+    foods: str
+
+
+class PlanOut(BaseModel):
+    """The day of meals being put together in the conversation."""
+    wake: str
+    bed: str
+    complete: bool
+    can_save: bool
+    meals: list[PlannedMealOut]
+
+
+class PlanSavedOut(BaseModel):
+    day_id: UUID
+    name: str
+
+
+class PlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: UUID
+
+
 class ConversationOut(BaseModel):
     id: UUID
     started_at: datetime
@@ -55,6 +80,7 @@ class ConversationOut(BaseModel):
     # are more before them (GET .../conversations/{id}/messages?before=).
     messages: list[MessageOut]
     has_earlier: bool = False
+    plan: PlanOut | None = None
 
 
 class MessagePageOut(BaseModel):
@@ -110,6 +136,7 @@ class AskResponse(BaseModel):
     health_context: str = "none"
     actions: list[SuggestedActionOut] = []
     web_sources: list[WebSourceOut] = []
+    plan: PlanOut | None = None
     # How worried the fixed rules were about this message, if at all.
     safety_level: str | None = None
 

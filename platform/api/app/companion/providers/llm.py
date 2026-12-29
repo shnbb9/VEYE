@@ -12,6 +12,7 @@ the database, a member identifier or a raw record.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -88,6 +89,9 @@ class LLMRequest:
     # The member's own meal photos, for a provider that can look at them
     # (Gemini). They belong to the last message; the prompt says what each is.
     pictures: tuple[Picture, ...] = field(default=(), kw_only=True, repr=False)
+    # The shape the answer has to have (JSON Schema), for a provider that can be
+    # held to one (Gemini). Another answers in words, and the caller copes.
+    schema: dict | None = field(default=None, kw_only=True, repr=False)
     # Required and keyword-only: there is deliberately no default, so adding a
     # new caller is a decision about whose data it carries rather than an
     # omission that silently inherits the permissive answer.
@@ -204,6 +208,12 @@ MOCK_TIPS = (
 # the mock always has a fresh one however many tips a database already holds.
 
 
+MOCK_DAY = {"say": "Here is a day to start from. Change anything you like, or save it.", "wake": "07:00", "bed": "22:30", "avoid": [], "meals": [
+    {"kind": "Breakfast", "size": "meal", "time": "", "foods": "egg whites with spinach, avocado and strawberries"},
+    {"kind": "Lunch", "size": "meal", "time": "", "foods": "chicken breast, broccoli, chickpeas, olive oil"},
+    {"kind": "Dinner", "size": "meal", "time": "", "foods": "salmon, asparagus, lentils, olive oil"}]}
+
+
 class MockLLMProvider:
     """Deterministic stand-in. It composes an answer from the context it was
     handed — the retrieved passages and the structured summaries inside the
@@ -242,6 +252,11 @@ class MockLLMProvider:
             return LLMResponse(text=text, provider=self.name, model=self.model, input_tokens=max(1, len(request.system) // 4),
                                output_tokens=max(1, len(text) // 4), latency_ms=int((time.perf_counter() - started) * 1000),
                                finish_reason="stop")
+        if request.schema:
+            # A stand-in day of meals (planner.py), so that planning and saving
+            # one can be tried offline: whatever is said, the whole day.
+            return LLMResponse(text=json.dumps(MOCK_DAY), provider=self.name, model=self.model, input_tokens=max(1, len(request.system) // 4),
+                               output_tokens=120, latency_ms=int((time.perf_counter() - started) * 1000), finish_reason="stop")
         passages = _section(request.system, "APPROVED KNOWLEDGE")
         context = _section(request.system, "MEMBER CONTEXT")
         parts = ["Hey {{MEMBER_FIRST_NAME}}, here is what I can share."]

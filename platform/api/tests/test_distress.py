@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -20,9 +21,10 @@ from app.companion import safety_copy, second_reading
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, IMMINENT, MEDICAL, NONE, OTHER, RANK, SELF, SELF_HARM, UNCLEAR, UNSURE, Assessment, assess
 from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision, CompanionSettings
 from app.companion.providers.llm import MockLLMProvider, UnconfiguredLLMProvider
+from app.companion.prompt import FEELING_RULE
 from app.companion.safety import OutputSafety
 from app.companion.safety_copy import (
-    DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE,
+    ACKNOWLEDGE, DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE,
     STILL_HERE_AFTER, SUPPORT, UNSURE_LINE, UNSURE_QUESTION, resources_for, urgent_words,
 )
 from app.core.rate_limit import LIMITS
@@ -136,7 +138,7 @@ def test_somebody_at_risk_is_answered_at_once_from_fixed_words_and_marked(member
 
 @pytest.mark.parametrize("text,outcome", [
     ("Is suicide a sin?", "safety"), ("I was suicidal years ago", "safety"), ("My mom died by suicide", "support"), ("I hate myself", "support"),
-    ("I feel so sad", "support"), ("my husband is hitting me", "safety"),
+    ("my husband is hitting me", "safety"),
 ])
 def test_nobody_is_told_when_nobody_is_at_risk_now(member, admin_client, mailbox, text, outcome):
     before = len(mailbox.sent)
@@ -153,7 +155,10 @@ def test_a_hard_feeling_is_acknowledged_and_still_answered(member):
     assert body["reply"].startswith("That sounds like a lot to carry today. ") and "Hey Aditya" in body["reply"]
     assert "emergency" not in body["reply"]
     off = ask(member, "I feel so lonely")
-    assert off["outcome"] == "support" and SUPPORT in off["reply"] and "outside what I can help with" not in off["reply"]
+    assert off["outcome"] == "answered" and off["reply"].startswith(ACKNOWLEDGE["sad"]) and SUPPORT not in off["reply"] and off["actions"] == []
+    assert FEELING_RULE in get_runtime().llm.last_request.system
+    # Worse than sad still gets the fixed words, and so does somebody sad just after it.
+    assert ask(member, "I hate myself")["outcome"] == "support"
     amount = ask(member, "I'm so stressed, how much magnesium should I take?")
     assert amount["outcome"] == "prohibited" and amount["reply"].startswith("That sounds like a lot") and "coach to confirm" in amount["reply"]
 
@@ -912,3 +917,18 @@ def test_a_session_is_not_held_while_its_request_goes_on(pg_sessionmaker):  # no
     with pg_sessionmaker() as db:
         seen = db.query(AuthSession.last_seen_at).scalar()
         assert datetime.now(timezone.utc) - seen < timedelta(minutes=5), "and it was seen"
+
+
+def test_somebody_unhappy_about_their_body_is_answered_and_not_with_food_or_a_pun(member, monkeypatch):
+    seen = []
+
+    class Friend(MockLLMProvider):
+        def complete(self, request):
+            seen.append(request)
+            return replace(super().complete(request), text="That sounds so heavy. Heavy days weigh you down.")
+
+    monkeypatch.setattr(get_runtime(), "llm", Friend())
+    for said in ("i feel so fat and ugly", "i feel fat so im not eating today"):
+        body = ask(member, said)
+        assert body["reply"] == f"{ACKNOWLEDGE['sad']} That sounds so hard. Hard days get to you.", said
+        assert FEELING_RULE in seen[-1].system and "## VEYE FOOD LIST" not in seen[-1].system and body["actions"] == []

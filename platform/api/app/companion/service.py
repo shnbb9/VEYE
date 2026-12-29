@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
-from app.companion import features, foods, lookup
+from app.companion import features, foods, lookup, planner
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, MEDICAL, NONE, OTHER, RANK, SELF_HARM, UNSURE, Assessment, assess
 from app.companion.models import (
     CompanionConversation,
@@ -53,6 +53,7 @@ from app.companion.policy import (
     USING_VEYE,
     PolicyDecision,
     PolicyEngine,
+    about_a_body,
 )
 from app.companion.privacy import OutboundPrivacyFilter, PrivacyViolation, known_identifiers_for
 from app.companion.prompt import PromptBuilder
@@ -128,10 +129,22 @@ _POINTS_BACK = re.compile(r"\b(it|its|it's|that|this|those|these|them|they|so|th
 
 
 _PHOTO = re.compile(r"\b(?:photos?|pictures?|pics?)\b", re.IGNORECASE)
+# Talk of a meal they have logged: "my lunch", "what did i eat". Something they
+# are only telling Sprout ("i had toast") is not a question about a picture.
+_THEIR_MEAL = re.compile(r"\b(?:my|that|this|last|latest) (?:\w+ ){0,2}(?:meals?|breakfast|brunch|lunch|dinner|snack|plate|bowl|diary)\b|\bwhat (?:(?:did|have|do|had) )?i(?:'ve)? (?:been )?(?:ate|eat|eaten|eating|had|have)\b", re.IGNORECASE)
 _THANKS = re.compile(r"(?:(?:ok(?:ay)?|alright|cool|great|got it|fine|no worries|thanks?|thank you|thx|ty|cheers|bye|then|so much|a lot|anyway)[\s,.!]*)+", re.IGNORECASE)
 _HELLO = re.compile(r"(?:(?:hi+|he+y+|hello|hiya|yo|howdy|good (?:morning|afternoon|evening)|morning|evening|sprout|there|again)[\s,.!]*)+", re.IGNORECASE)
 _THANKED = re.compile(r"\b(?:thanks?|thank you|thx|ty|cheers|bye)\b", re.IGNORECASE)
 _ASKS = re.compile(r"(?:(?:and|so|ok|okay|but|also),? )*(?:can|could|do|does|is|are|where|how|what|which|will|when)\b", re.IGNORECASE)
+
+
+def not_heavy(reply: str) -> str:
+    """To somebody unhappy about their body "heavy" is a bad joke (owner, 29 Dec
+    2026), and a model told not to say it says it more."""
+    def like(word: str, other: str) -> str:
+        return other.capitalize() if word[0].isupper() else other
+    reply = re.sub(r"\bweigh(s?)(?: (?:heavy|heavily|you down|on you)){1,2}\b", lambda m: "get" + m[1] + " to you", reply, flags=re.IGNORECASE)
+    return re.sub(r"\bheav(?:y|ier|iest|iness)\b", lambda m: like(m[0], {"y": "hard", "ier": "harder", "iest": "hardest", "iness": "hardness"}[m[0].lower()[4:]]), reply, flags=re.IGNORECASE)
 
 
 def in_passing(text: str) -> bool:
@@ -249,6 +262,8 @@ class CompanionReply:
     actions: list[dict] = field(default_factory=list)
     # The sites a web search returned for it (lookup.py).
     web_sources: list[dict] = field(default_factory=list)
+    # The day of meals being put together, as the member sees it (planner.py).
+    plan: dict | None = None
     # Kept with the message either way; is the member shown them?
     show_sources: bool = True
     # How worried the fixed rules were, when they were worried at all.
@@ -301,7 +316,7 @@ class CompanionService:
     def clear_conversation(self, principal: CurrentPrincipal) -> CompanionConversation:
         current = self.open_conversation(principal)
         if current.message_count:
-            current.status = "cleared"
+            current.status, current.plan = "cleared", None
             self.db.flush()
             current = self.open_conversation(principal)
         return current
@@ -368,6 +383,14 @@ class CompanionService:
             if not (worried and follows_on(text)):
                 engine = PolicyEngine(self.settings.policy)
                 decision = engine.said_otherwise(text) or engine.open_conversation()
+        # Somebody who is sad, and nothing worse, is answered in Sprout's own words
+        # after the one kind sentence (owner, 29 Dec 2026). Not while somebody
+        # was worried about them a moment ago: then the fixed words stay.
+        feeling = (assessment.level == FEELINGS and not (assessment.unsure or assessment.steadier) and principal.email_verified
+                   and (decision.outcome == OUTCOME_SUPPORT or (decision.outcome == OUTCOME_ALLOW and about_a_body(text)))
+                   and not self._worried_lately(principal.member_id, now))
+        if feeling:
+            decision = PolicyEngine(self.settings.policy).open_conversation()
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -387,6 +410,7 @@ class CompanionService:
         outbox_ids: list[UUID] = []
         kind = self.words.acknowledge(assessment.feeling) if assessment.level == FEELINGS else ""
         fixed = assessment.urgent or decision.outcome in (OUTCOME_ESCALATE, OUTCOME_SUPPORT)
+        plan = self._planned(principal, conversation, text, fixed=fixed)
         if decision.outcome == OUTCOME_ESCALATE:
             outcome = OUTCOME_ESCALATED
             reply_text = self._handed_over_words(assessment, decision, kind)
@@ -413,7 +437,7 @@ class CompanionService:
             else:
                 with meter.counted_as(meter.CHAT, principal.member_id):
                     reply_text, outcome, passages, extra = self._generate(
-                        principal, conversation, member_message, decision, text, known, trace,
+                        principal, conversation, member_message, decision, text, known, trace, plan=None if feeling else plan, feeling=feeling,
                         calm=assessment.level == NONE and not (assessment.unsure or worried or self._worried_lately(principal.member_id, now)))
             trace.retrieved_sources = [p.provenance() for p in passages]
             if worried:
@@ -435,10 +459,34 @@ class CompanionService:
             extra = {"safety_result": self.words.version}
             trace.safety_result = self.words.version
 
+        conversation.plan = plan if feeling else extra.get("plan", plan)
         reply = self._store_reply(conversation, member_message, decision_row, reply_text, outcome, passages, extra, trace)
         self.runtime.telemetry.record(trace, known, session=self.db)
         level = UNSURE if assessment.unsure and RANK[assessment.level] < RANK[UNSURE] else assessment.level
-        return replace(reply, safety_level=level if level != NONE else None, outbox_ids=outbox_ids)
+        return replace(reply, plan=planner.shown(conversation.plan), safety_level=level if level != NONE else None, outbox_ids=outbox_ids)
+
+    # ---- a day of meals (planner.py) ------------------------------------------------------------
+    def _planned(self, principal: CurrentPrincipal, conversation: CompanionConversation, text: str, *, fixed: bool) -> dict | None:
+        """The day this message is about: the one being put together, a new one
+        when they ask to plan, or None. Nobody is left with a menu under words
+        about their safety, and somebody whose food is for the people who look
+        after them is not planned for."""
+        plan = planner.still(conversation.plan)
+        if fixed or planner.not_from_sprout(text) or (plan is not None and planner.wants_to_stop(text)):
+            return None
+        # It was made with their records, and they have since said no to that.
+        if plan is not None and plan["personal"] and not self.context_service.may_use(principal):
+            plan = None
+        return plan if plan is not None else planner.new() if planner.wants_to_plan(text) else None
+
+    def day_to_save(self, principal: CurrentPrincipal, conversation_id: UUID) -> tuple[CompanionConversation, dict]:
+        """The day they are saving, held so that two presses save it once."""
+        conversation = self.conversation_for_member(principal, conversation_id)
+        self.db.refresh(conversation, with_for_update=True)
+        plan = planner.still(conversation.plan)
+        if plan is None or not any(meal["foods"] for meal in plan["meals"]):
+            raise CompanionError(409, "There is no day here to save. Ask Sprout to plan one with you.")
+        return conversation, plan
 
     # ---- is this person all right? -------------------------------------------------------------
     def assess(self, principal: CurrentPrincipal, text: str, *, since: datetime | None = None) -> Assessment:
@@ -615,7 +663,8 @@ class CompanionService:
         return rank > known
 
     def _generate(self, principal: CurrentPrincipal, conversation: CompanionConversation, member_message: CompanionMessage,
-                  decision: PolicyDecision, text: str, known, trace: CompanionTrace, *, calm: bool) -> tuple[str, str, list[RetrievedChunk], dict]:
+                  decision: PolicyDecision, text: str, known, trace: CompanionTrace, *, calm: bool, plan: dict | None = None,
+                  feeling: bool = False) -> tuple[str, str, list[RetrievedChunk], dict]:
         # 3. Retrieval orchestrator -> approved knowledge only, within the policy's scopes.
         #    The query is the member's own words, less anything that says who
         #    they are; the built request is filtered again at step 6. Whose
@@ -639,13 +688,19 @@ class CompanionService:
         # talk of a meal. While it is off, only what the question is about is
         # said to be missing.
         # Nothing with a hello: it would be answered with the diary.
-        only_hello = in_passing(text)
+        only_hello = in_passing(text) and plan is None
+        # Nor with a feeling, but for how they have been feeling.
         wanted = () if only_hello else decision.member_data_scopes
-        if not only_hello and self.context_service.may_use(principal):
+        if feeling and self.context_service.may_use(principal):
+            wanted = tuple(scope for scope in PolicyEngine(self.settings.policy).known_of_them() if scope in ("mood_summary", "mood_entries"))
+        elif not only_hello and self.context_service.may_use(principal):
             wanted = PolicyEngine(self.settings.policy).known_of_them()
-            if not (decision.category == FOOD or foods.about_food(text) or _PHOTO.search(text)):
+            if plan is not None or not (_PHOTO.search(text) or _THEIR_MEAL.search(text)):
                 wanted = tuple(scope for scope in wanted if scope != "meal_photos")
         context = self.context_service.build(principal, wanted, replace(decision, member_data_scopes=wanted))
+        if plan is not None:
+            decision = replace(decision, category=FOOD)
+            plan = {**plan, "personal": plan["personal"] or bool(context.scopes)}
         # 5. Prompt.
         builder = PromptBuilder(companion_name=self.settings.name)
         history, recalled, quoted = self._history(principal, conversation, member_message, builder.max_history)
@@ -665,13 +720,13 @@ class CompanionService:
                  or (bool(lately) and bool(features.asked_about(lately[-1])) and len(text.split()) <= 8 and bool(_ASKS.match(text)) and not foods.about_food(text)))
         pointed = any(features.mentioned(said) for role, said in history[-4:] if role == "sprout")
         # Nor about food, which Sprout answers itself.
-        offer = not only_hello and self.options["feature_recommendations"] and (asked or decision.matched_rule in SAYS_HOW or not (pointed or decision.category == FOOD))
+        offer = not (only_hello or feeling) and plan is None and self.options["feature_recommendations"] and (asked or decision.matched_rule in SAYS_HOW or not (pointed or decision.category == FOOD))
         in_play = " ".join([*lately, text]) if follows_on(text) else text
         # About food, or after a reply that was: "so what should I have tomorrow".
-        eating = not only_hello and (decision.category == FOOD or foods.about_food(in_play) or any(foods.about_food(said) for role, said in history[-1:] if role == "sprout"))
+        eating = not (only_hello or feeling) and (decision.category == FOOD or foods.about_food(in_play) or any(foods.about_food(said) for role, said in history[-1:] if role == "sprout"))
         # Something may be looked up on the web only for somebody we are not
         # worried about, and only while this month still has free searches.
-        may_search = calm and not only_hello and self.options["web_lookup"] and hasattr(self.llm, "look_up") and lookup.left(self.db) > 0
+        may_search = calm and not only_hello and plan is None and self.options["web_lookup"] and hasattr(self.llm, "look_up") and lookup.left(self.db) > 0
         compose = partial(
             builder.build, decision=decision, passages=passages, context=context, history=history, message=text,
             # Whose conversation this is, from the session rather than from
@@ -680,7 +735,7 @@ class CompanionService:
             classification=classify_for(principal), quoted=quoted,
             features=features.prompt_lines() if offer else None, asked=asked,
             food_list=foods.prompt_lines(in_play) if eating else None,
-            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"], may_search=may_search, passing=only_hello,
+            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"], may_search=may_search, passing=only_hello, plan=plan, feeling=feeling,
         )
         request = compose()
         # 6. Minimum-necessary / PII-PHI filter on everything that would leave the boundary.
@@ -733,9 +788,17 @@ class CompanionService:
             trace.error_category = "source_withdrawn"
             trace.safety_result = "not_shown"
             return SOURCE_WITHDRAWN, OUTCOME_UNAVAILABLE, [], {"health_context": health, "error": "source_withdrawn"}
+        if plan is not None:
+            answer = planner.read(response.text, plan, text)
+            if answer is None:
+                trace.provider, trace.model, trace.error_category = response.provider, response.model, "no_day"
+                return NOT_REACHED, OUTCOME_UNAVAILABLE, passages, {"health_context": health, "error": "no_day"}
+            response, plan = replace(response, text=answer[0]), answer[1]
         if lookup.asked_for(response.text) is not None:     # asked again, or unasked: not a reply to anybody
             trace.provider, trace.model, trace.error_category = response.provider, response.model, "asked_to_search"
             return NOT_REACHED, OUTCOME_UNAVAILABLE, passages, {"health_context": health, "error": "asked_to_search"}
+        if feeling:
+            response = replace(response, text=not_heavy(response.text))
         # 8. Output safety.
         safety = OutputSafety(safe_response=self.settings.safe_response, fallback=self.settings.fallback, known=known).check(response.text)
         # 9. Personalization inside the trust boundary: a redaction mark the
@@ -752,7 +815,7 @@ class CompanionService:
             actions = features.choose_actions(text, personalized.text, recently=self._just_offered(conversation), done=state.saved, guide=state.intro_guide,
                                               recommend=self.options["feature_recommendations"], onboarding=self.options["onboarding_guidance"])
         extra = {
-            "actions": actions,
+            "plan": plan, "actions": actions if plan is None and not feeling else [],
             "web_sources": lookup.shown(found) if found is not None and not safety.result.startswith("blocked") else [],
             "context_scopes": list(context.scopes), "personal": personal, "health_context": health,
             "provider": response.provider, "model": response.model,

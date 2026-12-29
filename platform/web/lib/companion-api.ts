@@ -17,9 +17,11 @@ export type Message = {
   web_sources?: WebSource[];
   created_at: string;
 };
+/** The day of meals being put together in the conversation (companion/planner.py). */
+export type DayPlan = { wake: string; bed: string; complete: boolean; can_save: boolean; meals: { kind: string; time: string; foods: string }[] };
 /** `messages` is the latest page (50); `has_earlier` says older ones exist.
  *  An API that does not send it is read as "nothing earlier". */
-export type Conversation = { id: string; started_at: string; message_count: number; flagged: boolean; messages: Message[]; has_earlier?: boolean };
+export type Conversation = { id: string; started_at: string; message_count: number; flagged: boolean; messages: Message[]; has_earlier?: boolean; plan?: DayPlan | null };
 export type QuickPrompt = { id: string; label: string; prompt: string };
 export type CompanionSession = {
   enabled: boolean;
@@ -57,6 +59,7 @@ export type AskResponse = {
   health_context: "used" | "off" | "restricted" | "none";
   /** How worried the fixed rules were about the message, if at all. */
   safety_level: string | null;
+  plan?: DayPlan | null;
 };
 
 const CONVERSATION_ROUTE = "/api/v1/companion/session";
@@ -80,4 +83,6 @@ export const askSprout = (message: string, conversation_id: string | null, idemp
   postJson<AskResponse>("/api/v1/companion/messages", { message, conversation_id, idempotency_key: idempotency_key ?? null }, "POST", SLOW_TIMEOUT_MS);
 export const sendFeedback = (messageId: string, rating: Feedback["rating"], reason?: string, comment?: string) =>
   postJson<Feedback>(`/api/v1/companion/messages/${messageId}/feedback`, { rating, reason: reason ?? null, comment: comment ?? null });
+export const savePlannedDay = (conversation_id: string) => postJson<{ day_id: string; name: string }>("/api/v1/companion/plan/save", { conversation_id });
+export const stopPlanning = (conversation_id: string) => postJson<void>("/api/v1/companion/plan/stop", { conversation_id });
 export const clearConversation = () => postJson<Conversation>("/api/v1/companion/conversations/clear", {});

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.auth.models import UserAccount
 from app.companion import records
+from app.companion.prompt import PHOTO_RULE
 from app.companion.providers.gemini import GeminiLLMProvider
 from app.companion.providers.llm import DataClassification, LLMMessage, LLMRequest, Picture
 from app.core.runtime import get_runtime
@@ -193,8 +194,9 @@ def test_the_photos_go_when_they_talk_of_a_meal_and_not_otherwise(known):
     assert "meal_photos" in answer["context_scopes"] and len(request.pictures) == records.MOST_PHOTOS
     assert all(picture.content_type == "image/jpeg" and picture.data[:2] == b"\xff\xd8" for picture in request.pictures)
     assert "meal photos attached, in this order" in context_section() and request.as_payload()["pictures"] == 3
+    assert PHOTO_RULE in request.system
     ask(known, "Explain what my Health Number means")
-    assert get_runtime().llm.last_request.pictures == () and "meal photos attached" not in prompt()
+    assert get_runtime().llm.last_request.pictures == () and "meal photos attached" not in prompt() and PHOTO_RULE not in prompt()
 
 
 def test_gemini_is_given_the_pictures_with_the_last_message_only():

@@ -32,7 +32,7 @@ from app.companion.distress import (
     Assessment,
 )
 
-SAFETY_COPY_VERSION = "safety-2026-12-26-draft5"
+SAFETY_COPY_VERSION = "safety-2026-12-29-draft6"
 
 NOT_WATCHED = "The team doesn't watch messages around the clock, so please don't wait for them."
 PROGRAM = "I'm a program, not a clinician or a crisis service."
@@ -110,7 +110,7 @@ _HURT_TOO = ("And nobody should be hurt. If you're in danger from someone now, g
 
 ACKNOWLEDGE = {
     "anxious": "That sounds worrying, and it's okay to feel that way.",
-    "sad": "I'm sorry it feels heavy right now.",
+    "sad": "I'm sorry you're feeling this way.",
     "frustrated": "That sounds frustrating, and it's okay to feel that way.",
     "stressed": "That sounds like a lot to carry today.",
 }

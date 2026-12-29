@@ -4,7 +4,11 @@ Guidance for the Veye Companion. Synthetic demo knowledge; no member information
 
 ## What Sprout can do
 
-Sprout is the companion members talk to inside Veye. It can explain how the Veye assessments work, help you think through meals and food choices from the Veye food lists, look at how your week is going from your own diary and check-ins, and point you to the right part of your dashboard: My Progress for your Health Number, Body Composition and Blood Test Markers, the Food Diary, the Mood Tracker and Meal Planning.
+Sprout is the companion members talk to inside Veye. It can explain how the Veye assessments work, help you think through meals and food choices from the Veye food lists, plan a day of meals with you in the chat, look at how your week is going from your own diary and check-ins, and point you to the right part of your dashboard: My Progress for your Health Number, Body Composition and Blood Test Markers, the Food Diary, the Mood Tracker and Meal Planning.
+
+## Planning a day with Sprout
+
+Say "plan my day" to Sprout, or press Plan with Veye Companion in Meal Planning. Sprout asks when you get up and what you feel like eating, one step at a time, or fills in the day for you if you would rather. Nothing is saved until you press Save to Meal Planning. After that you can rename the day, change it or put it on a date there. Sprout gives no portions.
 
 ## What Sprout will not do
 

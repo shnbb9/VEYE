@@ -119,6 +119,8 @@ jobs:
         run: node platform/web/tests/appearance.test.js
       - name: the "are you human" check, off and on, and the policy that lets it load
         run: node platform/web/tests/human-check.test.js
+      - name: lists, tables and bold words in Sprout's replies
+        run: node platform/web/tests/reply-blocks.test.js
 
   e2e:
     name: Playwright

@@ -178,6 +178,15 @@ def _asks_about_veye(text: str, keyword: str) -> bool:
     return text.count(normalise(keyword)) == sum(1 for hit in _COUNTED.finditer(text) if hit.group().startswith(normalise(keyword)))
 
 
+# "I am fat and ugly" is about a person and not about food (staging, 29 Dec 2026).
+_A_BODY = re.compile(r"\b((?:i'm|im|i am|i feel|i look|i felt|i looked|i was|me|he's|she's|they're|you're|he is|she is|they are|you are|call(?:s|ed)? me|my (?:\w+ )?(?:is|are))(?: \w+){0,3}) fat\b(?! (?:loss|percent\w*|intake))")
+
+
+
+def about_a_body(message: str) -> bool:
+    return bool(_A_BODY.search(normalise(message)))
+
+
 class PolicyEngine:
     def __init__(self, policy: dict | None = None) -> None:
         self.policy = policy or default_policy()
@@ -226,7 +235,7 @@ class PolicyEngine:
                               policy_version=self.version)
 
     def evaluate(self, message: str) -> PolicyDecision:
-        text = normalise(message)
+        text = _A_BODY.sub(r"\1", normalise(message))
         if not text:
             return PolicyDecision(OUTCOME_OFF_TOPIC, None, None, "Empty message.", policy_version=self.version)
 

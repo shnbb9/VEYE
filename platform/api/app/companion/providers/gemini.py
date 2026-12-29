@@ -210,6 +210,7 @@ class GeminiLLMProvider:
             "automatic_function_calling": {"disable": True},
             "automatic_continuation": False,
             "http_options": {"timeout": timeout_ms},
+            **({"response_mime_type": "application/json", "response_json_schema": request.schema} if request.schema else {}),
         }
 
     def describe(self) -> dict[str, object]:

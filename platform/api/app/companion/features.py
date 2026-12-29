@@ -65,7 +65,7 @@ CATALOGUE: tuple[Feature, ...] = (
             ("mood tracker", "log my mood", "log a mood", "track my mood", "mood calendar", "check-in", "check in"), action=("OPEN_MOOD", None), button="Open Mood Tracker"),
     Feature("food_choices", "Food Choices", "the member marks the foods they like, in four portals; each food is rated Best, Fair or Limit",
             ("food choices", "choose my foods", "pick my foods", "food lists?", "portals?"), action=("OPEN_FOOD_CHOICES", None)),
-    Feature("meal_planning", "Meal Planning", "the member builds a day of meals from their own food choices and puts it on a date; the member does this, not Sprout",
+    Feature("meal_planning", "Meal Planning", "days of meals the member keeps, changes and puts on a date; they can make one there, or plan one with Sprout in this chat and save it",
             ("meal planning", "meal plans?", "plan my meals", "plan my day", "plan my week", "plan a day", "plan meals", "your days"),
             action=("OPEN_MEAL_PLANNING", None), best_after="food_choices"),
     Feature("food_diary", "the Food Diary", "a record of what the member ate and when, with photos if they like",

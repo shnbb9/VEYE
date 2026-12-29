@@ -15,14 +15,14 @@ import "../prototype-type.css";
 /* The approved Meal Planning (build/dashboard.html, #view-your-days and the
    #dayModal / #assignModal / #sampleModal dialogs), reproduced element for
    element: saved days with View/Edit, Duplicate, Delete, Assign to date and
-   Use today; Create a day (Manual, or AI-assisted "In development" with the
-   guided prompts); the client's sample days copied into an editable day; and
-   the Companion planning that is honestly in development. Every day is
-   stored on the member's account. */
+   Use today; Create a day; and the client's sample days copied into an editable
+   day. Planning one with the Veye Companion happens in its conversation
+   (/app/companion?plan=1), which saves the day here. Every day is stored on
+   the member's account. */
 
 type DialogId = "dayModal" | "assignModal" | "sampleModal";
 
-const COMPANION_SOON = "Personalised planning with the Veye Companion is in development — coming in a later phase.";
+const PLAN_WITH_SPROUT = "/app/companion?plan=1";
 
 function defaultMeals(): PlanMeal[] {
   return [
@@ -227,7 +227,7 @@ export default function MealPlanningPage() {
     setDescribe(day ? day.describe || "" : "");
     setMode(day ? day.mode || "manual" : "manual");
     setMeals(day ? day.meals.map((m) => ({ ...m })) : defaultMeals());
-    dayOpenedWith.current = JSON.stringify([day ? day.name : "", day ? day.notes || "" : "", day ? day.describe || "" : "", day ? day.mode || "manual" : "manual", day ? day.meals : defaultMeals()]);
+    dayOpenedWith.current = JSON.stringify([day ? day.name : "", day ? day.notes || "" : "", day ? day.describe || "" : "", day ? day.meals : defaultMeals()]);
     dialogs.show("dayModal", "#dayName");      // create AND edit: Day name
   }
 
@@ -239,7 +239,7 @@ export default function MealPlanningPage() {
   // outside, the close button or Cancel drops them (human test, 26 Dec 2026).
   // Meal Planning keeps its own prompts (CLAUDE.md), so the question is its own.
   const dayOpenedWith = useRef("");
-  const dayChanged = () => JSON.stringify([name, notes, describe, mode, meals]) !== dayOpenedWith.current;
+  const dayChanged = () => JSON.stringify([name, notes, describe, meals]) !== dayOpenedWith.current;
   const mayCloseDay = () => !dayChanged() || window.confirm("Discard the changes to this day?");
   dialogs.guard.current.dayModal = mayCloseDay;
   function closeDay() { if (mayCloseDay()) dialogs.close("dayModal"); }
@@ -320,7 +320,7 @@ export default function MealPlanningPage() {
         <div className="days-hero-actions">
           <button className="btn-primary" id="daysCreateBtn" type="button" onClick={() => openDayModal()}><span className="plus">+</span> Create a day</button>
           <button className="btn-ghost" id="daysSampleBtn" type="button" onClick={openSampleModal}>Use a sample day</button>
-          <button className="btn-ghost" id="daysBotBtn" type="button" onClick={() => toast.flash(COMPANION_SOON)}><span className="bot-i">&#129302;</span> Plan with Veye Companion</button>
+          <button className="btn-ghost" id="daysBotBtn" type="button" onClick={() => router.push(PLAN_WITH_SPROUT)}><span className="bot-i">&#129302;</span> Plan with Veye Companion</button>
         </div>
       </header>
 
@@ -382,7 +382,7 @@ export default function MealPlanningPage() {
         <div className="days-empty-actions">
           <button className="btn-primary" id="daysEmptyCreate" type="button" onClick={() => openDayModal()}><span className="plus">+</span> Create a day</button>
           <button className="btn-ghost" id="daysEmptySample" type="button" onClick={openSampleModal}>Use a sample day</button>
-          <button className="btn-ghost" id="daysEmptyBotBtn" type="button" onClick={() => toast.flash(COMPANION_SOON)}><span className="bot-i">&#129302;</span> Plan with Veye Companion</button>
+          <button className="btn-ghost" id="daysEmptyBotBtn" type="button" onClick={() => router.push(PLAN_WITH_SPROUT)}><span className="bot-i">&#129302;</span> Plan with Veye Companion</button>
         </div>
         <button className="days-go-diary" id="daysGoDiary" type="button" onClick={toFoodDiary}>Go to Food Diary &rsaquo;</button>
       </div>
@@ -411,8 +411,8 @@ export default function MealPlanningPage() {
               <label className={`day-mode-opt${mode === "ai" ? " active" : ""}`} data-mode="ai">
                 <input type="radio" name="dayMode" value="ai" checked={mode === "ai"} onChange={() => setMode("ai")} />
                 <div>
-                  <strong>AI-assisted <em className="mode-soon">In development</em></strong>
-                  <small>Personalised suggestions arrive in a later phase. For now the guided prompts below help you plan manually.</small>
+                  <strong>With the Veye Companion</strong>
+                  <small>Talk it through with Sprout, who puts the day together with you.</small>
                 </div>
               </label>
             </div>
@@ -435,13 +435,9 @@ export default function MealPlanningPage() {
               </div>
 
               <div className="day-ai-tips" id="dayAiTips" hidden={mode !== "ai"}>
-                <strong>Manual guided prompts</strong>
-                <ol>
-                  <li>What time will you wake up?</li>
-                  <li>What is your first meal and when?</li>
-                  <li>Which meals are snacks vs main meals?</li>
-                  <li>Any meal timing constraints for your day?</li>
-                </ol>
+                <strong>Plan it in a conversation</strong>
+                <p>Sprout asks when you get up and what you feel like eating, and builds the day from Veye&rsquo;s food lists. You save it here when you are happy with it.</p>
+                <button className="btn-ghost" id="dayPlanWithSprout" type="button" onClick={() => { if (mayCloseDay()) { dialogs.close("dayModal"); router.push(PLAN_WITH_SPROUT); } }}>Plan with Veye Companion</button>
               </div>
 
               <div className="day-field">

@@ -1,0 +1,12 @@
+/* The member app's own colours (public/member-css/dashboard.css), which the
+   dark look redefines. */
+.day { margin: 4px 0 4px 46px; max-width: 560px; padding: 16px 18px; border: 1px solid var(--border-soft); border-radius: 18px; background: var(--cream-soft); color: var(--body-text); font-family: 'Nunito Sans', sans-serif; }
+.title { margin: 0 0 10px; font-size: 15px; font-weight: 800; color: var(--olive-heading); }
+.meals { list-style: none; margin: 0; padding: 0; }
+.meal { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border-soft); font-size: 14px; line-height: 1.5; }
+.time { font-variant-numeric: tabular-nums; }
+.foods { display: block; overflow-wrap: anywhere; }
+.note { margin: 8px 0 12px; font-size: 12.5px; line-height: 1.5; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions button { min-height: 44px; }
+@media (max-width: 640px) { .day { margin-left: 0; } }

@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Chip, EmptyState, Icon, fmtDate } from "@/components/admin/admin-chrome";
 import { CompanionPage } from "@/components/admin/companion-page";
+import { ReplyText } from "@/components/reply-text";
 import { PriorityChip, PrioritySelect } from "@/components/admin/member-cells";
 import { getConversation, listConversations, reopenConversation, resolveConversation, reviewConversation, setConversationPriority, type ConversationDetail, type ConversationSummary } from "@/lib/admin-api";
 
@@ -149,7 +150,7 @@ function Conversations() {
                       {message.policy_decision && message.role === "member" && <> · policy: {message.policy_decision.outcome}{message.policy_decision.category ? ` (${message.policy_decision.category})` : ""}</>}
                     </div>
                     <div className={`msg__bubble${message.withheld ? " msg__bubble--withheld" : ""}`} data-testid={message.withheld ? "reply-withheld" : undefined}>
-                      {message.withheld && <Icon name="lock" size={14} />}{message.content}
+                      {message.withheld && <Icon name="lock" size={14} />}{message.role === "sprout" ? <ReplyText text={message.content} /> : message.content}
                     </div>
                     {message.role === "sprout" && (
                       <div className="msg__sources">

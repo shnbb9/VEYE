@@ -16,6 +16,9 @@ from app.companion.schemas import (
     FeedbackRequest,
     MessageOut,
     MessagePageOut,
+    PlanOut,
+    PlanRequest,
+    PlanSavedOut,
     QuickPromptOut,
     SourceOut,
     SuggestedActionOut,
@@ -27,11 +30,13 @@ from pydantic import BaseModel
 
 from app.core.idempotency import Idempotency, Replay, key_in_use
 from app.core.rate_limit import RateLimiter, client_address
+from app.companion import planner
 from app.companion.personal_tip import PersonalTipService
 from app.companion.service import CompanionError, CompanionReply, CompanionService, level_read, unverified_error
 from app.core.errors import CodedHTTPException
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import SessionLocal, get_db
+from app.meal_plans.routes import DayIn, PlanMeal, add_day
 from app.notifications.service import NotificationService
 
 router = APIRouter(prefix="/api/v1/companion", tags=["companion"])
@@ -84,10 +89,15 @@ def loaded_for_display(db: Session, conversation_id: UUID) -> tuple[CompanionCon
     return conversation, messages, earlier
 
 
+def plan_out(plan: dict | None) -> PlanOut | None:
+    return PlanOut(**plan) if plan is not None else None
+
+
 def conversation_out(loaded: tuple[CompanionConversation, list[CompanionMessage], bool], *, show_sources: bool = True) -> ConversationOut:
     conversation, messages, earlier = loaded
     return ConversationOut(id=conversation.id, started_at=conversation.started_at, message_count=conversation.message_count,
-                           flagged=conversation.flagged, messages=[message_out(m, show_sources=show_sources) for m in messages], has_earlier=earlier)
+                           flagged=conversation.flagged, messages=[message_out(m, show_sources=show_sources) for m in messages], has_earlier=earlier,
+                           plan=plan_out(planner.shown(conversation.plan)))
 
 
 def _raise(exc: CompanionError):
@@ -152,7 +162,7 @@ def ask_response(reply: CompanionReply) -> AskResponse:
         reply=reply.reply, outcome=reply.outcome, policy_outcome=reply.policy_outcome, policy_category=reply.policy_category,
         sources=[SourceOut(**s) for s in reply.sources] if reply.show_sources else [], actions=[SuggestedActionOut(**a) for a in reply.actions], web_sources=[WebSourceOut(**site) for site in reply.web_sources], context_scopes=reply.context_scopes, provider=reply.provider,
         model=reply.model, safety_result=reply.safety_result, trace_id=reply.trace_id, personalized=reply.personalized,
-        health_context=reply.health_context, safety_level=reply.safety_level,
+        health_context=reply.health_context, safety_level=reply.safety_level, plan=plan_out(reply.plan),
     )
 
 
@@ -232,6 +242,34 @@ def clear(principal: CurrentPrincipal = Depends(require_member), db: Session = D
     return conversation_out(loaded_for_display(db, conversation.id), show_sources=service.options["show_sources"])
 
 
+@router.post("/plan/save", response_model=PlanSavedOut, status_code=201)
+def save_plan(payload: PlanRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+              service: CompanionService = Depends(get_companion_service)) -> PlanSavedOut:
+    """The day Sprout and the member put together becomes one of their days in
+    Meal Planning, because they pressed Save. Sprout itself saves nothing."""
+    assert principal.member_id is not None
+    try:
+        conversation, plan = service.day_to_save(principal, payload.conversation_id)
+    except CompanionError as exc:
+        db.rollback()
+        _raise(exc)
+    row = add_day(db, principal.member_id, DayIn(name=planner.DAY_NAME, mode="ai", meals=[PlanMeal(**meal) for meal in planner.as_meals(plan)]))
+    conversation.plan = None
+    db.commit()
+    return PlanSavedOut(day_id=row.id, name=row.name)
+
+
+@router.post("/plan/stop", status_code=204)
+def stop_plan(payload: PlanRequest, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db),
+              service: CompanionService = Depends(get_companion_service)) -> None:
+    try:
+        service.conversation_for_member(principal, payload.conversation_id).plan = None
+    except CompanionError as exc:
+        db.rollback()
+        _raise(exc)
+    db.commit()
+
+
 class PersonalTipOut(BaseModel):
     """The dashboard's Personal tip. `generated` is false when this is the
     honest fallback rather than something Sprout wrote, so the screen can say
@@ -294,5 +332,5 @@ def _answered_earlier(db: Session, principal: CurrentPrincipal, service: Compani
                            score=round(s.score, 4), title=s.source_title) for s in message.sources] if service.options["show_sources"] else [], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], web_sources=[WebSourceOut(**site) for site in message.web_sources or []], context_scopes=list(message.context_scopes or []),
         provider=message.provider, model=message.model,
         safety_result=message.safety_result, trace_id=message.trace_id, personalized=bool(message.personal),
-        health_context="used" if message.personal else "none", safety_level=level_read(decision),
+        health_context="used" if message.personal else "none", safety_level=level_read(decision), plan=plan_out(planner.shown(message.conversation.plan)),
     )

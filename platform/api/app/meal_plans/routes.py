@@ -149,12 +149,19 @@ def samples(principal: CurrentPrincipal = Depends(require_member)) -> list[Sampl
             for d in SAMPLE_DAYS]
 
 
+def add_day(db: Session, member_id: UUID, payload: DayIn) -> MealPlanDay:
+    """A new day of theirs, from the editor or from Sprout (companion/routes.py)."""
+    row = MealPlanDay(member_id=member_id, name=payload.name, notes=payload.notes.strip(),
+                      describe=payload.describe.strip(), mode=payload.mode, meals=_meals(payload), assigned_date=None)
+    db.add(row)
+    db.flush()
+    return row
+
+
 @router.post("/days", response_model=DaysOut, status_code=status.HTTP_201_CREATED)
 def create_day(payload: DayIn, principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)) -> DaysOut:
     assert principal.member_id is not None
-    row = MealPlanDay(member_id=principal.member_id, name=payload.name, notes=payload.notes.strip(),
-                      describe=payload.describe.strip(), mode=payload.mode, meals=_meals(payload), assigned_date=None)
-    db.add(row)
+    row = add_day(db, principal.member_id, payload)
     db.commit()
     return _days(db, principal.member_id, row.id)
 

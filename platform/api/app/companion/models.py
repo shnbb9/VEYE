@@ -65,6 +65,10 @@ class CompanionConversation(Base):
     # (see CompanionService._mark). Never what anybody said.
     alerted: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict, server_default="{}")
 
+    # The day of meals being put together here (planner.py), and None when none
+    # is: gone once it is saved, stopped or left for a day.
+    plan: Mapped[dict | None] = mapped_column(JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql"), nullable=True)
+
     messages = relationship("CompanionMessage", back_populates="conversation", cascade="all, delete-orphan",
                             order_by="CompanionMessage.created_at")
 

@@ -149,14 +149,18 @@ def prompt_lines(text: str) -> list[str]:
     return lines
 
 
-_A_PORTION = re.compile(r"\b(?:just )?an? (?:(?:small|little|large|big|good|generous|modest|quick) )*(?:handful|cup|bowl|spoonful|tablespoon|teaspoon|scoop|serving|portion|glass|slice|piece|splash|bit) of (?P<it>(?:it|them|this|that|these|those)\b)?", re.IGNORECASE)
+_A_PORTION = re.compile(r"\b(?:just )?an? (?:(?:small|little|large|big|good|generous|modest|quick) )*(?:handful|cup|bowl|spoonful|tablespoon|teaspoon|scoop|serving|portion|glass|slice|piece|splash|bit) of (?:(?P<it>(?:it|them|this|that|these|those)\b)|(?P<a>an? )|(?P<the>the ))?", re.IGNORECASE)
 
 
 def without_portions(reply: str) -> str:
     """"A small handful of almonds" is "some almonds". The model is told to give
     no portion and mostly gives none; this takes out the ones it still writes."""
     # "Into a bowl of it" is "into it", not "into some it".
-    return _A_PORTION.sub(lambda m: m["it"] or ("Some " if m.group()[0].isupper() else "some "), reply)
+    def said(m: re.Match[str]) -> str:
+        if m["it"] or m["a"]:     # "a bit of a change" is no portion
+            return m["it"] or m.group()
+        return ("Some " if m.group()[0].isupper() else "some ") + ("of the " if m["the"] else "")
+    return _A_PORTION.sub(said, reply)
 
 
 def _plain(name: str) -> str:
