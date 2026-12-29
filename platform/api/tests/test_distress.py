@@ -23,6 +23,7 @@ from app.companion.models import CompanionConversation, CompanionMessage, Compan
 from app.companion.providers.llm import MockLLMProvider, UnconfiguredLLMProvider
 from app.companion.prompt import FEELING_RULE
 from app.companion.safety import OutputSafety
+from app.companion.service import not_heavy
 from app.companion.safety_copy import (
     ACKNOWLEDGE, DISTRESS_WORDS, NOT_WATCHED, PROGRAM, SAFETY_COPY_VERSION, STEADIER, STILL_HERE,
     STILL_HERE_AFTER, SUPPORT, UNSURE_LINE, UNSURE_QUESTION, resources_for, urgent_words,
@@ -917,6 +918,14 @@ def test_a_session_is_not_held_while_its_request_goes_on(pg_sessionmaker):  # no
     with pg_sessionmaker() as db:
         seen = db.query(AuthSession.last_seen_at).scalar()
         assert datetime.now(timezone.utc) - seen < timedelta(minutes=5), "and it was seen"
+
+
+@pytest.mark.parametrize("written, said", [
+    ("It can be hard when the weight of the day presses down on you.", "It can be hard when the day presses down on you."), ("That heaviness is real.", "That feeling is real."),
+    ("Some days weigh you down.", "Some days get to you."), ("Put that weight down for a bit.", "Put that down for a bit."), ("You are so much more than that.", "You are so much more than that."),
+])
+def test_no_word_about_weight_is_said_to_somebody_sad(written, said):
+    assert not_heavy(written) == said
 
 
 def test_somebody_unhappy_about_their_body_is_answered_and_not_with_food_or_a_pun(member, monkeypatch):

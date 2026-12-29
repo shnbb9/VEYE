@@ -143,8 +143,9 @@ def not_heavy(reply: str) -> str:
     2026), and a model told not to say it says it more."""
     def like(word: str, other: str) -> str:
         return other.capitalize() if word[0].isupper() else other
+    reply = re.sub(r"\b(?:the|that|this|all that) weight(?: of)?\b", lambda m: like(m[0], "" if m[0].lower().endswith(" of") else "that"), reply, flags=re.IGNORECASE).replace("  ", " ")
     reply = re.sub(r"\bweigh(s?)(?: (?:heavy|heavily|you down|on you)){1,2}\b", lambda m: "get" + m[1] + " to you", reply, flags=re.IGNORECASE)
-    return re.sub(r"\bheav(?:y|ier|iest|iness)\b", lambda m: like(m[0], {"y": "hard", "ier": "harder", "iest": "hardest", "iness": "hardness"}[m[0].lower()[4:]]), reply, flags=re.IGNORECASE)
+    return re.sub(r"\bheav(?:y|ier|iest|iness)\b", lambda m: like(m[0], {"y": "hard", "ier": "harder", "iest": "hardest", "iness": "feeling"}[m[0].lower()[4:]]), reply, flags=re.IGNORECASE)
 
 
 def in_passing(text: str) -> bool:
@@ -695,7 +696,8 @@ class CompanionService:
             wanted = tuple(scope for scope in PolicyEngine(self.settings.policy).known_of_them() if scope in ("mood_summary", "mood_entries"))
         elif not only_hello and self.context_service.may_use(principal):
             wanted = PolicyEngine(self.settings.policy).known_of_them()
-            if plan is not None or not (_PHOTO.search(text) or _THEIR_MEAL.search(text)):
+            # While a day is planned "my lunch" is the one being planned.
+            if not (_PHOTO.search(text) or (plan is None and _THEIR_MEAL.search(text))):
                 wanted = tuple(scope for scope in wanted if scope != "meal_photos")
         context = self.context_service.build(principal, wanted, replace(decision, member_data_scopes=wanted))
         if plan is not None:
