@@ -26,7 +26,7 @@ from app.sprout_permission.models import (
     MemberSproutPermission,
     MemberSproutPermissionEvent,
 )
-from app.sprout_permission.terms import SproutTerms, agreed_scopes
+from app.sprout_permission.terms import SproutTerms, agreed_scopes, covers_outside
 
 
 class SproutPermissionService:
@@ -40,14 +40,15 @@ class SproutPermissionService:
         return (self.db.query(MemberSproutPermission)
                 .filter(MemberSproutPermission.member_id == member_id).one_or_none())
 
-    def personalizes(self, member_id: UUID, *, hold: bool = False, under: str | None = None) -> bool:
+    def personalizes(self, member_id: UUID, *, hold: bool = False, outside: bool = False) -> bool:
         """May Sprout use this member's health information, right now?
 
         The column rather than the row, so the answer is never the copy this
         session read earlier. A member who asked to be deleted, or was archived
         and cannot sign in to switch it off, gives nothing.
 
-        `under` asks whether it was given to these words and no earlier ones.
+        `outside`: the prompt goes to Google. Then only a yes to words that
+        said so counts (terms.py, covers_outside).
 
         `hold` keeps the answer true until this transaction ends (a shared
         lock): switching off then waits for it, and nothing can be stored after
@@ -56,8 +57,8 @@ class SproutPermissionService:
                  .join(Member, Member.id == MemberSproutPermission.member_id)
                  .filter(MemberSproutPermission.member_id == member_id,
                          Member.erasure_requested_at.is_(None), Member.archived_at.is_(None)))
-        if under is not None:
-            query = query.filter(MemberSproutPermission.policy_version == under)
+        if outside and not covers_outside(self._label(member_id)):
+            return False
         if hold:
             query = query.with_for_update(read=True, of=MemberSproutPermission)
         return query.scalar() == STATE_ON
@@ -65,9 +66,13 @@ class SproutPermissionService:
     def agreed_to(self, member_id: UUID) -> frozenset[str]:
         """The summaries this member agreed Sprout may use, by the words they
         said yes to. Read now, like the choice itself."""
-        label = (self.db.query(MemberSproutPermission.policy_version)
-                 .filter(MemberSproutPermission.member_id == member_id, MemberSproutPermission.state == STATE_ON).scalar())
-        return agreed_scopes(label) if label is not None else frozenset()
+        label = self._label(member_id)
+        return agreed_scopes(label) if label else frozenset()
+
+    def _label(self, member_id: UUID) -> str:
+        """The words they said yes to, while it is on."""
+        return (self.db.query(MemberSproutPermission.policy_version)
+                .filter(MemberSproutPermission.member_id == member_id, MemberSproutPermission.state == STATE_ON).scalar()) or ""
 
     # ---- transitions ---------------------------------------------------------
     def grant(self, member_id: UUID, *, by_user_id: UUID, by_name: str, terms: SproutTerms) -> MemberSproutPermission:

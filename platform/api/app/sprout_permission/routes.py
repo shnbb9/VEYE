@@ -16,7 +16,7 @@ from app.health_permission.policy import covered_sprout
 from app.health_permission.service import HealthPermissionService
 from app.sprout_permission.models import STATE_LABELS, STATE_OFF, STATE_ON, MemberSproutPermission
 from app.sprout_permission.service import SproutPermissionService
-from app.sprout_permission.terms import INFORMATION_SCOPES, SproutTerms, agreed_scopes, changed_since, current_terms
+from app.sprout_permission.terms import ALL_SCOPES, LINES, SproutTerms, agreed_scopes, changed_since, current_terms
 
 router = APIRouter(prefix="/api/v1/members/me/sprout-permission", tags=["sprout-permission"])
 
@@ -80,7 +80,7 @@ class GrantIn(BaseModel):
 def permission_out(row: MemberSproutPermission | None, *, email_verified: bool, terms: SproutTerms) -> SproutPermissionOut:
     state = row.state if row is not None else STATE_OFF
     older = row is not None and state == STATE_ON and row.policy_version != terms.label
-    agreed = agreed_scopes(row.policy_version) if row is not None and older else frozenset(INFORMATION_SCOPES)
+    agreed = agreed_scopes(row.policy_version) if row is not None and older else ALL_SCOPES
     return SproutPermissionOut(
         state=state, state_label=STATE_LABELS.get(state, state), personalizes=state == STATE_ON,
         authorized_at=row.authorized_at if row is not None else None,
@@ -88,7 +88,7 @@ def permission_out(row: MemberSproutPermission | None, *, email_verified: bool, 
         policy_version=row.policy_version if row is not None else "",
         terms=SproutTermsOut(**terms.as_dict()), email_verified=email_verified,
         asked_again=row is not None and older and changed_since(row.policy_version, terms.label),
-        adds=[terms.words.information[scope] for scope in INFORMATION_SCOPES if scope not in agreed],
+        adds=[terms.words.information[line.key] for line in LINES if not agreed.issuperset(line.scopes)],
         events=[SproutPermissionEventOut(id=e.id, from_state=e.from_state, to_state=e.to_state,
                                          policy_version=e.policy_version, terms_version=e.terms_version,
                                          created_at=e.created_at)

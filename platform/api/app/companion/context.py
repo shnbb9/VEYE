@@ -1,9 +1,10 @@
 """MemberContextService: the only Companion-facing route to member data.
 
 It returns short structured summaries for the scopes the policy decision
-allows — never a whole record, never a direct identifier. The summary models
-use `extra="forbid"`, so a field that is not declared here cannot exist in the
-context at all (the structural allowlist)."""
+allows, and what they wrote and chose themselves where they agreed to that
+(records.py) — never a direct identifier from their account. The models use
+`extra="forbid"`, so a field that is not declared cannot exist in the context
+at all (the structural allowlist)."""
 
 from __future__ import annotations
 
@@ -12,29 +13,27 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from app.assessments.repository import health_number_history
 from app.auth.principal import CurrentPrincipal
+from app.companion import records
 from app.companion.personalization import MEMBER_FIRST_NAME_TOKEN
 from app.companion.policy import MEMBER_DATA_SCOPES, PolicyDecision
-from app.companion.providers.llm import DataClassification, classify_for
+from app.companion.providers.llm import DataClassification, LLMProvider, classify_for, leaves_veye
+from app.companion.records import FoodChoices, FoodDiaryEntries, MealPhotos, MealPlans, MoodEntries, ResultHistory, Summary as _Summary, meal_bucket
 from app.progress.blood_markers.repository import blood_markers_history
 from app.progress.body_composition.repository import body_composition_history
 from app.progress.health_assessment.repository import health_assessment_history
 from app.progress.simple_quiz.repository import simple_quiz_history
 from app.sprout_permission.service import SproutPermissionService
-from app.sprout_permission.terms import COVERS_OUTSIDE_AI, current_terms
+from app.sprout_permission.terms import covers
+from app.storage.object_storage import ObjectStorage
 
 
 ResultTrend = Literal["improved", "higher", "unchanged", "first"]
 MoodTrend = Literal["steadier", "lower", "unchanged", "too_few"]
 HowOften = Literal["most_days", "some_days", "occasional", "none"]
-
-
-class _Summary(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class HealthNumberSummary(_Summary):
@@ -63,12 +62,9 @@ class BloodMarkerSummary(_Summary):
 
 
 class MoodSummary(_Summary):
-    """How the member has been feeling, as counts and a trend — never a note.
-
-    A mood note is free text the member wrote and may contain anything,
-    including a name, so it does not go near a model. The distribution is
-    capped at the moods that actually occur and carries no dates finer than a
-    month."""
+    """How the member has been feeling, as counts and a trend: arithmetic, and
+    none of their words. The days and notes themselves are `records.MoodEntries`,
+    which the first two versions of the permission words did not cover."""
 
     days_logged_30d: int
     distribution_30d: dict[str, int]
@@ -82,11 +78,9 @@ class MoodSummary(_Summary):
 
 
 class FoodPatternSummary(_Summary):
-    """How consistently the member logs and plans — not what they ate.
-
-    Meal descriptions are free text and never leave the database. What is
-    useful to Sprout is the shape of the habit: how many days, how regularly,
-    which meals tend to be recorded, and whether a plan is in play."""
+    """How consistently the member logs and plans: how many days, how
+    regularly, which meals tend to be recorded, and whether a plan is in play.
+    What they ate is `records.FoodDiaryEntries`."""
 
     entries_30d: int
     days_logged_30d: int
@@ -140,9 +134,27 @@ class MemberContext(_Summary):
     food_pattern: FoodPatternSummary | UnavailableSummary | None = None
     health_assessment: HealthAssessmentSummary | UnavailableSummary | None = None
     simple_quiz: SimpleQuizSummary | UnavailableSummary | None = None
+    result_history: ResultHistory | UnavailableSummary | None = None
+    food_diary: FoodDiaryEntries | UnavailableSummary | None = None
+    mood_entries: MoodEntries | UnavailableSummary | None = None
+    food_choices: FoodChoices | UnavailableSummary | None = None
+    meal_plans: MealPlans | UnavailableSummary | None = None
+    meal_photos: MealPhotos | UnavailableSummary | None = None
 
     def lines(self) -> list[str]:
-        """Prompt rendering: one line per scope, no identifiers."""
+        """Prompt rendering: a line per scope, and one between those that are
+        missing for the same reason. No identifiers."""
+        out: list[str] = []
+        missing: dict[str, list[str]] = {}
+        for field in FIELDS.values():
+            summary = getattr(self, field)
+            if isinstance(summary, UnavailableSummary):
+                missing.setdefault(summary.reason, []).append(field)
+            elif isinstance(summary, (ResultHistory, FoodDiaryEntries, MoodEntries, FoodChoices, MealPlans, MealPhotos)):
+                out += summary.lines()
+        return [*self._figures(), *out, *(f"- {', '.join(names)}: not available ({reason})" for reason, names in missing.items())]
+
+    def _figures(self) -> list[str]:
         out: list[str] = []
         if self.health_number is not None:
             hn = self.health_number
@@ -151,23 +163,17 @@ class MemberContext(_Summary):
                          "unchanged": "unchanged from the previous result", "first": "first result"}[hn.trend]
                 out.append(f"- health_number: {hn.displayed_score:.1f} ({hn.status}; {hn.category} pattern; {trend}; "
                            f"{hn.attempts} result(s); latest {hn.completed_month}). Lower is better on the 1-10 scale.")
-            else:
-                out.append(f"- health_number: not available ({hn.reason})")
         if self.body_composition is not None:
             bc = self.body_composition
             if isinstance(bc, BodyCompositionSummary):
                 fat = f"body fat {bc.body_fat_percent}%" if bc.body_fat_available else "body fat not available for those measurements"
                 bmi = f"BMI {bc.bmi}" if bc.bmi is not None else "BMI not available"
                 out.append(f"- body_composition: {bmi}; {fat}; {bc.attempts} result(s); latest {bc.completed_month}.")
-            else:
-                out.append(f"- body_composition: not available ({bc.reason})")
         if self.blood_markers is not None:
             bm = self.blood_markers
             if isinstance(bm, BloodMarkerSummary):
                 flags = ", ".join(f"{k} {'in range' if v else 'out of range' if v is False else 'not entered'}" for k, v in bm.in_range.items())
                 out.append(f"- blood_markers: {flags}; suggestion state {bm.recommendation_state}; {bm.attempts} result(s); latest {bm.completed_month}.")
-            else:
-                out.append(f"- blood_markers: not available ({bm.reason})")
         if self.mood is not None:
             md = self.mood
             if isinstance(md, MoodSummary):
@@ -179,8 +185,6 @@ class MemberContext(_Summary):
                 out.append(f"- mood: {md.days_logged_30d} day(s) logged in the last 30 ({spread}); most often {md.most_common}; "
                            f"{balance}; {trend}; current streak {md.day_streak} day(s). "
                            "These are the member's own entries, not a diagnosis.")
-            else:
-                out.append(f"- mood: not available ({md.reason})")
         if self.food_pattern is not None:
             fp = self.food_pattern
             if isinstance(fp, FoodPatternSummary):
@@ -190,10 +194,7 @@ class MemberContext(_Summary):
                 plan = "a meal plan is assigned to a day this week" if fp.plan_assigned_within_7d else "no meal plan assigned this week"
                 out.append(f"- food_pattern: {habit} ({fp.days_logged_30d} day(s), {fp.entries_30d} entries in the last 30, "
                            f"{fp.days_saved_30d} day(s) marked complete); usually records {times}; "
-                           f"{fp.meal_plans_saved} saved meal plan(s); {plan}. "
-                           "What they ate is not included, only how consistently they record it.")
-            else:
-                out.append(f"- food_pattern: not available ({fp.reason})")
+                           f"{fp.meal_plans_saved} saved meal plan(s); {plan}.")
         if self.health_assessment is not None:
             ha = self.health_assessment
             if isinstance(ha, HealthAssessmentSummary):
@@ -201,16 +202,12 @@ class MemberContext(_Summary):
                          "unchanged": "unchanged from the previous result", "first": "first result"}[ha.trend]
                 out.append(f"- health_assessment: total {ha.total} of 33 ({ha.status}; {trend}; {ha.attempts} result(s); "
                            f"latest {ha.completed_month}). Lower is better on the 11-33 scale.")
-            else:
-                out.append(f"- health_assessment: not available ({ha.reason})")
         if self.simple_quiz is not None:
             sq = self.simple_quiz
             if isinstance(sq, SimpleQuizSummary):
                 before = f"; previously {sq.previous_yes_count} yes" if sq.previous_yes_count is not None else ""
                 out.append(f"- simple_quiz: {sq.yes_count} yes and {sq.no_count} no of 8{before}; taken {sq.attempts} time(s); "
                            f"latest {sq.completed_month}. It is a count only, with no score or range.")
-            else:
-                out.append(f"- simple_quiz: not available ({sq.reason})")
         return out
 
 
@@ -218,9 +215,9 @@ class ApplicationState(_Summary):
     """Where the member is in the application, which is not how they are.
 
     `saved` says only whether something exists, never what it holds. It is
-    still theirs, so it is None unless they let Sprout use it. Food Choices is
-    not in the list they agreed to (sprout_permission/terms.py, INFORMATION):
-    it decides which button Veye shows and is never told to the model."""
+    still theirs, so it is None unless they let Sprout use it. Whether they
+    have Food Choices was not in the first two versions of the words: here it
+    decides which button Veye shows and is not told to the model."""
 
     returning: bool = False
     intro_guide: Literal["not_started", "in_progress", "paused", "completed", "skipped"] | None = None
@@ -240,9 +237,10 @@ class ApplicationState(_Summary):
 
 
 # Where each summary goes.
-_FIELDS = {"health_number_summary": "health_number", "body_composition_summary": "body_composition", "blood_marker_summary": "blood_markers",
+FIELDS = {"health_number_summary": "health_number", "body_composition_summary": "body_composition", "blood_marker_summary": "blood_markers",
            "mood_summary": "mood", "food_pattern_summary": "food_pattern", "health_assessment_summary": "health_assessment",
-           "simple_quiz_summary": "simple_quiz"}
+           "simple_quiz_summary": "simple_quiz", "result_history": "result_history", "food_diary_entries": "food_diary",
+           "mood_entries": "mood_entries", "food_choices": "food_choices", "meal_plans": "meal_plans", "meal_photos": "meal_photos"}
 
 
 def _month(value: datetime) -> str:
@@ -250,25 +248,29 @@ def _month(value: datetime) -> str:
 
 
 class MemberContextService:
-    def __init__(self, db: Session, *, outside: bool = False) -> None:
+    def __init__(self, db: Session, *, llm: LLMProvider | None = None, media: ObjectStorage | None = None) -> None:
+        """`llm`: who the prompt this context goes into is for. `media`: where
+        the meal photos are, for a prompt that may carry them."""
         self.db = db
-        # The prompt this context goes into leaves Veye (an outside AI company).
-        self.outside = outside
+        self.media = media
+        self.outside = llm is not None and leaves_veye(llm)
+        # And it is the one service that the permission words name.
+        self.covered = llm is not None and covers(llm.describe())
 
     def may_use(self, principal: CurrentPrincipal, *, hold: bool = False) -> bool:
         """The member's own Sprout choice, read now and never cached. Sharing
         with the Veye team is a different choice and is not looked at here.
 
-        While the words they agreed to do not cover an outside AI company, a
-        real member's information is kept out of a prompt that goes to one,
-        whatever the provider has been configured or cleared for."""
+        A real member's information leaves Veye only for the service that the
+        permission words name, and only for somebody who agreed to words that
+        name it (sprout_permission/terms.py), whatever the provider has been
+        configured or cleared for."""
         if principal.member_id is None:
             return False
         outside = self.outside and classify_for(principal) is DataClassification.REAL_MEMBER
-        if outside and not COVERS_OUTSIDE_AI:
+        if outside and not self.covered:
             return False
-        # Agreed to earlier words, which said it was not covered: not covered.
-        return SproutPermissionService(self.db).personalizes(principal.member_id, hold=hold, under=current_terms(self.db).label if outside else None)
+        return SproutPermissionService(self.db).personalizes(principal.member_id, hold=hold, outside=outside)
 
     def application_state(self, principal: CurrentPrincipal, *, returning: bool, with_saved: bool) -> ApplicationState:
         """`with_saved`: the question is one that it helps with. What a member
@@ -312,7 +314,7 @@ class MemberContextService:
             withheld = UnavailableSummary(
                 reason="the member has not turned on Sprout personalization, so Sprout answers without their health information; "
                        "they can turn it on in Settings, under Your privacy choices")
-            for scope, field in _FIELDS.items():
+            for scope, field in FIELDS.items():
                 if scope in allowed:
                     context[field] = withheld
             return MemberContext(**context)
@@ -323,7 +325,7 @@ class MemberContextService:
             not_agreed = UnavailableSummary(reason="not covered by the words this member agreed to; they can turn personalization on again in Settings to include it")
             for scope in allowed:
                 if scope not in agreed:
-                    context[_FIELDS[scope]] = not_agreed
+                    context[FIELDS[scope]] = not_agreed
             allowed = [scope for scope in allowed if scope in agreed]
             context["scopes"] = tuple(allowed)
         if "health_number_summary" in allowed:
@@ -393,12 +395,28 @@ class MemberContextService:
             context["mood"] = self._mood_summary(member_id)
         if "food_pattern_summary" in allowed:
             context["food_pattern"] = self._food_pattern_summary(member_id)
+        context.update(self._entries(principal, member_id, allowed))
         return MemberContext(**context)
+
+    def _entries(self, principal: CurrentPrincipal, member_id: UUID, allowed: list[str]) -> dict:
+        """What they wrote and chose, and their earlier results."""
+        today, name = date.today(), principal.first_name
+        read = {
+            "result_history": (lambda: records.results(self.db, member_id), "no earlier results to compare with"),
+            "food_diary_entries": (lambda: records.food_diary(self.db, member_id, today=today, first_name=name), "nothing in the Food Diary in the last 14 days"),
+            "mood_entries": (lambda: records.moods(self.db, member_id, today=today, first_name=name), "no moods logged in the last 14 days"),
+            "food_choices": (lambda: records.food_choices(self.db, member_id, first_name=name), "no foods picked in Food Choices yet"),
+            "meal_plans": (lambda: records.meal_plans(self.db, member_id, first_name=name), "no meal plans saved yet"),
+            "meal_photos": (lambda: self._meal_photos(member_id, today, name), "no meal photos in the last 14 days"),
+        }
+        return {FIELDS[scope]: found() or UnavailableSummary(reason=reason) for scope, (found, reason) in read.items() if scope in allowed}
+
+    def _meal_photos(self, member_id: UUID, today: date, name: str | None) -> MealPhotos | None:
+        return records.meal_photos(self.db, member_id, self.media, today=today, first_name=name) if self.media is not None else None
 
     # ---- deterministic aggregation -------------------------------------------
     # Raw rows -> VEYE arithmetic -> a short structured summary -> the model.
-    # The model never sees a row, a date finer than a month, or any free text
-    # the member typed.
+    # A figure is always Veye's: the model is given it and never works it out.
 
     def _mood_summary(self, member_id: UUID):
         from app.mood.models import MoodEntry
@@ -452,7 +470,7 @@ class MemberContextService:
             return UnavailableSummary(reason="no food diary entries or meal plans saved yet")
 
         days = {e.entry_date for e in entries}
-        buckets = Counter(_meal_bucket(e.meal_time) for e in entries)
+        buckets = Counter(meal_bucket(e.meal_time) for e in entries)
         logged = len(days)
         logging: HowOften = ("most_days" if logged >= 20 else "some_days" if logged >= 8
                              else "occasional" if logged >= 1 else "none")
@@ -470,24 +488,6 @@ def _balance(entries) -> int | None:
 
     scores = [MOOD_BALANCE[e.mood] for e in entries]
     return round(sum(scores) / len(scores)) if scores else None
-
-
-def _meal_bucket(meal_time) -> str:
-    """A meal time rounded to the part of day. The exact minute is of no use to
-    a model and is one more thing that does not need to leave the database."""
-    hour = getattr(meal_time, "hour", None)
-    if hour is None:
-        try:
-            hour = int(str(meal_time).split(":")[0])
-        except (ValueError, IndexError):
-            return "unknown"
-    if hour < 11:
-        return "breakfast"
-    if hour < 15:
-        return "lunch"
-    if hour < 18:
-        return "afternoon"
-    return "evening"
 
 
 def _meal_plan_counts(db: Session, member_id: UUID, today: date) -> tuple[int, bool]:

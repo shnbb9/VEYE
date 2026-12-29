@@ -28,6 +28,12 @@ class SuggestedActionOut(BaseModel):
     label: str
 
 
+class WebSourceOut(BaseModel):
+    """A site that a web search returned. The link is Google's."""
+    title: str
+    url: str
+
+
 class MessageOut(BaseModel):
     id: UUID
     role: str
@@ -36,6 +42,7 @@ class MessageOut(BaseModel):
     sources: list[SourceOut] = []
     feedback: FeedbackOut | None = None
     actions: list[SuggestedActionOut] = []
+    web_sources: list[WebSourceOut] = []
     created_at: datetime
 
 
@@ -102,6 +109,7 @@ class AskResponse(BaseModel):
     # Sprout choice), restricted (on, but not in this environment) or none.
     health_context: str = "none"
     actions: list[SuggestedActionOut] = []
+    web_sources: list[WebSourceOut] = []
     # How worried the fixed rules were about this message, if at all.
     safety_level: str | None = None
 

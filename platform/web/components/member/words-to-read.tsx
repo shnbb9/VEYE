@@ -13,7 +13,7 @@ import styles from "./words-to-read.module.css";
 
 const ASKS: Record<WordsToRead["key"], { text: string; href: string }> = {
   sprout_permission: {
-    text: "The words about Sprout using your health information have changed. Sprout keeps to what you agreed to before.",
+    text: "The words about Sprout using your health information have changed. Until you agree to the new ones, Sprout uses no more than you agreed to before.",
     href: "/app/settings?section=privacy",
   },
   team_sharing: {

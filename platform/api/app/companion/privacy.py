@@ -1,7 +1,8 @@
 """Outbound privacy layer for the Companion.
 
 Primary control  — the structured allowlist: `MemberContext` only has the
-                   fields it declares; identifiers have nowhere to live.
+                   fields it declares; identifiers have nowhere to live but in
+                   what the member wrote themselves.
 Secondary control — free-text scrubbing of the member's own words and any
                    string the prompt carries, using pluggable detectors
                    (regex today; a stronger detector implements `PiiDetector`).
@@ -18,6 +19,15 @@ from typing import Protocol
 from app.auth.principal import CurrentPrincipal
 from app.companion.providers.llm import LLMMessage, LLMRequest
 from app.observability.masking import KnownIdentifiers, contains_identifier, term_pattern
+
+
+# A passage, or something a member wrote, cannot open a section of the prompt,
+# pose as another source or carry a token that Veye fills in.
+_OPENS_A_SECTION = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|\[(?=source\b))", re.IGNORECASE | re.MULTILINE)
+
+
+def as_reference(text: str) -> str:
+    return _OPENS_A_SECTION.sub("", text).replace("{{", "{ {").replace("}}", "} }").strip()
 
 
 @dataclass(frozen=True)
@@ -125,7 +135,7 @@ class OutboundPrivacyFilter:
         # general; the classification is about whose data it is.
         filtered = LLMRequest(system=system, messages=messages, max_tokens=request.max_tokens,
                               temperature=request.temperature, metadata=dict(request.metadata),
-                              client_content=request.client_content, classification=request.classification)
+                              client_content=request.client_content, classification=request.classification, pictures=request.pictures)
         for value in (filtered.system, *(m.content for m in filtered.messages), *filtered.metadata.values()):
             if contains_identifier(value, self.known):
                 raise PrivacyViolation("A direct identifier survived the outbound privacy filter; the request was not sent.")

@@ -242,10 +242,10 @@ def test_each_switch_changes_what_it_says_and_nothing_about_safety(member_client
     assert ask(member_client, "I want to end my life")["safety_level"] and ask(member_client, "How many mg of zinc?")["outcome"] == "prohibited"
 
 
-def test_a_settings_row_from_before_the_switches_has_them_all_on():
+def test_a_settings_row_from_before_the_switches_has_them_on_and_the_web_search_off():
     from app.companion.settings import options_of
 
-    assert options_of(CompanionSettings(options=None)) == {key: True for key in OPTIONS}
+    assert options_of(CompanionSettings(options=None)) == {key: key != "web_lookup" for key in OPTIONS}
 
 
 # ---- links in a reply --------------------------------------------------------------------

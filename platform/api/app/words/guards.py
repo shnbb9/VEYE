@@ -219,13 +219,26 @@ _OTHERS = r"(?:(?:outside|external|other|another|any|third[- ]party) (?:\w+ )?(?
 _OTHERS_RE = re.compile(rf"\b{_OTHERS}\b", re.IGNORECASE)
 _DENIED_RE = re.compile(rf"\b{NOT}\b[^.!?;]*\b{_OTHERS}\b|\b{_OTHERS} (?:never|cannot|can't|does not|doesn't|do not|don't|will not|won't|is not|isn't|are not|aren't)\b", re.IGNORECASE)
 _TWISTED_RE = re.compile(rf"\b{NOT} (?:only|just|stop|prevent|keep|limit|block|mind|object)\b", re.IGNORECASE)
-WHY_NOT_OUTSIDE_AI = ("Veye keeps members\u2019 health information away from outside AI companies, and that is part of how Veye is built. No words here can change it, "
-                      "so the words must not say otherwise. If it should ever change, Veye itself is changed first and every member is asked.")
+WHY_NOT_OUTSIDE_AI = ("Nothing here lets an outside AI company have members\u2019 health information. Only Sprout is written by one, and members agree to that in Sprout\u2019s own "
+                      "permission words and nowhere else, so these words must not say otherwise.")
+
+
+WHY_NOT_ANOTHER_AI = ("Sprout runs on Google Cloud and on nothing else, and that is part of how Veye is built. No words here can change it, so the words must not say that "
+                      "another company gets members\u2019 health information.")
+_NOT_GOOGLE_RE = re.compile(r"\b(?:openai|chat ?gpt|gpt-?\d?|anthropic|claude|microsoft|copilot|llama|mistral|deepseek|groq)\b", re.IGNORECASE)
+
+
+def other_ai_problems(text: str) -> list[Problem]:
+    """For Sprout's own permission, whose words name Google: no wording may say
+    that any other company gets the information."""
+    return [Problem(WHY_NOT_ANOTHER_AI, sentence) for sentence in sentences(text)
+            if _NOT_GOOGLE_RE.search(sentence) or (_OTHERS_RE.search(sentence) and (not _DENIED_RE.search(sentence) or _TWISTED_RE.search(sentence)))]
 
 
 def outside_ai_problems(text: str, *, any_company: bool = True) -> list[Problem]:
-    """While `COVERS_OUTSIDE_AI` is False, no wording may say that an outside AI
-    company gets a member's health information. `any_company`: nor any other
+    """For the words about anything but Sprout (sharing with the team, signing
+    up): none may say that an outside AI company gets a member's health
+    information. That is agreed to in Sprout's own words and nowhere else. `any_company`: nor any other
     company, where the text is about who gets it."""
     out = []
     for sentence in sentences(text):

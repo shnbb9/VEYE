@@ -150,7 +150,7 @@ def test_a_tip_finished_after_the_member_switched_off_is_thrown_away(member_clie
     answers = iter([True, True, True, False])
     seen = []
 
-    def personalizes(self, member_id, *, hold=False, under=None):
+    def personalizes(self, member_id, *, hold=False, outside=False):
         seen.append(hold)
         return next(answers)
 

@@ -112,7 +112,7 @@ test("a crisis reply: a bad one is refused in words, a good one is said by Sprou
   }
 });
 
-test("permission for Sprout: an outside AI company cannot be written in, and members are asked again", async ({ browser }) => {
+test("permission for Sprout: another AI company cannot be written in, and members are asked again", async ({ browser }) => {
   test.slow();
   const admin = await consolePage(browser);
   const stamp = Date.now().toString(36);
@@ -130,13 +130,13 @@ test("permission for Sprout: an outside AI company cannot be written in, and mem
     await open(admin, `${SCREEN}&text=sprout_permission`);
     await expect(admin.getByTestId("words-members-asked")).toContainText("asked to read the new words");
     // The list is what the code uses: a line for each, and none to add or remove.
-    await expect(admin.getByTestId("words-lines").getByRole("textbox")).toHaveCount(7);
+    await expect(admin.getByTestId("words-lines").getByRole("textbox")).toHaveCount(6);
     await expect(admin.getByTestId("words-lines").getByRole("button")).toHaveCount(0);
 
-    await rewrite(admin, "words-outside_ai", "Google reads your health information.");
-    await expect(admin.getByTestId("words-problem").first()).toContainText("Veye keeps members’ health information away from outside AI companies");
+    await rewrite(admin, "words-outside_ai", "Sprout is an AI. What it uses is sent to Google and to OpenAI.");
+    await expect(admin.getByTestId("words-problem").first()).toContainText("Sprout runs on Google Cloud and on nothing else");
     await expect(admin.getByTestId("words-publish")).toBeDisabled();
-    await rewrite(admin, "words-outside_ai", "This does not let an outside AI company process your health information.");
+    await rewrite(admin, "words-outside_ai", "Sprout is an AI that runs on Google Cloud, which works for Veye. What it uses is sent there.");
 
     await admin.getByTestId("words-purpose").fill(`So Sprout can talk with you about your own progress (${stamp}).`);
     await expect(admin.getByTestId("words-preview")).toContainText(stamp);

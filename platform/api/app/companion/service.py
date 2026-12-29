@@ -19,6 +19,7 @@ import logging
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy import func, or_
@@ -27,7 +28,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
-from app.companion import features, foods
+from app.companion import features, foods, lookup
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, MEDICAL, NONE, OTHER, RANK, SELF_HARM, UNSURE, Assessment, assess
 from app.companion.models import (
     CompanionConversation,
@@ -55,7 +56,7 @@ from app.companion.policy import (
 )
 from app.companion.privacy import OutboundPrivacyFilter, PrivacyViolation, known_identifiers_for
 from app.companion.prompt import PromptBuilder
-from app.companion.providers.llm import LLMProvider, LLMResponse, ProviderFailed, ProviderNotConfigured, classify_for, leaves_veye
+from app.companion.providers.llm import LLMProvider, LLMResponse, ProviderFailed, ProviderNotConfigured, classify_for
 from app.companion.safety import OutputSafety
 from app.companion.safety_copy import SafetyWords, distress_words, urgent_words
 from app.companion.settings import get_or_create_settings, options_of
@@ -126,8 +127,18 @@ def passing(exc: Exception) -> bool:
 _POINTS_BACK = re.compile(r"\b(it|its|it's|that|this|those|these|them|they|so|then|also|and|but|what about|how about|why|instead|more)\b", re.IGNORECASE)
 
 
+_PHOTO = re.compile(r"\b(?:photos?|pictures?|pics?)\b", re.IGNORECASE)
 _THANKS = re.compile(r"(?:(?:ok(?:ay)?|alright|cool|great|got it|fine|no worries|thanks?|thank you|thx|ty|cheers|bye|then|so much|a lot|anyway)[\s,.!]*)+", re.IGNORECASE)
+_HELLO = re.compile(r"(?:(?:hi+|he+y+|hello|hiya|yo|howdy|good (?:morning|afternoon|evening)|morning|evening|sprout|there|again)[\s,.!]*)+", re.IGNORECASE)
+_THANKED = re.compile(r"\b(?:thanks?|thank you|thx|ty|cheers|bye)\b", re.IGNORECASE)
 _ASKS = re.compile(r"(?:(?:and|so|ok|okay|but|also),? )*(?:can|could|do|does|is|are|where|how|what|which|will|when)\b", re.IGNORECASE)
+
+
+def in_passing(text: str) -> bool:
+    """Only a hello or a thank-you. "Ok" by itself is not: it can be a yes to
+    what Sprout just asked."""
+    said = text.strip()
+    return bool(_HELLO.fullmatch(said) or (_THANKS.fullmatch(said) and _THANKED.search(said)))
 
 
 def follows_on(text: str) -> bool:
@@ -236,6 +247,8 @@ class CompanionReply:
     health_context: str = HEALTH_NONE
     # Buttons the application offers under this reply (features.py).
     actions: list[dict] = field(default_factory=list)
+    # The sites a web search returned for it (lookup.py).
+    web_sources: list[dict] = field(default_factory=list)
     # Kept with the message either way; is the member shown them?
     show_sources: bool = True
     # How worried the fixed rules were, when they were worried at all.
@@ -253,7 +266,7 @@ class CompanionService:
         self.options = options_of(self.settings)
         self.knowledge = KnowledgeService(db, runtime.object_store, runtime.embeddings)
         self.llm: LLMProvider = runtime.llm
-        self.context_service = MemberContextService(db, outside=leaves_veye(self.llm))
+        self.context_service = MemberContextService(db, llm=self.llm, media=runtime.media_store)
         self._words: SafetyWords | None = None
 
     @property
@@ -399,7 +412,9 @@ class CompanionService:
                 trace.error_category = "daily_limit"
             else:
                 with meter.counted_as(meter.CHAT, principal.member_id):
-                    reply_text, outcome, passages, extra = self._generate(principal, conversation, member_message, decision, text, known, trace)
+                    reply_text, outcome, passages, extra = self._generate(
+                        principal, conversation, member_message, decision, text, known, trace,
+                        calm=assessment.level == NONE and not (assessment.unsure or worried or self._worried_lately(principal.member_id, now)))
             trace.retrieved_sources = [p.provenance() for p in passages]
             if worried:
                 # The care line closes it; nothing is offered under it.
@@ -600,7 +615,7 @@ class CompanionService:
         return rank > known
 
     def _generate(self, principal: CurrentPrincipal, conversation: CompanionConversation, member_message: CompanionMessage,
-                  decision: PolicyDecision, text: str, known, trace: CompanionTrace) -> tuple[str, str, list[RetrievedChunk], dict]:
+                  decision: PolicyDecision, text: str, known, trace: CompanionTrace, *, calm: bool) -> tuple[str, str, list[RetrievedChunk], dict]:
         # 3. Retrieval orchestrator -> approved knowledge only, within the policy's scopes.
         #    The query is the member's own words, less anything that says who
         #    they are; the built request is filtered again at step 6. Whose
@@ -618,8 +633,19 @@ class CompanionService:
             log.warning("no answer: approved knowledge could not be searched (%s): %s", exc.category, exc)
             trace.error_category = exc.category
             return NOT_REACHED if passing(exc) else NOT_CONNECTED, OUTCOME_UNAVAILABLE, [], {"error": exc.category}
-        # 4. Structured member context: allowlisted summaries for the permitted scopes.
-        context = self.context_service.build(principal, decision.member_data_scopes, decision)
+        # 4. Structured member context. Not only what the topic is about: one
+        # Sprout that knows them, on every ordinary answer (owner, 29 Dec 2026),
+        # with what they agreed to and nothing else. The photos only when they
+        # talk of a meal. While it is off, only what the question is about is
+        # said to be missing.
+        # Nothing with a hello: it would be answered with the diary.
+        only_hello = in_passing(text)
+        wanted = () if only_hello else decision.member_data_scopes
+        if not only_hello and self.context_service.may_use(principal):
+            wanted = PolicyEngine(self.settings.policy).known_of_them()
+            if not (decision.category == FOOD or foods.about_food(text) or _PHOTO.search(text)):
+                wanted = tuple(scope for scope in wanted if scope != "meal_photos")
+        context = self.context_service.build(principal, wanted, replace(decision, member_data_scopes=wanted))
         # 5. Prompt.
         builder = PromptBuilder(companion_name=self.settings.name)
         history, recalled, quoted = self._history(principal, conversation, member_message, builder.max_history)
@@ -639,18 +665,24 @@ class CompanionService:
                  or (bool(lately) and bool(features.asked_about(lately[-1])) and len(text.split()) <= 8 and bool(_ASKS.match(text)) and not foods.about_food(text)))
         pointed = any(features.mentioned(said) for role, said in history[-4:] if role == "sprout")
         # Nor about food, which Sprout answers itself.
-        offer = self.options["feature_recommendations"] and (asked or decision.matched_rule in SAYS_HOW or not (pointed or decision.category == FOOD))
+        offer = not only_hello and self.options["feature_recommendations"] and (asked or decision.matched_rule in SAYS_HOW or not (pointed or decision.category == FOOD))
         in_play = " ".join([*lately, text]) if follows_on(text) else text
-        request = builder.build(
-            decision=decision, passages=passages, context=context, history=history, message=text,
+        # About food, or after a reply that was: "so what should I have tomorrow".
+        eating = not only_hello and (decision.category == FOOD or foods.about_food(in_play) or any(foods.about_food(said) for role, said in history[-1:] if role == "sprout"))
+        # Something may be looked up on the web only for somebody we are not
+        # worried about, and only while this month still has free searches.
+        may_search = calm and not only_hello and self.options["web_lookup"] and hasattr(self.llm, "look_up") and lookup.left(self.db) > 0
+        compose = partial(
+            builder.build, decision=decision, passages=passages, context=context, history=history, message=text,
             # Whose conversation this is, from the session rather than from
             # anything the browser sent. A member's own message can carry health
             # information no context block mentions.
             classification=classify_for(principal), quoted=quoted,
             features=features.prompt_lines() if offer else None, asked=asked,
-            food_list=foods.prompt_lines(in_play) if decision.category == FOOD else None,
-            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"],
+            food_list=foods.prompt_lines(in_play) if eating else None,
+            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"], may_search=may_search, passing=only_hello,
         )
+        request = compose()
         # 6. Minimum-necessary / PII-PHI filter on everything that would leave the boundary.
         try:
             request, privacy_report = outbound.filter_request(request)
@@ -663,8 +695,14 @@ class CompanionService:
         # an urgent one most of all, must not wait for one.
         self.db.commit()
         started = time.perf_counter()
+        found: lookup.Found | None = None
         try:
             response = self.llm.complete(request)
+            if may_search and (phrase := lookup.asked_for(response.text)) is not None:
+                found = self._look_up(principal, phrase, outbound, context.lines())
+                request, privacy_report = outbound.filter_request(compose(found=lookup.lines(found) if found else []))
+                with meter.counted_as(meter.LOOKUP, principal.member_id):
+                    response = self.llm.complete(request)
         except ProviderNotConfigured as exc:
             log.warning("no answer: %s (%s)", exc, exc.category)
             trace.error_category = exc.category
@@ -695,11 +733,14 @@ class CompanionService:
             trace.error_category = "source_withdrawn"
             trace.safety_result = "not_shown"
             return SOURCE_WITHDRAWN, OUTCOME_UNAVAILABLE, [], {"health_context": health, "error": "source_withdrawn"}
+        if lookup.asked_for(response.text) is not None:     # asked again, or unasked: not a reply to anybody
+            trace.provider, trace.model, trace.error_category = response.provider, response.model, "asked_to_search"
+            return NOT_REACHED, OUTCOME_UNAVAILABLE, passages, {"health_context": health, "error": "asked_to_search"}
         # 8. Output safety.
         safety = OutputSafety(safe_response=self.settings.safe_response, fallback=self.settings.fallback, known=known).check(response.text)
         # 9. Personalization inside the trust boundary: a redaction mark the
         #    model copied becomes words, and only the known token is replaced.
-        unmarked, _ = without_marks(foods.without_portions(safety.text) if decision.category == FOOD else safety.text)
+        unmarked, _ = without_marks(foods.without_portions(safety.text) if eating else safety.text)
         personalized = substitute(unmarked, {MEMBER_FIRST_NAME_TOKEN: principal.first_name})
         trace.provider, trace.model = response.provider, response.model
         self._used(trace, response)
@@ -712,12 +753,28 @@ class CompanionService:
                                               recommend=self.options["feature_recommendations"], onboarding=self.options["onboarding_guidance"])
         extra = {
             "actions": actions,
+            "web_sources": lookup.shown(found) if found is not None and not safety.result.startswith("blocked") else [],
             "context_scopes": list(context.scopes), "personal": personal, "health_context": health,
             "provider": response.provider, "model": response.model,
             "latency_ms": response.latency_ms, "input_tokens": response.input_tokens, "output_tokens": response.output_tokens,
             "safety_result": safety.result, "personalized": bool(personalized.substituted), "privacy_redactions": privacy_report.redactions,
         }
         return personalized.text, OUTCOME_ANSWERED, passages, extra
+
+    def _look_up(self, principal: CurrentPrincipal, phrase: str, outbound: OutboundPrivacyFilter, theirs: list[str]) -> lookup.Found | None:
+        """What the web says, or None: the phrase was not one that may leave,
+        or nothing came back. The phrase is never logged."""
+        sendable = lookup.phrase_to_send(phrase, outbound=outbound, theirs=theirs, engine=PolicyEngine(self.settings.policy))
+        self.db.commit()    # nothing is held while the web is waited for
+        if sendable is None:
+            log.info("a web search was not made: the phrase was not only about a subject")
+            return None
+        try:
+            with meter.counted_as(meter.LOOKUP, principal.member_id):
+                return self.llm.look_up(sendable)  # type: ignore[attr-defined]  # asked for just before: only some providers can
+        except (ProviderFailed, ProviderNotConfigured) as exc:
+            log.warning("nothing was looked up (%s)", exc.category)
+            return None
 
     def _in_full(self, conversation: CompanionConversation, member_message: CompanionMessage, text: str) -> str:
         """What to search for. "Is that good?" says nothing by itself and found
@@ -851,7 +908,7 @@ class CompanionService:
             conversation_id=conversation.id, role="sprout", content=reply_text, outcome=outcome, policy_decision_id=decision_row.id,
             provider=extra.get("provider"), model=extra.get("model"), latency_ms=extra.get("latency_ms"),
             input_tokens=extra.get("input_tokens"), output_tokens=extra.get("output_tokens"), safety_result=extra.get("safety_result"),
-            context_scopes=extra.get("context_scopes", []), personal=bool(extra.get("personal")), suggested_actions=extra.get("actions", []), trace_id=trace.trace_id, created_at=now,
+            context_scopes=extra.get("context_scopes", []), personal=bool(extra.get("personal")), suggested_actions=extra.get("actions", []), web_sources=extra.get("web_sources", []), trace_id=trace.trace_id, created_at=now,
         )
         self.db.add(reply)
         self.db.flush()
@@ -871,7 +928,7 @@ class CompanionService:
             sources=[c.provenance() for c in passages], context_scopes=extra.get("context_scopes", []),
             provider=extra.get("provider"), model=extra.get("model"), safety_result=extra.get("safety_result"),
             trace_id=trace.trace_id, personalized=bool(extra.get("personalized")),
-            health_context=extra.get("health_context", HEALTH_NONE), actions=extra.get("actions", []),
+            health_context=extra.get("health_context", HEALTH_NONE), actions=extra.get("actions", []), web_sources=extra.get("web_sources", []),
             show_sources=self.options["show_sources"],
         )
 

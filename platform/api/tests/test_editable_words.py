@@ -102,7 +102,7 @@ def test_the_built_in_words_have_not_changed():
     assert {key: hashlib.sha256(text.encode()).hexdigest()[:12] for key, text in BUILT_IN.items()} == AS_BUILT
     assert SAFETY_COPY_VERSION == "safety-2026-12-26-draft5"
     built = sprout.current_terms()
-    assert (built.version, built.label, built.hash) == (2, "sprout-personalization-2026-12-26-v2", "d39ca92047f9a7470f7e9ab984637d234bf373c29b4cf9b9a27d1537db332b96")
+    assert (built.version, built.label, built.hash) == (3, "sprout-personalization-2026-12-29-v3", "f6903227aa877658fa35dd508580299aeefc6f44cc4fe52aa0b191c7887227c3")
     assert sharing.terms_hash(sharing.DEFAULT_TERMS) == "f13f3f5216ed9becf6cabe0af8c0c072ab0fb7c05f21c445e1548f4209cad162"
 
 
@@ -389,36 +389,45 @@ NEW_PURPOSE = "So Sprout can talk with you about your own progress."
 
 
 def test_the_lines_are_what_the_code_uses():
-    assert tuple(sprout.SCOPE_NAMES) == sprout.INFORMATION_SCOPES and set(sprout.INFORMATION_SCOPES) == set(MEMBER_DATA_SCOPES)
+    behind = [scope for line in sprout.LINES for scope in line.scopes]
+    assert sorted(behind) == sorted(MEMBER_DATA_SCOPES), "every kind of record is behind exactly one line"
     assert sprout.agreed_scopes(sprout.POLICY_VERSION) == set(MEMBER_DATA_SCOPES), "a new version needs its line in agreed_scopes"
     assert sprout.agreed_scopes(f"{sprout.POLICY_VERSION}-w7") == set(MEMBER_DATA_SCOPES)
-    assert sprout.agreed_scopes(sprout.FIRST_VERSION) == sprout.agreed_scopes("something else") == set(MEMBER_DATA_SCOPES) - set(sprout.ADDED_IN_V2)
+    earlier = {"health_number_summary", "body_composition_summary", "blood_marker_summary", "mood_summary", "food_pattern_summary"}
+    assert sprout.agreed_scopes(sprout.FIRST_VERSION) == sprout.agreed_scopes("something else") == earlier
+    assert sprout.agreed_scopes(sprout.SECOND_VERSION) == sprout.agreed_scopes(f"{sprout.SECOND_VERSION}-w3") == earlier | {"health_assessment_summary", "simple_quiz_summary"}
+    # And only the words that say it goes to Google let it.
+    assert sprout.covers_outside(f"{sprout.POLICY_VERSION}-w2") and not any(sprout.covers_outside(label) for label in (sprout.FIRST_VERSION, sprout.SECOND_VERSION, f"{sprout.SECOND_VERSION}-w1", ""))
 
 
 def test_a_line_cannot_be_removed_added_or_made_to_say_something_else(admin_client):
     lines = sprout.built_in_words().information
-    without = {k: v for k, v in lines.items() if k != "mood_summary"}
+    without = {k: v for k, v in lines.items() if k != "moods"}
     refused = admin_client.put(f"{WORDS}/sprout_permission/draft", json=sprout_words(information=without))
     assert refused.status_code == 422 and "still uses this" in refused.json()["detail"] and "Moods" in refused.json()["detail"]
     [seen] = problems(admin_client, "sprout_permission", sprout_words(information=without))
     assert seen["field"] == "information"
     extra = admin_client.put(f"{WORDS}/sprout_permission/draft", json=sprout_words(information={**lines, "sleep": "Your sleep"}))
     assert extra.status_code == 422 and "cannot be added" in extra.json()["detail"]
-    assert admin_client.put(f"{WORDS}/sprout_permission/draft", json=sprout_words(information={**lines, "mood_summary": " "})).status_code == 422
-    for line, why in (("How you feel", "has to name it"), ("Moods, and your photos", "does not get this"), ("Moods and your Health Number", "line of its own")):
-        found = problems(admin_client, "sprout_permission", sprout_words(information={**lines, "mood_summary": line}))
+    assert admin_client.put(f"{WORDS}/sprout_permission/draft", json=sprout_words(information={**lines, "moods": " "})).status_code == 422
+    for line, why in (("How you feel, with your notes", "has to name everything"), ("Your moods", "has to name everything"), ("Your moods with your notes, and your heart rate", "does not get this"),
+                      ("Your moods with your notes, and your Food Diary", "line of its own")):
+        found = problems(admin_client, "sprout_permission", sprout_words(information={**lines, "moods": line}))
         assert [p for p in found if why in p["why"] and p["sentence"] == line], (line, found)
-    assert problems(admin_client, "sprout_permission", sprout_words(information={**lines, "mood_summary": "Your moods: how often you logged each"})) == []
+    assert problems(admin_client, "sprout_permission", sprout_words(information={**lines, "moods": "Your moods, day by day, and the notes you wrote with them"})) == []
 
 
 @pytest.mark.parametrize("field,text,why", [
-    ("outside_ai", "Google reads your health information.", "outside AI companies"),
-    ("purpose", "So that Gemini can answer you.", "outside AI companies"),
-    ("outside_ai", "An outside AI company may process your health information, but not your name.", "outside AI companies"),
-    ("outside_ai", "This does not stop an outside AI company from reading it.", "outside AI companies"),
-    ("outside_ai", "Nothing else happens.", "outside AI company"),
-    ("without", "Sprout still reads your photos.", "does not get this"),
-    ("never", "Sprout never gets your notes, what you ate, exact dates, your name or your contact details.", "their photos"),
+    ("outside_ai", "Sprout is an AI. What it uses is sent to Google and to OpenAI.", "on nothing else"),
+    ("purpose", "So that ChatGPT can answer you.", "on nothing else"),
+    ("outside_ai", "Sprout is an AI on Google Cloud, where it is sent. Another AI company may process it too.", "on nothing else"),
+    ("outside_ai", "Sprout is an AI, and it does not let an outside AI company have your health information.", "Google"),
+    ("outside_ai", "Sprout is an AI on Google Cloud, where it is sent. Google never keeps it.", "nobody has checked"),
+    ("outside_ai", "Sprout is an AI. It runs on Google Cloud and nothing leaves Veye when it is sent there.", "nobody has checked"),
+    ("outside_ai", "Nothing else happens.", "sent to Google"),
+    ("without", "Sprout still reads your medicines.", "does not get this"),
+    ("never", "Sprout never gets your last name or anything about other members.", "their contact details"),
+    ("never", "Sprout never gets your email address or your last name.", "other members"),
     ("separate", "This is separate from sharing with the Veye team, but the team can see your answers.", "does not let the team see"),
     ("withdrawal", "You can turn this off at any time, and Sprout deletes your whole conversation.", "stays in the conversation"),
     ("withdrawal", "Write to us and we will think about it.", "at any time"),
@@ -433,11 +442,13 @@ def test_permission_words_that_say_what_is_not_so_are_refused(admin_client, fiel
     assert admin_client.post(f"{WORDS}/sprout_permission/publish").status_code == 422
 
 
-def test_no_words_switch_an_outside_company_on(admin_client):
-    from app.companion import context
-
-    publish(admin_client, "sprout_permission", sprout_words(outside_ai=doc("No outside AI company gets your health information.")))
-    assert sprout.COVERS_OUTSIDE_AI is False and context.COVERS_OUTSIDE_AI is False
+def test_no_words_let_another_company_in_or_google_out(admin_client):
+    """Who processes it is the code's, whatever the words say: one service, by
+    the running identity."""
+    publish(admin_client, "sprout_permission", sprout_words(outside_ai=doc("Sprout is an AI that runs on Google Cloud, which works for Veye. What it uses is sent there.")))
+    assert sprout.covers({"provider": "gemini", "backend": "vertex"})
+    for other in ({"provider": "gemini", "backend": "developer"}, {"provider": "groq", "external": True}, {"provider": "outside", "external": True}, {}):
+        assert not sprout.covers(other), other
     assert "COVERS_OUTSIDE_AI" not in (Path(__file__).parents[1] / "app" / "words" / "routes.py").read_text(encoding="utf-8")
 
 
@@ -464,7 +475,7 @@ def test_new_permission_words_ask_members_again_and_keep_what_they_agreed_to(cli
     with SessionLocal() as db:
         first, second = db.query(MemberSproutPermissionEvent).order_by(MemberSproutPermissionEvent.created_at).all()
         assert (first.policy_version, first.terms_hash, first.purpose) == (sprout.POLICY_VERSION, old["hash"], sprout.PURPOSE), "kept as it was"
-        assert (second.terms_hash, second.purpose, len(second.scope)) == (mine["terms"]["hash"], NEW_PURPOSE, 7)
+        assert (second.terms_hash, second.purpose, len(second.scope)) == (mine["terms"]["hash"], NEW_PURPOSE, 6)
 
 
 def test_a_member_who_has_not_agreed_again_is_held_to_the_old_scope(client, admin_client):
@@ -477,7 +488,7 @@ def test_a_member_who_has_not_agreed_again_is_held_to_the_old_scope(client, admi
         db.commit()
     publish(admin_client, "sprout_permission", sprout_words(purpose=NEW_PURPOSE))
     mine = http.get(SPROUT).json()
-    assert mine["asked_again"] is True and len(mine["adds"]) == 2 and "Health Assessment" in mine["adds"][0]
+    assert mine["asked_again"] is True and len(mine["adds"]) == 6 and "Health Assessment" in mine["adds"][0]
     held = _context("words.first@demo.veye.test")
     assert "health_number_summary" in held.scopes and not {"health_assessment_summary", "simple_quiz_summary"} & set(held.scopes)
     turn_on_sprout(http)
@@ -501,7 +512,7 @@ def test_broken_or_outdated_permission_words_are_never_shown(client, admin_clien
     good = {"base": sprout.POLICY_VERSION, "words": sprout_words(purpose=NEW_PURPOSE)["value"]}
     with caplog.at_level(logging.WARNING, logger="veye.words"):
         for value in ({"base": sprout.POLICY_VERSION, "words": {"title": "x"}}, {**good, "base": "sprout-personalization-of-before"},
-                      {**good, "words": {**good["words"], "outside_ai": doc("Google reads your health information.")}}):
+                      {**good, "words": {**good["words"], "outside_ai": doc("OpenAI reads your health information.")}}):
             caplog.clear()
             with SessionLocal() as db:
                 db.query(PlatformPolicyVersion).delete()
@@ -548,7 +559,7 @@ def test_the_fixed_words_of_sharing_can_be_reworded_and_members_are_asked_again(
     ("companion_use", "Sprout gets this too.", "separate choice"),
     ("expiry_rule", "For 12 months.", "until the member withdraws"),
     ("decline_effect", "If you say no you lose your account.", "costs a member nothing"),
-    ("purpose", "So that Google can read your records.", "outside AI companies"),
+    ("purpose", "So that Google can read your records.", "outside AI company"),
     ("summary", "This is a HIPAA form.", "lawyer"),
 ])
 def test_sharing_words_that_say_what_is_not_so_are_refused(admin_client, field, text, why):

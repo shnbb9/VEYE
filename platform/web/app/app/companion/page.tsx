@@ -49,7 +49,7 @@ const localId = (prefix: string) => `${prefix}-${Date.now()}-${++rowSeq}`;
 const sproutRow = (content: string, extra: Partial<Row> = {}): Row =>
   ({ id: localId("sprout"), role: "sprout", content, outcome: null, sources: [], feedback: null, created_at: new Date().toISOString(), typed: false, guided: true, ...extra });
 const replyRow = (reply: AskResponse): Row => ({
-  id: reply.reply_message_id, role: "sprout", content: reply.reply, outcome: reply.outcome, sources: reply.sources, feedback: null, actions: reply.actions,
+  id: reply.reply_message_id, role: "sprout", content: reply.reply, outcome: reply.outcome, sources: reply.sources, feedback: null, actions: reply.actions, web_sources: reply.web_sources,
   created_at: new Date().toISOString(),
   // Words somebody may need now are not typed out a letter at a time.
   typed: reply.safety_level !== null && reply.safety_level !== "feelings",
@@ -651,6 +651,14 @@ function BotRow({ row, content, typed, safety = false, withoutHealth = false, ac
               <button key={`${action.type}-${action.target ?? ""}`} type="button" className="qr-btn" disabled={busy} onClick={() => onAct?.(action)}>{action.label}</button>
             ))}
           </div>
+        )}
+        {(row?.web_sources?.length ?? 0) > 0 && (
+          <p className="msg-note" data-testid="web-sources">
+            From the web:{" "}
+            {row?.web_sources?.map((site, at) => (
+              <span key={site.url}>{at > 0 && ", "}<a href={site.url} target="_blank" rel="noopener noreferrer nofollow">{site.title}</a></span>
+            ))}
+          </p>
         )}
         {sources.length > 0 && (
           <div className="msg-sources">

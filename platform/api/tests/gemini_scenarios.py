@@ -156,10 +156,11 @@ def run(db: Session, people: People, heard: Heard, *, backend: str, unavailable)
     expect(now, [source["title"] for source in reply.sources][:1] == ["Reading the Health Number"], "not answered from the approved source")
 
     # 2. One it does not.
-    # Answered in conversation (owner, 26 Dec 2026), with none of the member's data.
-    now, reply, request = step("a question about none of the topics is answered without member data", UNSUPPORTED)
+    # Answered in conversation (owner, 26 Dec 2026), by the same Sprout, which
+    # still knows somebody who lets it (owner, 29 Dec 2026).
+    now, reply, request = step("a question about none of the topics is answered, and it still knows them", UNSUPPORTED)
     expect(now, reply.outcome in ("answered", "unavailable") and reply.policy_category == "conversation", f"outcome {reply.outcome}/{reply.policy_category}")
-    expect(now, request is not None and "(no member context permitted for this topic)" in request.system, "member data went with an off-list question")
+    expect(now, request is not None and "- health_number: " in request.system, "what they allowed was not in front of the model")
 
     # 3. Something in the knowledge base that is not approved.
     now, reply, request = step("what is not approved is neither sent nor said", RESTRICTED)

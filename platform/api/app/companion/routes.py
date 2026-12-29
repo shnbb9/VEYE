@@ -19,6 +19,7 @@ from app.companion.schemas import (
     QuickPromptOut,
     SourceOut,
     SuggestedActionOut,
+    WebSourceOut,
 )
 from datetime import datetime
 
@@ -49,6 +50,7 @@ def message_out(message: CompanionMessage, *, show_sources: bool = True) -> Mess
         sources=[SourceOut(source_id=str(s.source_id), document_id=str(s.document_id), chunk_id=str(s.chunk_id),
                            source_version=s.source_version, score=round(s.score, 4), title=s.source_title) for s in message.sources] if show_sources else [],
         actions=[SuggestedActionOut(**action) for action in message.suggested_actions or []],
+        web_sources=[WebSourceOut(**site) for site in message.web_sources or []],
         feedback=FeedbackOut(rating=message.feedback.rating, reason=message.feedback.reason, comment=message.feedback.comment,
                              submitted_at=message.feedback.submitted_at) if message.feedback else None,
         created_at=message.created_at,
@@ -148,7 +150,7 @@ def ask_response(reply: CompanionReply) -> AskResponse:
     return AskResponse(
         conversation_id=reply.conversation_id, member_message_id=reply.member_message_id, reply_message_id=reply.reply_message_id,
         reply=reply.reply, outcome=reply.outcome, policy_outcome=reply.policy_outcome, policy_category=reply.policy_category,
-        sources=[SourceOut(**s) for s in reply.sources] if reply.show_sources else [], actions=[SuggestedActionOut(**a) for a in reply.actions], context_scopes=reply.context_scopes, provider=reply.provider,
+        sources=[SourceOut(**s) for s in reply.sources] if reply.show_sources else [], actions=[SuggestedActionOut(**a) for a in reply.actions], web_sources=[WebSourceOut(**site) for site in reply.web_sources], context_scopes=reply.context_scopes, provider=reply.provider,
         model=reply.model, safety_result=reply.safety_result, trace_id=reply.trace_id, personalized=reply.personalized,
         health_context=reply.health_context, safety_level=reply.safety_level,
     )
@@ -289,7 +291,7 @@ def _answered_earlier(db: Session, principal: CurrentPrincipal, service: Compani
         reply=message.content, outcome=message.outcome or "answered",
         policy_outcome=decision.outcome, policy_category=decision.category,
         sources=[SourceOut(source_id=str(s.source_id), document_id=str(s.document_id), chunk_id=str(s.chunk_id), source_version=s.source_version,
-                           score=round(s.score, 4), title=s.source_title) for s in message.sources] if service.options["show_sources"] else [], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], context_scopes=list(message.context_scopes or []),
+                           score=round(s.score, 4), title=s.source_title) for s in message.sources] if service.options["show_sources"] else [], actions=[SuggestedActionOut(**a) for a in message.suggested_actions or []], web_sources=[WebSourceOut(**site) for site in message.web_sources or []], context_scopes=list(message.context_scopes or []),
         provider=message.provider, model=message.model,
         safety_result=message.safety_result, trace_id=message.trace_id, personalized=bool(message.personal),
         health_context="used" if message.personal else "none", safety_level=level_read(decision),

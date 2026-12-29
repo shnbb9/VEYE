@@ -4,6 +4,8 @@ export type Source = { source_id: string; document_id: string; chunk_id: string;
 export type Feedback = { rating: "helpful" | "not_helpful"; reason: string | null; comment: string | null; submitted_at: string };
 /** A button under a reply. The server names an application area; routeForAction (guided-flows-api.ts) owns the route, and an unknown one shows nothing. */
 export type SuggestedAction = { type: string; target: string | null; label: string };
+/** A site that a web search returned for a reply. */
+export type WebSource = { title: string; url: string };
 export type Message = {
   id: string;
   role: "member" | "sprout";
@@ -12,6 +14,7 @@ export type Message = {
   sources: Source[];
   feedback: Feedback | null;
   actions?: SuggestedAction[];
+  web_sources?: WebSource[];
   created_at: string;
 };
 /** `messages` is the latest page (50); `has_earlier` says older ones exist.
@@ -43,6 +46,7 @@ export type AskResponse = {
   policy_category: string | null;
   sources: Source[];
   actions: SuggestedAction[];
+  web_sources?: WebSource[];
   context_scopes: string[];
   provider: string | null;
   model: string | null;

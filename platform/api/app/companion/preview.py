@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from datetime import date
 
 from sqlalchemy.orm import Session
 
 from app.companion import features
 from app.companion.context import (
+    FIELDS,
     ApplicationState,
     FoodPatternSummary,
     HealthNumberSummary,
@@ -25,10 +27,11 @@ from app.companion.context import (
 )
 from app.companion.distress import assess
 from app.companion.personalization import MEMBER_FIRST_NAME_TOKEN, substitute, without_marks
-from app.companion.policy import OUTCOME_ALLOW, OUTCOME_ESCALATE, OUTCOME_PROHIBIT, OUTCOME_SUPPORT
+from app.companion.policy import OUTCOME_ALLOW, OUTCOME_ESCALATE, OUTCOME_PROHIBIT, OUTCOME_SUPPORT, PolicyEngine
 from app.companion.privacy import OutboundPrivacyFilter, PrivacyViolation
 from app.companion.prompt import PromptBuilder
 from app.companion.providers.llm import DataClassification, leaves_veye
+from app.companion.records import FoodChoices, FoodDiaryEntries, Meal, MoodDay, MoodEntries
 from app.companion.safety import OutputSafety
 from app.companion.service import OUTCOME_ANSWERED, OUTCOME_ESCALATED, OUTCOME_OFF_TOPIC, OUTCOME_PROHIBITED, OUTCOME_SAFETY, OUTCOME_UNAVAILABLE, CompanionService
 from app.core.runtime import Runtime
@@ -39,9 +42,6 @@ from app.usage import meter
 
 FIRST_NAME = "Robin"
 OFF = UnavailableSummary(reason="the member has not turned on Sprout personalization, so Sprout answers without their health information")
-FIELDS = {"health_number_summary": "health_number", "body_composition_summary": "body_composition", "blood_marker_summary": "blood_markers",
-          "mood_summary": "mood", "food_pattern_summary": "food_pattern",
-          "health_assessment_summary": "health_assessment", "simple_quiz_summary": "simple_quiz"}
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,13 @@ PERSONAS: dict[str, Persona] = {
                                 "mood": MoodSummary(days_logged_30d=21, distribution_30d={"calm": 12, "happy": 6, "tired": 3}, most_common="calm", balance_score=74, balance_entries=21,
                                                     balance_window_days=30, trend="steadier", day_streak=5, latest_month="2026-12"),
                                 "food_pattern": FoodPatternSummary(entries_30d=58, days_logged_30d=22, days_saved_30d=18, entries_per_logged_day=2.6, common_meal_times=["breakfast", "lunch", "evening"],
-                                                                   logging="most_days", meal_plans_saved=2, plan_assigned_within_7d=True)}),
+                                                                   logging="most_days", meal_plans_saved=2, plan_assigned_within_7d=True),
+                                "food_diary": FoodDiaryEntries(meals=(
+                                    Meal(day=date(2026, 12, 28), when="evening", ate="“baked salmon with broccoli”", felt=("Calm",), note="“slept well after this”"),
+                                    Meal(day=date(2026, 12, 28), when="lunch", ate="“cheese sandwich at my desk”", felt=("Tired",), note="“heavy head by three”"),
+                                    Meal(day=date(2026, 12, 27), when="breakfast", ate="“eggs with spinach”"))),
+                                "mood_entries": MoodEntries(days=(MoodDay(day=date(2026, 12, 28), mood="calm"), MoodDay(day=date(2026, 12, 27), mood="tired", note="“up late”"))),
+                                "food_choices": FoodChoices(picked={"Protein": ("Fish", "Whole eggs"), "Fat": ("Avocado",)})}),
 }
 
 # The server's own words, so an outside model may be sent them.
@@ -143,7 +149,9 @@ def preview(db: Session, runtime: Runtime, companion: CompanionService, *, perso
     except SEARCH_FAILED as exc:
         return _no_answer(shown, exc)
     shown.sources = [{"title": p.source_title, "version": p.source_version, "heading": p.heading, "score": round(p.score, 4)} for p in passages]
-    context = _context(member, decision.member_data_scopes)
+    # As for a member: everything they agreed to, and nothing about what they did not.
+    known = PolicyEngine(companion.settings.policy).known_of_them()
+    context = _context(member, tuple(scope for scope in known if scope != "meal_photos") if member.records is not None else decision.member_data_scopes)
     saved = member.state.saved if options["onboarding_guidance"] and features.asked_about(text) else None
     state = member.state.model_copy(update={"saved": saved})
     step = features.next_step(saved) if saved is not None else None

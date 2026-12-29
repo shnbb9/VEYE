@@ -22,7 +22,7 @@ export function SproutTermsText({ terms, on }: { terms: SproutTerms; on: boolean
       <h4>{on ? "What Sprout uses" : "What Sprout would use"}</h4>
       <ul>{terms.information.map((item) => <li key={item}>{item}</li>)}</ul>
       <WordsText html={html.never} text={terms.never} />
-      <h4>An outside AI company</h4>
+      <h4>Who processes it</h4>
       <WordsText html={html.outside_ai} text={terms.outside_ai} />
       <h4>For how long</h4>
       {html.withdrawal

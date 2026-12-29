@@ -155,7 +155,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="card">
-            <div className="card__head"><div><h2 className="card__title">Member data Sprout may use</h2><p className="t-support">Short structured summaries only — never the raw record, never contact details.</p></div></div>
+            <div className="card__head"><div><h2 className="card__title">Member data Sprout may use</h2><p className="t-support">Used on every ordinary answer, once the member has agreed. Never their last name or contact details.</p></div></div>
             <div className="card__body stack gap-3">
               {settings.member_data_scope_options.map((scope) => (
                 <label key={scope} className="switch">
@@ -164,7 +164,7 @@ export default function SettingsPage() {
                   <span className="switch__track" /><span className="check__text">{scope.replace(/_/g, " ")}</span>
                 </label>
               ))}
-              <p className="t-support">Mood and food-pattern summaries are built from the member’s own entries as counts and trends — never a note or a meal description. Sprout gets none of this unless the member has turned on Sprout personalization, which is their own choice and separate from sharing with the team.</p>
+              <p className="t-support">Notes, meals, moods and photos are from the last 14 days. A note that reads as if somebody may not be safe is left out, and nobody is told of it. Sprout gets none of this unless the member has let Sprout use their health information, which is their own choice and separate from sharing with the team.</p>
             </div>
           </div>
 

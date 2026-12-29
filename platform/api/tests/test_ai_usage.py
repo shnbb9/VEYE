@@ -128,7 +128,8 @@ def test_every_purpose_is_counted_and_whose_it_was_where_a_member_caused_it(memb
     assert admin_client.post("/api/v1/admin/companion/advanced/provider-status/test").status_code == 200
 
     found = {row.purpose: row for row in totals()}
-    assert set(found) == set(meter.PURPOSES) - {meter.OTHER}, "each named, and nothing under 'Something else'"
+    # A web search has its own double (tests/test_web_lookup.py, which counts it).
+    assert set(found) == set(meter.PURPOSES) - {meter.OTHER, meter.LOOKUP}, "each named, and nothing under 'Something else'"
     theirs = {purpose for purpose, row in found.items() if row.member_id is not None}
     assert theirs == {meter.CHAT, meter.SEARCH, meter.GUIDE, meter.PERSONAL_TIP}
     assert all(found[purpose].member_id == member.member_id for purpose in theirs)

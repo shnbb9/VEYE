@@ -95,6 +95,9 @@ class CompanionMessage(Base):
     # The buttons shown under a reply: [{"type", "target", "label"}], each
     # checked against features.py before it was stored.
     suggested_actions: Mapped[list] = mapped_column(JsonType, nullable=False, default=list, server_default="[]")
+    # The sites a web search returned for this reply: [{"title", "url"}], as
+    # Google gave them (lookup.py). Nearly always none.
+    web_sources: Mapped[list] = mapped_column(JsonType, nullable=False, default=list, server_default="[]")
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

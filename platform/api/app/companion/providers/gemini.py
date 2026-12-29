@@ -33,6 +33,7 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
+from app.companion.lookup import Found, WebSource
 from app.companion.providers.google_backend import CutShort, Refused, choose_backend, used_by
 from app.companion.providers.llm import (
     NO_MEMBER_CONTEXT,
@@ -41,8 +42,10 @@ from app.companion.providers.llm import (
     LLMRequest,
     LLMResponse,
     MemberDataNotCleared,
+    ProviderNotConfigured,
     carries_client_content,
 )
+from app.usage import meter
 
 __all__ = ["DEFAULT_LOCATION", "DEFAULT_MODEL", "GeminiLLMProvider", "MemberDataNotCleared", "carries_member_data"]
 
@@ -140,8 +143,9 @@ class GeminiLLMProvider:
                 "a developer API key. The client's own documents go only through Vertex AI.")
 
         started = time.perf_counter()
-        contents = [{"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]}
-                    for m in request.messages]
+        contents: list[dict] = [{"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]} for m in request.messages]
+        if request.pictures and contents:
+            contents[-1]["parts"] += [{"inline_data": {"mime_type": picture.content_type, "data": picture.data}} for picture in request.pictures]
         response, attempts = self.backend.call(lambda client, timeout_ms: client.models.generate_content(
             model=self.model, contents=contents, config=self._config(request, timeout_ms)), answered=_an_answer)
         used, text, reason = used_by(response), _text(response), _finish_reason(response)
@@ -161,6 +165,30 @@ class GeminiLLMProvider:
             raise failure
         return answer
 
+    def look_up(self, phrase: str) -> Found:
+        """What the web says about a phrase that Veye has read and passed
+        (lookup.py). No prompt of Sprout's, no conversation, no member: the
+        phrase and nothing else. Google's search for regulated industries, which
+        by its documentation logs no customer data."""
+        if self.backend.is_developer:
+            raise ProviderNotConfigured("Looking something up goes only through Vertex AI.")
+        config = {"system_instruction": "Report briefly what reliable sources say, in plain words and at most 150 words. Prefer official and well-known sites. Give no medical advice and no amounts of supplements or medicines.",
+                  "max_output_tokens": 500 + THINKING_ROOM, "tools": [{"enterprise_web_search": {}}],
+                  "automatic_function_calling": {"disable": True}, "automatic_continuation": False}
+        response, _ = self.backend.call(lambda client, timeout_ms: client.models.generate_content(
+            model=self.model, contents=[{"role": "user", "parts": [{"text": f"Search the web for: {phrase}"}]}],
+            config={**config, "http_options": {"timeout": timeout_ms}}), answered=_an_answer)
+        candidates = getattr(response, "candidates", None) or []
+        about = getattr(candidates[0], "grounding_metadata", None) if candidates else None
+        pages = [page for chunk in getattr(about, "grounding_chunks", None) or [] if (page := getattr(chunk, "web", None)) is not None and getattr(page, "uri", None)]
+        # Each search is billed when something came back, so each is counted.
+        with meter.together():
+            for _ in getattr(about, "web_search_queries", None) or ([None] if pages else []):
+                meter.count(meter.WEB_SEARCH, meter.WEB_SEARCH_MODEL, input_tokens=0, output_tokens=0, cost_usd=0.0)
+        if not pages or not _an_answer(response):
+            raise Refused("Nothing was found.")
+        return Found(text=_text(response), sources=tuple(WebSource(title=page.title or page.domain or "", url=page.uri) for page in pages))
+
     def _config(self, request: LLMRequest, timeout_ms: int) -> dict:
         # Deliberately NOT sent:
         #   temperature / top_p / top_k — "ignored by the backend" on this model
@@ -173,9 +201,9 @@ class GeminiLLMProvider:
         return {
             "system_instruction": request.system,
             "max_output_tokens": request.max_tokens + THINKING_ROOM,
-            # No public web grounding. Sprout answers from approved Veye
-            # knowledge and the member's own summaries, and a model that can
-            # reach the open web is answering from something else.
+            # No web search here. This prompt may hold a member's own words, and
+            # a model that can search would write its searches out of them.
+            # `look_up` is the call that searches, and it is told nothing.
             "tools": [],
             # One answer is one request: the SDK would otherwise follow on by
             # itself, where nothing here counts it.
@@ -190,7 +218,7 @@ class GeminiLLMProvider:
             **self.backend.describe(),
             "member_data_cleared": self.member_data_cleared,
             "accepts": "general, synthetic_member" + (", real_member" if self.member_data_cleared else ""),
-            "web_grounding": "off",
+            "web_grounding": "never with a member's prompt",
         }
 
 

@@ -13088,15 +13088,19 @@
   // everything agreed to is on screen first (app/sprout_permission/terms.py).
   const SPROUT_KEY = 'veye_sprout_personalization';
   const SPROUT_TERMS = {
-    purpose: 'So Sprout can answer you about your own progress and write your Personal tip.', recipient: 'Sprout, inside Veye. Not the Veye team.',
-    information: ['Health Number: your latest result, its range, and whether it went up or down', 'Body composition: your latest BMI and body fat', 'Blood markers: which ones are in range',
-      'Moods: how often you logged each one, your Balance score and your streak', 'Food diary and meal plans: how often you log and plan'],
-    never: 'From your records, Sprout never gets your notes, what you ate, your photos, exact dates, your name or your contact details.',
+    purpose: 'So Sprout can answer you about your own food, moods and progress, and write your Personal tip.', recipient: 'Sprout. Not the Veye team.',
+    information: ['Your results: Health Number, Health Assessment, Simple Quiz, body composition and blood markers, and how they changed',
+      'Your Food Diary: how often you log, and from the last 14 days what you ate, how you felt and your notes',
+      'Your meal photos: the latest ones, when you ask about a meal',
+      'Your Food Choices: the foods you picked and added',
+      'Your meal plans: the days you saved, with their meals and notes',
+      'Your moods: how often you logged each one, your Balance score, and each day of the last 14 with your notes'],
+    never: 'Sprout calls you by your first name. From your account it never gets your last name, your date of birth, your email address or any other contact details, and it never gets anything about other members.',
     separate: "This is separate from sharing with the Veye team. It does not let the team see your health information. If you don't share with the team, answers Sprout writes from it are hidden from them too.",
-    outside: 'This does not let an outside AI company process your health information. That would need a separate approval from you.',
+    outside: 'Sprout is an AI. It runs on Google Cloud, which works for Veye under an agreement. To write an answer, the information above is sent there. No other AI company gets it. If Sprout looks something up on the web, it searches for the subject only, never with your name, your results or your notes.',
     until: 'Until you turn it off. You can turn this off here at any time. From your next message, Sprout answers without your health information, and your Personal tip is removed. What Sprout already told you stays in your conversation.',
     without: 'If you leave this off, Sprout still answers about Veye, food and the app, without your health information.',
-    version: 'Version 1 (sprout-personalization-2026-11-25-v1)',
+    version: 'Version 3 (sprout-personalization-2026-12-29-v3)',
   };
   let sproutOpen = false;
   function loadSprout() {
@@ -13119,15 +13123,15 @@
     const box = document.getElementById('choiceSproutBox');
     if (!box) return;
     const s = loadSprout(), on = s.state === 'on', t = SPROUT_TERMS;
-    box.innerHTML = choiceHead('choiceSprout', 'Personalize Sprout using my health information', on) +
+    box.innerHTML = choiceHead('choiceSprout', 'Let Sprout use my health information', on) +
       '<p class="settings-help"><strong>' + (on ? 'On, since ' + sharingShortDate(s.authorizedAt) + '.' : s.state === 'turned_off' ? 'Off. You turned it off on ' + sharingShortDate(s.revokedAt) + '.' : 'Off.') + '</strong> ' +
-        (on ? 'Sprout may use summaries of your health information to answer you.' : 'Sprout answers without your health information.') + '</p>' +
+        (on ? 'Sprout may use your health information to answer you.' : 'Sprout answers without your health information.') + '</p>' +
       '<p class="settings-help">' + escapeHtml(t.separate) + '</p>' +
       '<div class="choice__actions"><button class="' + (on ? 'settings-outline' : 'settings-save') + '" type="button" aria-expanded="' + sproutOpen + '" aria-controls="sproutTerms" data-sprout-review>' +
         (on ? 'See what Sprout uses' : sproutOpen ? 'Hide' : 'Review and decide') + '</button>' + (on ? '<button class="settings-outline" type="button" data-sprout-off>Turn off</button>' : '') + '</div>' +
       '<div class="choice__panel" id="sproutTerms"' + (sproutOpen ? '' : ' hidden') + '><h4>Why</h4><p>' + t.purpose + ' <b>' + t.recipient + '</b></p>' +
         '<h4>' + (on ? 'What Sprout uses' : 'What Sprout would use') + '</h4><ul>' + t.information.map(item => '<li>' + item + '</li>').join('') + '</ul><p>' + t.never + '</p>' +
-        '<h4>An outside AI company</h4><p>' + t.outside + '</p><h4>For how long</h4><p>' + t.until + '</p><h4>When it is off</h4><p>' + t.without + '</p><p class="choice__meta">' + t.version + '</p>' +
+        '<h4>Who processes it</h4><p>' + t.outside + '</p><h4>For how long</h4><p>' + t.until + '</p><h4>When it is off</h4><p>' + t.without + '</p><p class="choice__meta">' + t.version + '</p>' +
         (on ? '' : '<div class="consent__choices" role="group" aria-label="Your choice"><button class="consent__choice" type="button" data-sprout-on>Turn on personalization</button>' +
           '<button class="consent__choice" type="button" data-sprout-keep>Keep it off</button></div>') + '</div>' +
       choiceHistory(s.events.map(ev => ({ text: ev.to === 'on' ? 'You turned personalization on' : 'You turned personalization off', at: ev.at })));

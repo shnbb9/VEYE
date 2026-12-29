@@ -133,7 +133,7 @@ PAGES: dict[str, Page] = {page.key: page for page in (
          sprout.KEY,
          ("Every kind of information Sprout uses has its own line. You can reword a line; you cannot remove or add one, because the list is what Veye really does.",
           "Says that this is separate from sharing with the team, that it can be turned off at any time, and what Sprout never gets.",
-          "Never says that an outside AI company, such as Google, gets members\u2019 health information. Veye does not allow it, and no words here can change that."),
+          "Says that Sprout is an AI that runs on Google Cloud, and that what it uses is sent there. It cannot name another company, or promise what Google does with it: a lawyer has to check that first."),
          sprout.SproutWords.model_validate, sprout.words_problems,
          lambda words: {"base": sprout.POLICY_VERSION, "words": words.model_dump(mode="json")},
          lambda: sprout.built_in_words().model_dump(mode="json"), {"base": sprout.POLICY_VERSION, "built_in": True},
@@ -172,7 +172,7 @@ def _members_asked(db: Session, key: str) -> int | None:
 
 _FIELD_NAMES = {
     "title": "Title", "purpose": "Why", "recipient": "Who gets it", "information": "What Sprout uses", "never": "What Sprout never gets",
-    "separate": "A separate choice", "outside_ai": "An outside AI company", "withdrawal": "Changing your mind", "without": "When it is off",
+    "separate": "A separate choice", "outside_ai": "Who processes it", "withdrawal": "Changing your mind", "without": "When it is off",
     "expiry_rule": "For how long", "summary": "First words", "details": "Full terms", "categories": "What is shared", "companion_use": "About Sprout",
     "not_covered": "What is not covered", "decline_effect": "Saying no", "doc": "The words", "numbers": "Telephone numbers",
 }
@@ -291,7 +291,7 @@ def _detail(db: Session, key: str) -> dict:
         "draft": None if draft is None or value is None else {"value": value, "saved_at": aware(draft.updated_at), "saved_by": draft.created_by_name},
         "members_asked": asked,
         "asked_again": None if asked is None else ASKED_AGAIN.format(who="Sprout" if key == SPROUT else "the team"),
-        "lines": ([{"key": scope, "name": name} for scope, name in sprout.SCOPE_NAMES.items()] if key == SPROUT
+        "lines": ([{"key": line.key, "name": line.name} for line in sprout.LINES] if key == SPROUT
                   else [{"key": kind, "name": name} for kind, name in sharing.CATEGORY_NAMES.items()] if key == SHARING else []),
     }
 

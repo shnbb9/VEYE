@@ -141,7 +141,7 @@ test.describe("two separate choices", () => {
     await expect(page.getByTestId("sprout-turn-on")).toBeHidden();
     await page.getByTestId("sprout-review").click();
     const terms = page.getByTestId("sprout-terms");
-    for (const heading of ["Why", "What Sprout would use", "An outside AI company", "For how long", "When it is off"]) await expect(terms.getByRole("heading", { name: heading })).toBeVisible();
+    for (const heading of ["Why", "What Sprout would use", "Who processes it", "For how long", "When it is off"]) await expect(terms.getByRole("heading", { name: heading })).toBeVisible();
     await expect(terms).toContainText("Version");
     const words = ((await card.textContent()) ?? "").toLowerCase();
     for (const never of ["hipaa", "authorization", "authorisation", "phi"]) expect(words).not.toMatch(new RegExp(`\\b${never}\\b`));

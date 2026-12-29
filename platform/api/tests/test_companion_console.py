@@ -12,7 +12,7 @@ from app.admin.models import AdminAuditEntry
 from app.companion.models import CompanionConversation, CompanionMessage, CompanionPolicyDecision
 from app.companion.providers.google_backend import DEVELOPER
 from app.companion.providers.llm import LLMResponse, MemberDataNotCleared, ProviderFailed
-from app.companion.settings import OPTIONS
+from app.companion.settings import OFF_AT_FIRST, OPTIONS
 from app.core.runtime import get_runtime
 from app.db.session import SessionLocal
 from app.notifications.models import NotificationOutbox
@@ -33,7 +33,8 @@ def saved(admin) -> dict:
 
 def test_the_switches_are_on_until_switched_and_each_change_is_recorded(admin_client):
     payload = saved(admin_client)
-    assert payload["options"] == {key: True for key in OPTIONS}
+    # The web search waits for somebody to switch it on (owner, 29 Dec 2026).
+    assert OFF_AT_FIRST == {"web_lookup"} and payload["options"] == {key: key not in OFF_AT_FIRST for key in OPTIONS}
     payload["options"]["show_sources"] = False
     assert admin_client.put(SETTINGS, json=payload).json()["options"]["show_sources"] is False
     # A console that does not know the switches saves without them, and changes none.

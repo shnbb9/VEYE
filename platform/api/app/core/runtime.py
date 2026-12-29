@@ -126,7 +126,8 @@ def build_runtime(config: Settings | None = None) -> Runtime:
         else:
             langfuse_status = "enabled-but-unavailable"
     telemetry = TelemetryRecorder(exporters, pseudonym_key=reveal(config.telemetry_pseudonym_key) or "", environment=config.environment,
-                                  capture_content=config.ai_telemetry_capture_content)
+                                  # A prompt holds what members wrote: kept on somebody's own machine only.
+                                  capture_content=config.ai_telemetry_capture_content and config.is_local)
     return Runtime(settings=config, auth_provider=auth_provider, identity=identity, email=email, llm=llm, embeddings=embeddings,
                    object_store=object_store, media_store=media_store, telemetry=telemetry, langfuse_status=langfuse_status,
                    tip_llm=tip_llm, human=build_human_verifier(config))

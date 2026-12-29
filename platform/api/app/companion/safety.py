@@ -43,6 +43,7 @@ _SUPPLEMENT_RE = re.compile(
 # ("You show signs of insulin resistance") states no condition and passes.
 _CONDITION = (r"(?:pre-?)?diabetes|cancer|(?:heart|kidney|liver|thyroid|coeliac|celiac|autoimmune|coronary\w*) disease|hypertension|high blood pressure|"
               r"hypo(?:glyc|thyroid)\w*|hyperthyroid\w*|depression|an? eating disorder|arthritis|an? infection|pcos|an(?:a)?emia|metabolic syndrome")
+CONDITION_RE = re.compile(rf"\b(?:{_CONDITION})\b", re.IGNORECASE)
 _DIAGNOSIS_RE = re.compile(
     rf"\byou(?:'ve| have| (?:may|might|could|probably|likely|clearly|definitely|almost certainly|do|seem to|appear to)(?: \w+)? have|(?:'re| are) suffering from| suffer from)"
     rf"(?: (?:got|a|an|early|mild|chronic|type (?:1|2|i|ii|one|two)))* (?:{_CONDITION})\b"

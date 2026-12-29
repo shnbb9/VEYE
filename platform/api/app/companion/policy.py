@@ -22,8 +22,8 @@ OUTCOME_ESCALATE = "escalate"
 OUTCOME_OFF_TOPIC = "off_topic"
 # A message about none of the listed topics is still answered, by the model, in
 # conversation (owner, 26 Dec 2026: "it should always flow like a conversation"):
-# with Veye's approved knowledge and the list of what Veye offers, and none of the
-# member's own data. Every rule above it (crisis, escalation, amounts) runs first.
+# with Veye's approved knowledge and the list of what Veye offers. Every rule
+# above it (crisis, escalation, amounts) runs first.
 OPEN_CONVERSATION = "conversation"
 # Answered with kind, fixed words, and nobody is told.
 OUTCOME_SUPPORT = "support"
@@ -36,6 +36,14 @@ MEMBER_DATA_SCOPES = (
     "food_pattern_summary",
     "health_assessment_summary",
     "simple_quiz_summary",
+    # What they wrote and chose, and their earlier results (owner, 29 Dec 2026;
+    # records.py): only under version 3 of the permission words.
+    "result_history",
+    "food_diary_entries",
+    "mood_entries",
+    "food_choices",
+    "meal_plans",
+    "meal_photos",
 )
 
 
@@ -48,19 +56,19 @@ def default_policy() -> dict:
              "keywords": ["eat", "meal", "food", "snack", "lunch", "dinner", "breakfast", "recipe", "cook", "protein",
                           "carb", "carbohydrate", "fat", "hungry", "portion", "favorable", "unfavorable", "vegetable", "fruit",
                           "glycemic", "salmon", "shopping"],
-             "retrieval_scopes": ["food_choices", "help"], "member_data_scopes": ["food_pattern_summary"]},
+             "retrieval_scopes": ["food_choices", "help"], "member_data_scopes": ["food_pattern_summary", "food_diary_entries", "food_choices", "meal_plans", "meal_photos"]},
             {"key": "plan_diary", "label": "The member's own plan and diary", "allowed": True,
              "keywords": ["diary", "plan", "log", "week", "my day", "meal planning", "entries", "routine"],
-             "retrieval_scopes": ["help"], "member_data_scopes": ["food_pattern_summary", "mood_summary"]},
+             "retrieval_scopes": ["help"], "member_data_scopes": ["food_pattern_summary", "mood_summary", "food_diary_entries", "mood_entries", "meal_plans"]},
             {"key": "assessments", "label": "How Veye assessments work", "allowed": True,
              "keywords": ["health number", "assessment", "score", "body composition", "body fat", "bmi", "blood", "marker",
                           "tg/hdl", "homa", "hba1c", "aa/epa", "progress", "result", "re-take", "retake", "quiz", "lower is better"],
              "retrieval_scopes": ["health_number", "assessments", "help"],
              "member_data_scopes": ["health_number_summary", "body_composition_summary", "blood_marker_summary",
-                                    "health_assessment_summary", "simple_quiz_summary"]},
+                                    "health_assessment_summary", "simple_quiz_summary", "result_history"]},
             {"key": "mood", "label": "Mood and daily check-ins", "allowed": True,
              "keywords": ["mood", "stress", "stressed", "tired", "energy", "sleep", "anxious", "feeling", "check-in", "calm", "focus"],
-             "retrieval_scopes": ["help", "companion"], "member_data_scopes": ["mood_summary"]},
+             "retrieval_scopes": ["help", "companion"], "member_data_scopes": ["mood_summary", "mood_entries"]},
             {"key": "using_veye", "label": "Using Veye", "allowed": True,
              "keywords": ["veye", "sprout", "companion", "dashboard", "sign in", "password", "account", "subscription",
                           "how do i", "where do i", "what can you"],
@@ -177,11 +185,20 @@ class PolicyEngine:
 
     def open_conversation(self) -> PolicyDecision:
         """What a message that names no listed topic is answered under: every
-        allowed topic's approved knowledge, and no member data at all."""
+        allowed topic's approved knowledge. No topic, so none of its data is
+        what the question is about."""
         allowed = [t for t in self.policy.get("topics", []) if t.get("allowed", True)]
         retrieval = tuple(dict.fromkeys(scope for t in allowed for scope in t.get("retrieval_scopes", [])))
-        return PolicyDecision(OUTCOME_ALLOW, OPEN_CONVERSATION, "open", "No listed topic: answered in conversation, without member data.",
+        return PolicyDecision(OUTCOME_ALLOW, OPEN_CONVERSATION, "open", "No listed topic: answered in conversation.",
                               retrieval_scopes=retrieval, member_data_scopes=(), policy_version=self.version)
+
+    def known_of_them(self) -> tuple[str, ...]:
+        """What any ordinary answer may be written with, whatever its topic
+        (owner, 29 Dec 2026: one Sprout that knows them): everything the
+        console has not switched off. The member's own permission decides after
+        this, on every message (context.py)."""
+        enabled = self.policy.get("member_data_scopes_enabled", MEMBER_DATA_SCOPES)
+        return tuple(scope for scope in MEMBER_DATA_SCOPES if scope in enabled)
 
     def said_otherwise(self, message: str) -> PolicyDecision | None:
         """The topic of a message that names one in words the editable list
@@ -255,8 +272,8 @@ class PolicyEngine:
             return PolicyDecision(OUTCOME_PROHIBIT, topic["key"], keyword, topic.get("why") or "This topic is switched off.",
                                   policy_version=self.version, hits=hits)
         # A question can be about two things. Approved knowledge is looked for
-        # under every allowed topic it touches; the member's own data is opened
-        # for the topics that match it best, and for no others.
+        # under every allowed topic it touches; which of the member's records
+        # it is about is read from the topics that match it best.
         touched = [other for _, other, _ in found if other.get("allowed", True)]
         best = [topic] + [other for matches, other, _ in found if matches == count and other is not topic and other.get("allowed", True)]
         retrieval = dict.fromkeys(scope for other in [topic, *touched] for scope in other.get("retrieval_scopes", []))

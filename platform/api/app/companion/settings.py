@@ -33,7 +33,8 @@ DEFAULT_QUICK_PROMPTS = [
 ]
 
 
-# What an administrator may switch, each on unless it was switched off. None of
+# What an administrator may switch, each on unless it was switched off, or is
+# one of OFF_AT_FIRST. None of
 # them reaches the safety rules, what may be answered, or the member's consent:
 # those are not options.
 OPTIONS: dict[str, str] = {
@@ -42,12 +43,15 @@ OPTIONS: dict[str, str] = {
     "onboarding_guidance": "Offer new members a next step and the introduction guide",
     "progress_encouragement": "Acknowledge progress that is in the member's own results, when they have allowed Sprout to use them",
     "show_sources": "Show members which approved source a reply came from",
+    "web_lookup": "Let Sprout look something up on the web with Google: by subject only, never with anybody's name, results or notes",
 }
+# These wait for somebody to switch them on.
+OFF_AT_FIRST = frozenset({"web_lookup"})
 
 
 def options_of(row: CompanionSettings) -> dict[str, bool]:
     stored = row.options or {}
-    return {key: bool(stored.get(key, True)) for key in OPTIONS}
+    return {key: bool(stored.get(key, key not in OFF_AT_FIRST)) for key in OPTIONS}
 
 
 def get_or_create_settings(db: Session) -> CompanionSettings:

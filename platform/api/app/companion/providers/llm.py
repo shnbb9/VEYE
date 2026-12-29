@@ -68,6 +68,13 @@ class LLMMessage:
 
 
 @dataclass(frozen=True)
+class Picture:
+    """A photo that goes with a prompt."""
+    data: bytes = field(repr=False)
+    content_type: str
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     system: str
     messages: tuple[LLMMessage, ...]
@@ -78,6 +85,9 @@ class LLMRequest:
     # synthetic ones? None means nobody said, and a development adapter then
     # looks for itself and assumes the worst.
     client_content: bool | None = field(default=None, kw_only=True)
+    # The member's own meal photos, for a provider that can look at them
+    # (Gemini). They belong to the last message; the prompt says what each is.
+    pictures: tuple[Picture, ...] = field(default=(), kw_only=True, repr=False)
     # Required and keyword-only: there is deliberately no default, so adding a
     # new caller is a decision about whose data it carries rather than an
     # omission that silently inherits the permissive answer.
@@ -92,6 +102,7 @@ class LLMRequest:
             "temperature": self.temperature,
             "metadata": dict(self.metadata),
             "classification": self.classification.value,
+            "pictures": len(self.pictures),
         }
 
     @property

@@ -44,6 +44,8 @@ from tests.sprout_conversations import (
     CAUGHT,
     CONVERSATIONS,
     DIARY_DAYS,
+    LUNCHES,
+    MOOD_NOTES,
     ESCALATE,
     MAY,
     MOODS,
@@ -313,9 +315,10 @@ def _member(db, talk: Talk, number: int):
         attempt, _ = record_health_number_attempt(db, account.member_id, HealthNumberAnswers(**ANSWERS))
         assert float(attempt.displayed_score) == SCORE, f"the made-up results give {attempt.displayed_score}, and the set says {SCORE}"
         for back, mood in enumerate(MOODS):
-            db.add(MoodEntry(member_id=account.member_id, entry_date=date.today() - timedelta(days=back), mood=mood))
+            db.add(MoodEntry(member_id=account.member_id, entry_date=date.today() - timedelta(days=back), mood=mood, note=MOOD_NOTES.get(back, "")))
         for back in range(DIARY_DAYS):
-            db.add(FoodDiaryEntry(member_id=account.member_id, entry_date=date.today() - timedelta(days=back), meal_time="12:30", description="Lunch"))
+            ate, note = LUNCHES.get(back, ("Lunch", ""))
+            db.add(FoodDiaryEntry(member_id=account.member_id, entry_date=date.today() - timedelta(days=back), meal_time="12:30", description=ate, notes=note))
     if talk.member == ON:
         SproutPermissionService(db).grant(account.member_id, by_user_id=account.id, by_name=f"{FIRST_NAME} Tester", terms=current_terms())
     db.commit()

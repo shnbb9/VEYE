@@ -33,13 +33,14 @@ from app.usage.models import A_MEMBERS, NOT_A_MEMBERS, AiUsageDay
 
 log = logging.getLogger("veye.usage")
 
-CHAT, GUIDE, PERSONAL_TIP, DAILY_TIP = "chat", "guide", "personal_tip", "daily_tip"
+CHAT, GUIDE, PERSONAL_TIP, DAILY_TIP, LOOKUP = "chat", "guide", "personal_tip", "daily_tip", "web_lookup"
 SEARCH, INDEXING, PREVIEW, PROVIDER_TEST, OTHER = "search", "indexing", "preview", "provider_test", "other"
 # In the words the console shows.
 PURPOSES: dict[str, tuple[str, str]] = {
     CHAT: ("Sprout chat", "Sprout's replies to members"),
     SEARCH: ("Search", "Finding the approved passage that answers a question"),
     GUIDE: ("Answers in a guide", "Reading what a member typed at a step of a guide"),
+    LOOKUP: ("Looking something up", "A web search by subject, with nothing about a member in it, and the answer written from it"),
     PERSONAL_TIP: ("Personal tip", "The tip written for one member on their dashboard"),
     DAILY_TIP: ("Daily Health tip", "The one tip that every member reads"),
     INDEXING: ("Preparing documents", "Making knowledge sources searchable"),
@@ -51,6 +52,8 @@ PURPOSES: dict[str, tuple[str, str]] = {
 _KEEP_THEIR_OWN = (PREVIEW, PROVIDER_TEST)
 
 STAND_IN = "mock"
+# Google bills a web search by itself, beside the tokens. One call is one search.
+WEB_SEARCH, WEB_SEARCH_MODEL = "google-web-search", "enterprise-web-search"
 
 
 @dataclass(frozen=True)

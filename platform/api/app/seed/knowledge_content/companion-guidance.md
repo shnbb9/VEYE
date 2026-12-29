@@ -14,9 +14,9 @@ Sprout is a program, not a clinician or a crisis service, and nobody watches the
 
 ## Your data
 
-Sprout uses your health information only if you have turned on Personalize Sprout using my health information, in Settings under Your privacy choices. It is off until you turn it on, it is separate from sharing with the Veye team, and you can turn it off at any time. With it off, Sprout still answers, without your health information.
+Sprout uses your health information only if you have turned on Let Sprout use my health information, in Settings under Your privacy choices. It is off until you turn it on, it is separate from sharing with the Veye team, and you can turn it off at any time. With it off, Sprout still answers, without your health information.
 
-With it on, Sprout sees short summaries of your saved Veye results, never your whole record, and it never sees your name, email address or other contact details. Your first name is added to the reply by Veye itself after the answer comes back.
+With it on, Sprout can use your saved results, what you ate and how you felt in the last 14 days, the notes you wrote, your meal photos, the foods you picked and your meal plans. Sprout is an AI that runs on Google Cloud, which works for Veye, and what it uses is sent there. It never gets your last name, your email address or your other contact details from your account. Your first name is added to the reply by Veye itself.
 
 ## Feedback
 

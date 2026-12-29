@@ -154,7 +154,7 @@ def test_member_context_is_minimum_necessary_and_identifier_free(aditya):
         context = MemberContextService(db).build(principal, decision.member_data_scopes, decision)
 
         assert set(context.scopes) == {"health_number_summary", "body_composition_summary", "blood_marker_summary",
-                                       "health_assessment_summary", "simple_quiz_summary"}
+                                       "health_assessment_summary", "simple_quiz_summary", "result_history"}
         assert isinstance(context.health_assessment, UnavailableSummary) and isinstance(context.simple_quiz, UnavailableSummary)
         assert context.health_number.attempts == 2 and context.health_number.trend == "improved"
         assert isinstance(context.body_composition, UnavailableSummary)
@@ -292,10 +292,10 @@ def test_a_short_follow_up_keeps_the_topic_of_the_message_before_it(aditya):
     assert follow["outcome"] == "answered" and follow["policy_category"] == "assessments", follow
     assert set(follow["context_scopes"]) <= set(first["context_scopes"])
     # A new, unrelated question is not a follow-up: it is answered in
-    # conversation, without the member's data.
+    # conversation, by the same Sprout, which still knows them (owner, 29 Dec 2026).
     off = aditya.post("/api/v1/companion/messages", json={"message": "What do you think about the new phone that came out?",
                                                           "conversation_id": first["conversation_id"]}).json()
-    assert off["policy_category"] == "conversation" and off["context_scopes"] == []
+    assert off["policy_category"] == "conversation" and off["context_scopes"] == first["context_scopes"]
     # A short one after a refused amount is refused the same way, and never reaches the model.
     aditya.post("/api/v1/companion/messages", json={"message": "How much EPA should I take each day?", "conversation_id": first["conversation_id"]})
     before = len(mock.requests)

@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from app.admin.companion_routes import WITHHELD_REPLY
-from app.companion.models import CompanionMessage, MemberPersonalTip
+from app.companion.models import CompanionMessage, CompanionSettings, MemberPersonalTip
 from app.companion.personal_tip import FALLBACK_OFF
 from app.companion.providers.llm import GroqLLMProvider, LLMRequest, LLMMessage, DataClassification, MockLLMProvider, ProviderNotConfigured, leaves_veye
 from app.companion.service import TURNED_OFF_MEANWHILE, CompanionService
@@ -102,12 +102,12 @@ def test_it_starts_off_and_looking_writes_nothing(admin_client):
 
 def test_the_words_say_what_is_used_what_never_is_and_how_to_stop(admin_client):
     terms = member().get(MINE).json()["terms"]
-    assert terms["title"] == "Personalize Sprout using my health information"
+    assert terms["title"] == "Let Sprout use my health information"
     assert terms["purpose"] and terms["recipient"] and terms["expiry_rule"] == "Until you turn it off."
-    assert len(terms["information"]) == 7   # Health Assessment and Simple Quiz added in version 2
-    assert "notes" in terms["never"] and "photos" in terms["never"]
+    assert len(terms["information"]) == 6 and "notes" in " ".join(terms["information"]) and "photos" in " ".join(terms["information"])
+    assert all(kept in terms["never"] for kept in ("last name", "contact details", "other members"))
     assert "separate from sharing with the Veye team" in terms["separate"]
-    assert "outside AI company" in terms["outside_ai"]
+    assert "runs on Google Cloud" in terms["outside_ai"] and "sent there" in terms["outside_ai"] and "No other AI company gets it" in terms["outside_ai"]
     assert "turn this off" in terms["withdrawal"]
     everything = " ".join(v for v in terms.values() if isinstance(v, str)).lower()
     for legal in ("hipaa", "authorization", "authorisation"):
@@ -115,13 +115,13 @@ def test_the_words_say_what_is_used_what_never_is_and_how_to_stop(admin_client):
 
 
 def test_the_listed_information_is_exactly_what_the_context_can_carry():
-    """Another kind of summary needs another line, and a new version (7 since 26 Dec 2026)."""
-    from app.companion.context import MemberContext
+    """Another kind of record needs a line that names it, and a new version."""
+    from app.companion.context import FIELDS, MemberContext
     from app.companion.policy import MEMBER_DATA_SCOPES
-    from app.sprout_permission.terms import INFORMATION
+    from app.sprout_permission.terms import ALL_SCOPES
 
     carried = [name for name in MemberContext.model_fields if name not in ("scopes", "personalization_token")]
-    assert len(carried) == len(MEMBER_DATA_SCOPES) == len(INFORMATION) == 7
+    assert sorted(carried) == sorted(FIELDS.values()) and set(FIELDS) == set(MEMBER_DATA_SCOPES) == ALL_SCOPES and len(carried) == 13
 
 
 # ---- turning it on and off ------------------------------------------------------------
@@ -158,7 +158,7 @@ def test_the_record_says_when_to_what_and_under_which_words(admin_client):
         on, stopped = db.query(MemberSproutPermissionEvent).order_by(MemberSproutPermissionEvent.created_at).all()
         assert (on.from_state, on.to_state, on.policy_version) == ("off", "on", POLICY_VERSION)
         assert on.terms_version == TERMS_VERSION and on.terms_hash == current_terms().hash
-        assert len(on.scope) == 7 and on.purpose and on.recipient and on.expiry_rule
+        assert len(on.scope) == 6 and on.purpose and on.recipient and on.expiry_rule
         assert on.source == "member_app" and on.actor_name == "Robin Demo" and on.actor_user_id
         assert (stopped.from_state, stopped.to_state, stopped.terms_hash) == ("on", "turned_off", None)
 
@@ -368,7 +368,11 @@ def test_an_answer_written_from_an_earlier_personal_answer_is_personal_too(admin
     http = member()
     turn_on_sprout(http)
     ask(http)
-    plain = ask(http, "How do I sign in to Veye?")     # a topic that opens no records
+    with SessionLocal() as db:      # every kind of record switched off in the console: this answer opens none
+        settings = db.get(CompanionSettings, 1)
+        settings.policy = {**settings.policy, "member_data_scopes_enabled": []}
+        db.commit()
+    plain = ask(http, "How do I sign in to Veye?")
     assert plain["context_scopes"] == []
     detail = admin_client.get(f"{CONVERSATIONS}/{plain['conversation_id']}").json()["messages"]
     assert detail[-1]["withheld"] is True, "it was written with their earlier answer in front of Sprout"
@@ -405,7 +409,7 @@ def test_the_console_is_not_told_that_it_was_turned_off(admin_client, monkeypatc
     http = member()
     turn_on_sprout(http)
     real = SproutPermissionService.personalizes
-    monkeypatch.setattr(SproutPermissionService, "personalizes", lambda self, member_id, *, hold=False, under=None: False if hold else real(self, member_id))
+    monkeypatch.setattr(SproutPermissionService, "personalizes", lambda self, member_id, *, hold=False, outside=False: False if hold else real(self, member_id))
     answer = ask(http)
     assert answer["reply"] == TURNED_OFF_MEANWHILE and answer["health_context"] == "off"
     monitoring = admin_client.get("/api/v1/admin/companion/advanced/ai-monitoring").json()
@@ -420,7 +424,7 @@ def test_switched_off_while_the_model_is_writing_the_answer_is_set_aside(admin_c
     turn_on_sprout(http)
     real, looks = SproutPermissionService.personalizes, []
 
-    def personalizes(self, member_id, *, hold=False, under=None):
+    def personalizes(self, member_id, *, hold=False, outside=False):
         looks.append(hold)
         return False if hold else real(self, member_id)
 
@@ -450,7 +454,7 @@ def test_a_member_who_asked_to_be_deleted_or_was_archived_gives_sprout_nothing(a
             db.commit()
 
 
-# ---- an outside AI company is a third question, and the answer is no -----------------------
+# ---- who it may be sent to: the service the words name, and no other -----------------------
 
 class Outside(MockLLMProvider):
     name = "outside"
@@ -459,9 +463,17 @@ class Outside(MockLLMProvider):
         return {"provider": self.name, "external": True}
 
 
-def test_a_real_members_information_stays_out_of_a_prompt_that_leaves_veye(admin_client):
-    """Turning Sprout on is not permission for an outside company, however that
-    company's adapter has been configured or cleared."""
+class Vertex(MockLLMProvider):
+    """What the hosted Gemini says about itself."""
+    name = "gemini"
+
+    def describe(self):
+        return {"provider": self.name, "backend": "vertex", "external": True}
+
+
+def test_a_real_members_information_stays_out_of_a_prompt_to_any_other_company(admin_client):
+    """Turning Sprout on is permission for the service the words name. It is
+    not permission for another, however that one's adapter has been configured."""
     seed_knowledge()
     configure_runtime(llm=Outside())
     http = member()
@@ -473,22 +485,27 @@ def test_a_real_members_information_stays_out_of_a_prompt_that_leaves_veye(admin
     assert tip["generated"] is False and len(get_runtime().llm.requests) == 1, "no tip was asked for either"
 
 
-def test_words_that_let_one_in_do_not_reach_back_to_those_who_agreed_before(admin_client, monkeypatch):
-    """Second review: on the day the terms cover an outside company, a yes to
-    the words that said they did not would have let it in."""
-    from app.companion import context as contexts
-    from app.sprout_permission.models import MemberSproutPermission
+def test_the_words_that_name_google_do_not_reach_back_to_those_who_agreed_before(admin_client):
+    """A yes to the words that said that no outside company gets it is not a
+    yes to the words that say Google does. They are asked again, and until they
+    agree a real member's information stays out."""
+    from app.sprout_permission.terms import FIRST_VERSION, SECOND_VERSION
 
     seed_knowledge()
-    configure_runtime(llm=Outside())
+    configure_runtime(llm=Vertex())
     http = member()
     turn_on_sprout(http)
-    monkeypatch.setattr(contexts, "COVERS_OUTSIDE_AI", True)
     assert ask(http)["health_context"] == "used", "agreed to these words"
-    with SessionLocal() as db:
-        db.query(MemberSproutPermission).one().policy_version = "sprout-personalization-of-before"
-        db.commit()
-    assert ask(http)["health_context"] == "restricted" and "result(s); latest" not in prompt()
+    for label in (FIRST_VERSION, SECOND_VERSION, f"{SECOND_VERSION}-w4", "sprout-personalization-of-before"):
+        with SessionLocal() as db:
+            db.query(MemberSproutPermission).one().policy_version = label
+            db.commit()
+        assert ask(http)["health_context"] == "restricted" and "result(s); latest" not in prompt(), label
+        mine = http.get(MINE).json()
+        assert mine["asked_again"] is True and mine["personalizes"] is True and len(mine["adds"]) == 6, label
+        assert [item["key"] for item in http.get("/api/v1/words/to-read").json()["items"]] == ["sprout_permission"], label
+    assert turn_on_sprout(http).json()["asked_again"] is False
+    assert ask(http)["health_context"] == "used"
 
 
 def test_an_earlier_answer_is_not_carried_to_an_outside_company_either(admin_client):

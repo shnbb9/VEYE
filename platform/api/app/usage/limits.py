@@ -66,7 +66,7 @@ def write(db: Session, *, dollars_a_day: float | None, messages_a_day: int | Non
 def sprouts_own():
     """Of the totals: what members' use of Sprout came to. Not the tip for
     everyone, nor what the team tries out and prepares."""
-    return or_(AiUsageDay.purpose.in_((meter.CHAT, meter.GUIDE, meter.PERSONAL_TIP)),
+    return or_(AiUsageDay.purpose.in_((meter.CHAT, meter.GUIDE, meter.PERSONAL_TIP, meter.LOOKUP)),
                and_(AiUsageDay.purpose == meter.SEARCH, AiUsageDay.member_id.is_not(None)))
 
 

@@ -189,12 +189,12 @@ function SproutPersonalization() {
   const on = permission?.personalizes === true;
   const terms = permission?.terms;
   // On under earlier words: what they agreed to still holds, and anything the
-  // words have added since is not used until they agree again (terms version 2).
+  // words have added since is not used until they agree again (terms version 3).
   const older = on && Boolean(permission?.policy_version) && permission?.policy_version !== terms?.label;
   return (
     <div className="choice" role="group" aria-labelledby="choiceSprout" data-testid="sprout-permission">
       <div className="choice__head">
-        <h3 id="choiceSprout">Personalize Sprout using my health information</h3>
+        <h3 id="choiceSprout">{terms?.title ?? "Let Sprout use my health information"}</h3>
         {permission && <StatePill on={on} label={on ? "On" : "Off"} />}
       </div>
       {!permission && !error && <ChoiceSkeleton />}
@@ -204,7 +204,7 @@ function SproutPersonalization() {
           <p className="settings-help" data-testid="sprout-state">
             <strong>{on ? `On, since ${day(permission.authorized_at)}.`
               : permission.state === "turned_off" ? `Off. You turned it off on ${day(permission.revoked_at)}.` : "Off."}</strong>{" "}
-            {on ? "Sprout may use summaries of your health information to answer you." : "Sprout answers without your health information."}
+            {on ? "Sprout may use your health information to answer you." : "Sprout answers without your health information."}
           </p>
           {permission.was_combined && (
             <p className="settings-help" data-testid="sprout-separated">
@@ -215,7 +215,7 @@ function SproutPersonalization() {
             <p className="settings-help" data-testid="sprout-older-terms">
               {permission.adds?.length === 0
                 ? "The words about what Sprout uses have changed since you agreed to them. Sprout keeps to what you agreed to until you have read the new ones and agreed again: see what Sprout uses."
-                : "You agreed to an earlier version of these words. Sprout keeps to what you agreed to then. The new version also covers your Health Assessment and Simple Quiz: see what Sprout uses, and agree again if you want those included."}
+                : "You agreed to an earlier version of these words. Until you agree to the new one, Sprout uses no more than you agreed to then. The new version also covers what you ate, your notes, your photos, the foods you picked and your earlier results, and says that Sprout runs on Google Cloud: see what Sprout uses."}
             </p>
           )}
           <WordsText className="settings-help" html={terms.html?.separate} text={terms.separate} />

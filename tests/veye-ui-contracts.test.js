@@ -1367,7 +1367,7 @@ group('Q · 25 Nov — calendar, choices, safety', () => {
     [mine.purpose, mine.recipient, mine.never, mine.separate, mine.outside, mine.without].concat(Array.from(mine.information)).forEach(t =>
       assert.ok(py.includes(t), 'not the application\'s words: ' + t.slice(0, 70)));
     assert.ok(mine.until === 'Until you turn it off. ' + (py.match(/WITHDRAWAL = \("([^"]+)"/) || [])[1], 'how it is turned off is not the application\'s words');
-    assert.ok(/sprout-personalization-2026-11-25-v1/.test(block) && terms.includes('sprout-personalization-2026-11-25-v1'), 'the version moved');
+    assert.ok(/sprout-personalization-2026-12-29-v3/.test(block) && terms.includes('POLICY_VERSION = "sprout-personalization-2026-12-29-v3"'), 'the version moved');
     const consent = said.slice(said.indexOf('id="consentCard"'), said.indexOf('id="consentDecision"'));
     ['Sprout is not part of this choice. Whether Sprout may use your health information is a separate setting, and it starts switched off.',
       'from that moment the team no longer sees your records.', 'what you write to Sprout, and your food diary with its photos are not covered by this choice',

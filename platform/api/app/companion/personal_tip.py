@@ -38,7 +38,7 @@ from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
 from app.companion.models import MemberPersonalTip
 from app.companion.policy import POLICY_VERSION, PolicyDecision
-from app.companion.providers.llm import DataClassification, LLMMessage, LLMRequest, classify_for, leaves_veye
+from app.companion.providers.llm import DataClassification, LLMMessage, LLMRequest, classify_for
 from app.sprout_permission.service import SproutPermissionService
 from app.usage import limits, meter
 
@@ -166,7 +166,7 @@ class PersonalTipService:
             permission.forget_kept(member_id)
             return self._fallback(FALLBACK_OFF)
 
-        contexts = MemberContextService(self.db, outside=leaves_veye(self.llm))
+        contexts = MemberContextService(self.db, llm=self.llm)
         if not contexts.may_use(principal):
             return self._fallback(FALLBACK_RESTRICTED)
         context = self._context(principal)
@@ -255,7 +255,7 @@ class PersonalTipService:
         decision = PolicyDecision(outcome="allow", category=None, matched_rule="personal_tip",
                                   reason="dashboard personal tip", retrieval_scopes=(),
                                   member_data_scopes=TIP_SCOPES, policy_version=POLICY_VERSION)
-        return MemberContextService(self.db, outside=leaves_veye(self.llm)).build(principal, TIP_SCOPES, decision)
+        return MemberContextService(self.db, llm=self.llm).build(principal, TIP_SCOPES, decision)
 
     @staticmethod
     def _has_material(context: MemberContext) -> bool:

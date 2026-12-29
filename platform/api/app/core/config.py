@@ -256,7 +256,7 @@ class Settings(BaseSettings):
     # feeds the admin Advanced monitoring screens; Langfuse is optional and only
     # active when explicitly enabled with keys present.
     telemetry_pseudonym_key: SecretStr = SecretStr("local-development-pseudonym-key")
-    ai_telemetry_capture_content: bool = False
+    ai_telemetry_capture_content: bool = False     # looked at on a laptop only (runtime.py)
     langfuse_enabled: bool = False
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None

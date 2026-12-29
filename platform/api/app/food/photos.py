@@ -8,8 +8,9 @@ picture is decoded and rebuilt (`normalise_photo`): EXIF — GPS, the camera,
 the time — never survives, and only still JPEG, PNG and WebP are kept.
 
 Who sees a meal photo: the member, and the Veye team in the console, like the
-diary it belongs to (Cara, 25 Nov 2026 — the sharing terms say so); Sprout
-never — its summaries carry counts, not entries.
+diary it belongs to (Cara, 25 Nov 2026 — the sharing terms say so). Sprout is
+given the newest few when the member talks of a meal, and only if they agreed
+to that (owner, 29 Dec 2026; companion/records.py).
 """
 
 from __future__ import annotations

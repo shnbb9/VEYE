@@ -386,7 +386,7 @@ function SproutFields({ value, onChange, lines, problems }: { value: SproutValue
       <Lines title="What Sprout uses" lines={lines} values={value.information} onChange={(information) => set({ information })}
              hint="This list is what Veye really does. You can reword a line, but not remove one or add another." />
       {rich("never", "What Sprout never gets")}
-      {rich("outside_ai", "An outside AI company", "Veye does not let one have members’ health information, and no words here can change that. So this text always says so.")}
+      {rich("outside_ai", "Who processes it", "Sprout runs on Google Cloud, which works for Veye. Members have to read that, and no words here can add another company or promise what Google does with it.")}
       <Line id="words-expiry_rule" label="For how long" max={120} value={value.expiry_rule} onChange={(expiry_rule) => set({ expiry_rule })} wrong={wrongIn(problems, "expiry_rule")} />
       {rich("withdrawal", "Changing your mind")}
       {rich("without", "When it is off")}
