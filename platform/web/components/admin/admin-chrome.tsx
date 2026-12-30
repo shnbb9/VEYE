@@ -316,6 +316,9 @@ const CHIP_TONE: Record<string, string> = {
   enabled: "live", disabled: "archived", sent: "live", skipped: "draft", passed: "live",
 };
 
+/** Under every total of results: whose are in it (the API leaves the others out). */
+export const WHO_IS_COUNTED = "Only members who share their health records with the team are counted. A result of anybody else is saved, and not included here.";
+
 export function Chip({ label, tone }: { label: string; tone?: string }) {
   return <span className={`chip chip--${tone ?? CHIP_TONE[label] ?? "draft"}`}>{label.replace(/_/g, " ")}</span>;
 }

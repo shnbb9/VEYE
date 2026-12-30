@@ -11,13 +11,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth.principal import CurrentPrincipal, require_member
 from app.db.session import get_db
-from app.food_choices import checklist
+from app.food_choices import checklist, review
 from app.food_choices.models import MemberFoodSelection, utcnow
 
 router = APIRouter(prefix="/api/v1/members/me/food-choices", tags=["food-choices"])
@@ -48,14 +48,15 @@ class ChecklistCatalogOut(BaseModel):
 
 
 @router.get("/checklist/catalog", response_model=ChecklistCatalogOut)
-def checklist_catalog(principal: CurrentPrincipal = Depends(require_member)) -> ChecklistCatalogOut:
-    """The four lists exactly as the approved prototype shows them."""
+def checklist_catalog(principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)) -> ChecklistCatalogOut:
+    """The four lists as the approved prototype shows them, with the foods that
+    the team added to them for everyone (review.py)."""
     return ChecklistCatalogOut(
         categories=[
             ChecklistCategoryOut(
                 key=c.key, label=c.label, info=c.info, tier_info=c.tier_info,
                 groups=[ChecklistGroupOut(tier=g.tier, label=g.label, items=list(g.items)) for g in c.groups])
-            for c in checklist.CATEGORIES
+            for c in review.lists(review.reviews(db))
         ],
         custom_tiers=list(checklist.CUSTOM_TIERS),
     )
@@ -91,8 +92,10 @@ class CustomFoodIn(BaseModel):
 class CustomFoodOut(BaseModel):
     name: str
     tier: str
-    # Always "pending": no review of a member's own food exists yet.
+    # pending | approved | declined, and the team's line about a food it did not
+    # approve (review.py).
     status: str
+    note: str = ""
 
 
 def _known_category(key: str) -> checklist.Category:
@@ -115,20 +118,11 @@ class ChecklistIn(BaseModel):
     @field_validator("selections")
     @classmethod
     def _on_the_lists(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
-        """A ticked food is a name from that category's list, spelled as the
-        list spells it."""
-        cleaned: dict[str, list[str]] = {}
-        for key, names in value.items():
-            found = _known_category(key)
-            allowed = set(found.names())
-            picked: list[str] = []
-            for name in names:
-                if name not in allowed:
-                    raise ValueError(f"{name} is not on the {found.label} list. Add it as a custom food instead.")
-                if name not in picked:
-                    picked.append(name)
-            cleaned[key] = picked
-        return cleaned
+        """Each food once. That it is on the list, as the list is now, is looked
+        up when it is saved (save_checklist)."""
+        for key in value:
+            _known_category(key)
+        return {key: list(dict.fromkeys(names)) for key, names in value.items()}
 
     @field_validator("custom")
     @classmethod
@@ -161,14 +155,13 @@ class ChecklistOut(BaseModel):
     saved_at: str | None
 
 
-def _checklist_out(row: MemberFoodSelection | None) -> ChecklistOut:
+def _checklist_out(db: Session, row: MemberFoodSelection | None) -> ChecklistOut:
     data = (row.checklist or {}) if row is not None else {}
-    selections = data.get("selections") or {}
-    custom = data.get("custom") or {}
+    selections, custom = review.member_view(review.reviews(db), data)
     gotit = data.get("gotit") or {}
     return ChecklistOut(
-        selections={key: list(selections.get(key, [])) for key in checklist.ORDER},
-        custom={key: [CustomFoodOut(**food) for food in custom.get(key, [])] for key in checklist.ORDER},
+        selections={key: selections[key] for key in checklist.ORDER},
+        custom={key: [CustomFoodOut(name=food.name, tier=food.tier, status=food.status, note=food.note) for food in custom[key]] for key in checklist.ORDER},
         gotit={key: bool(gotit.get(key, False)) for key in checklist.ORDER},
         saved_at=data.get("saved_at"),
     )
@@ -178,14 +171,23 @@ def _checklist_out(row: MemberFoodSelection | None) -> ChecklistOut:
 def read_checklist(principal: CurrentPrincipal = Depends(require_member),
                    db: Session = Depends(get_db)) -> ChecklistOut:
     assert principal.member_id is not None
-    return _checklist_out(_selection_row(db, principal.member_id))
+    return _checklist_out(db, _selection_row(db, principal.member_id))
 
 
 @router.put("/checklist", response_model=ChecklistOut)
 def save_checklist(payload: ChecklistIn, principal: CurrentPrincipal = Depends(require_member),
                    db: Session = Depends(get_db)) -> ChecklistOut:
     assert principal.member_id is not None
+    known = review.reviews(db)
+    for key, names in payload.selections.items():
+        on_it = review.on_the_list(known, key)
+        for name in names:
+            if name not in on_it:
+                raise HTTPException(status_code=422, detail=f"{name} is not on the {_known_category(key).label} list. Add it as a custom food instead.")
     row = _selection_row(db, principal.member_id)
+    # When each of their own foods was added: an answer from before that is no news to them.
+    since = {(key, food["name"]): food.get("added_at") for key, foods in (((row.checklist or {}) if row is not None else {}).get("custom") or {}).items() for food in foods}
+    now = utcnow().isoformat()
     if row is None:
         row = MemberFoodSelection(member_id=principal.member_id)
         db.add(row)
@@ -193,11 +195,11 @@ def save_checklist(payload: ChecklistIn, principal: CurrentPrincipal = Depends(r
     # replaced value.
     row.checklist = {
         "selections": {key: payload.selections.get(key, []) for key in checklist.ORDER},
-        "custom": {key: [{"name": food.name, "tier": food.tier, "status": "pending"}
+        "custom": {key: [{"name": food.name, "tier": food.tier, "added_at": since.get((key, food.name), now)}
                          for food in payload.custom.get(key, [])] for key in checklist.ORDER},
         "gotit": {key: bool(payload.gotit.get(key, False)) for key in checklist.ORDER},
-        "saved_at": utcnow().isoformat(),
+        "saved_at": now,
     }
     db.commit()
     db.refresh(row)
-    return _checklist_out(row)
+    return _checklist_out(db, row)

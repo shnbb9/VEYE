@@ -6,6 +6,7 @@ import { useExitGhost } from "@/components/use-exit-ghost";
 import { Fragment, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MemberAvatar } from "@/components/member/member-avatar";
 import { MEMBER_NAV, activeNavKey, type NavKey } from "@/components/member/member-nav";
+import { Bell } from "@/components/member/bell";
 import { NavIcon } from "@/components/member/nav-icons";
 import { ScreenStyles } from "@/components/screen-styles";
 import { MemberSkeleton } from "@/components/skeleton";
@@ -23,13 +24,9 @@ import { recordActivity } from "@/lib/member-api";
 const MEMBER_FONTS =
   "https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Nunito+Sans:wght@300;400;500;600;700;800;900&family=DM+Mono:wght@400;500&family=Kumbh+Sans:wght@200;300;400;500;600;700&family=Teachers:wght@400;500;600&display=swap";
 
-/* The bell is not connected yet, so it must not say that nothing is waiting:
-   replies from Veye and a request to share can be (UAT row 14, 24 Dec 2026).
-   It says where each one is instead. */
-const BELL_NOTE = "Notifications are not connected yet. Replies from Veye are under Contact Us on your dashboard, and a request to share your results is in Settings → Privacy.";
 // The last is generated from the first two (theme/build.mjs) and applies only
 // under html[data-theme="dark"]: the approved sheets are untouched.
-const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=5", "/theme/member-dark.css?v=2"];
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=8", "/theme/member-dark.css?v=4"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);
@@ -191,12 +188,7 @@ function MemberFrame({ children }: { children: ReactNode }) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
             <div className="topbar-actions">
-              <button className="icon-btn" aria-label="Notifications" type="button" onClick={() => toast.flash(BELL_NOTE)}>
-                <NavIcon name="bell" />
-                {/* No unread dot while notifications are not connected: it told
-                    every member something was waiting when nothing was (UAT
-                    22 Dec 2026). It comes back with the feature. */}
-              </button>
+              <Bell />
               <Link className="icon-btn" href="/app/companion" aria-label="Open Veye Companion chat">
                 <NavIcon name="chat" />
               </Link>

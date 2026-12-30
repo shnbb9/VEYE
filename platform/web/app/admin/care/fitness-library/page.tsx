@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ask } from "@/components/confirm-dialog";
-import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
+import { Chip, Icon, PageHead, fmtDate } from "@/components/admin/admin-chrome";
+import { CareNav } from "@/components/admin/care-nav";
 import {
-  CARE_KINDS,
-  CARE_KIND_LABELS,
   addFitnessVideo,
   getAdminFitnessLibrary,
   makeMainFitnessVideo,
@@ -89,8 +88,7 @@ export default function FitnessLibraryAdminPage() {
       <PageHead title="Fitness library"
                 desc="The videos members see on the Fitness screen, goal by goal. The main video plays at the top; the rest follow in this order, nine to a page."
                 crumbs={[{ label: "Home", href: "/admin" }, { label: "Care Studio", href: "/admin/care" }, { label: "Fitness library" }]} />
-      <Subnav items={[...CARE_KINDS.map((k) => ({ key: k, label: CARE_KIND_LABELS[k], href: `/admin/care?kind=${k}` })),
-                      { key: "library", label: "Fitness library", href: "/admin/care/fitness-library" }]} active="library" />
+      <CareNav active="library" />
 
       <div className="row gap-2 wrap" role="group" aria-label="Goal" style={{ marginBottom: "var(--s-5)" }} data-testid="fitness-goals">
         {GOALS.map((g) => (

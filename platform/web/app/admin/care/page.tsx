@@ -3,7 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { ask } from "@/components/confirm-dialog";
 import { Suspense, useCallback, useEffect, useState, useRef } from "react";
-import { Chip, Icon, PageHead, Subnav, fmtDate } from "@/components/admin/admin-chrome";
+import { Chip, Icon, PageHead, fmtDate } from "@/components/admin/admin-chrome";
+import { CareNav } from "@/components/admin/care-nav";
 import { Drawer, Field } from "@/components/admin/drawer";
 import {
   CARE_CONTENT_TYPES,
@@ -108,8 +109,7 @@ function CareStudio() {
                 actions={<button className="btn btn--primary" type="button" onClick={() => { setFormError(""); setEditing({ item: null, form: { ...EMPTY, kind, display_order: (items?.length ?? 0) + 1 } }); }}><Icon name="plus" size={18} /> New {CARE_ITEM_LABELS[kind]} item</button>} />
       {error && <p className="errorbar">{error}</p>}
 
-      <Subnav items={[...CARE_KINDS.map((k) => ({ key: k, label: CARE_KIND_LABELS[k], href: `/admin/care?kind=${k}`, count: summary?.find((s) => s.kind === k)?.published })),
-                      { key: "library", label: "Fitness library", href: "/admin/care/fitness-library" }]} active={kind} />
+      <CareNav active={kind} summary={summary} />
 
       {summaryFor && (
         <div className="kpis" style={{ marginBottom: "var(--s-5)" }}>

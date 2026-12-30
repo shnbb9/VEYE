@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Chip, Icon, PageHead, fmtDate } from "@/components/admin/admin-chrome";
+import { Chip, Icon, PageHead, fmtDate, WHO_IS_COUNTED } from "@/components/admin/admin-chrome";
 import { AttentionCard } from "@/components/admin/attention-card";
 import { useSession } from "@/components/session";
 import { getOverview, type Overview } from "@/lib/admin-api";
@@ -114,7 +114,7 @@ export default function AdminHome() {
       <div className="grid grid--main-side" style={{ marginTop: "var(--s-6)" }}>
         <div className="stack gap-5">
           <div className="card">
-            <div className="card__head"><div><h2 className="card__title"><Icon name="clipboard" /> Progress trackers</h2><p className="t-support">Members with at least one saved result. The bar is their share of all {overview?.members_total ?? 0} members.</p></div></div>
+            <div className="card__head"><div><h2 className="card__title"><Icon name="clipboard" /> Progress trackers</h2><p className="t-support" data-testid="home-trackers-note">Members with at least one saved result. {WHO_IS_COUNTED} The bar is their share of all {overview?.members_total ?? 0} members.</p></div></div>
             <div className="card__body">
               {overview ? (
                 <div className="bars bars--wide">

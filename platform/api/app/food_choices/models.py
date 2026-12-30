@@ -66,6 +66,29 @@ class MemberFoodSelection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
+class CustomFoodReview(Base):
+    """What the Veye team said about a food that members add (review.py). One
+    answer for each food and list, for everybody. It names no member."""
+
+    __tablename__ = "custom_food_reviews"
+    __table_args__ = (UniqueConstraint("category", "name_key", name="uq_custom_food_reviews_food"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)      # approved | declined
+    note: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    decided_by: Mapped[str] = mapped_column(String(160), nullable=False)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # The group of Veye's list it was put into for everybody, and the label a
+    # member who ticked it there keeps if it is taken off again.
+    group_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    last_label: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    listed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class MemberHowToPlan(Base):
     """One HOW TO conversation.
 

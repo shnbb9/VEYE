@@ -8,7 +8,7 @@ import { useSession } from "@/components/session";
 import { clearDraft, draftKey, readDraft } from "@/lib/drafts";
 import { calculateHealthNumber, getHealthNumberHistory, type HealthNumberHistory, type HealthNumberHistoryItem } from "@/lib/api";
 import {
-  RETAKE_QUESTIONS, RETAKE_YES_NO, retakeAnswered, retakeToApi, type RetakeAnswer,
+  RETAKE_QUESTIONS, RETAKE_YES_NO, retakeAnswered, retakeToApi, SLEEP_HOURS_HINT, sleepHoursValid, type RetakeAnswer,
 } from "@/lib/health-number";
 import { displayHealthNumber, formatHistDate, formatHistTime } from "@/lib/member-format";
 
@@ -99,6 +99,7 @@ function HealthNumberView() {
   const question = RETAKE_QUESTIONS[step];
   const total = RETAKE_QUESTIONS.length;
   const answer = answers[step];
+  const wrongHours = question.type === "numeric" && typeof answer === "string" && answer.trim() !== "" && !sleepHoursValid(answer);
   const ready = mode === "wizard" && retakeAnswered(question, answer, other[step]);
 
   useEffect(() => {
@@ -184,9 +185,12 @@ function HealthNumberView() {
           <h2 className="wizard-question" id="wizardQuestion">{question.title}</h2>
           <div className="wizard-options" id="wizardOptions">
             {question.type === "numeric" ? (
-              <input ref={numericInput} className="wizard-numeric-input" id="wizardNumericInput" type="text" inputMode="decimal"
-                placeholder={question.placeholder} aria-label={question.title}
-                value={typeof answer === "string" ? answer : ""} onChange={(event) => setAnswer(event.target.value.trim())} />
+              <>
+                <input ref={numericInput} className="wizard-numeric-input" id="wizardNumericInput" type="text" inputMode="decimal"
+                  placeholder={question.placeholder} aria-label={question.title} aria-describedby={wrongHours ? "wizardNumericHint" : undefined} aria-invalid={wrongHours}
+                  value={typeof answer === "string" ? answer : ""} onChange={(event) => setAnswer(event.target.value)} />
+                <div role="status">{wrongHours ? <p className="wizard-numeric-hint" id="wizardNumericHint">{SLEEP_HOURS_HINT}</p> : null}</div>
+              </>
             ) : options.map((option) => (
               <OptionWithWriteIn key={option.value} label={option.label} value={option.value} selected={isSelected(option.value)}
                 multi={question.type === "multi"} onChoose={choose}

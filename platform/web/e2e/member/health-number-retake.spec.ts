@@ -76,6 +76,10 @@ async function answerEverything(page: Page, tired: "Yes" | "No") {
   await step(page, "10/11", "How many hours do you sleep per night?");
   await page.locator("#wizardNumericInput").fill("30");
   await expect(next(page)).toBeDisabled();               // the API takes 0-24
+  const why = page.locator("#wizardNumericHint");
+  await expect(why).toHaveText("Enter hours as a number from 0 to 24, such as 7 or 7.5.");
+  await page.locator("#wizardNumericInput").fill("8 hours");
+  await expect(why).toBeVisible();
   await page.locator("#wizardNumericInput").fill("6");
   await next(page).click();
 

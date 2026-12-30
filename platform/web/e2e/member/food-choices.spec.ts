@@ -125,7 +125,7 @@ test.describe.serial("Food Choices", () => {
     const saved = await memberApi<Checklist>(page, CHECKLIST);
     expect(saved.selections.proteins.sort()).toEqual(["Egg whites", "Fish"]);
     expect(saved.gotit.proteins).toBe(true);
-    expect(saved.custom.proteins).toEqual([{ name: "Bison burger", tier: "fair", status: "pending" }]);
+    expect(saved.custom.proteins).toEqual([{ name: "Bison burger", tier: "fair", status: "pending", note: "" }]);
     expect(await page.evaluate(() => window.localStorage.getItem("veye_food_choices"))).toBeNull();
 
     await page.reload();
@@ -161,7 +161,7 @@ test.describe.serial("Food Choices", () => {
     await expect.poll(async () => {
       const saved = await memberApi<Checklist>(page, CHECKLIST);
       return JSON.stringify([saved.selections.proteins, saved.custom.proteins, saved.gotit.proteins, saved.custom.fats]);
-    }).toBe(JSON.stringify([["Egg whites"], [], false, [{ name: "Ghee", tier: "limit", status: "pending" }]]));
+    }).toBe(JSON.stringify([["Egg whites"], [], false, [{ name: "Ghee", tier: "limit", status: "pending", note: "" }]]));
 
     await page.reload();
     await openCategory(page, "proteins", "Proteins");

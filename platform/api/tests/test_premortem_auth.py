@@ -845,6 +845,9 @@ def test_a_stranger_who_signed_up_first_does_not_keep_the_password(client, mailb
     assert sign_up_request(client, email=email, password=owner).json() == {"status": "verification_sent"}
     links = [_link(m.text, "verify-email") for m in mailbox.sent if m.to == email]
     assert len(links) == 2 and not _signs_in(email, stranger) and not _signs_in(email, owner)
+    # Nobody is in, but the first password is not refused as a wrong one: it says to open the link (UAT, 30 Dec 2026).
+    first, second = (TestClient(app).post("/api/v1/auth/sign-in", json={"email": email, "password": word, "remember": False}) for word in (stranger, owner))
+    assert (first.status_code, first.json()["code"], second.status_code) == (403, "email_unverified", 401)
     # The stranger signs up again, with the password they know: that does not bring it back.
     assert sign_up_request(client, email=email, password=stranger).status_code == 202
     done = client.post("/api/v1/auth/verify-email", json={"token": links[0 if owner_opens == "first link" else 1]}).json()

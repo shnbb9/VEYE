@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Icon, PageHead, fmtDate } from "@/components/admin/admin-chrome";
+import { Icon, PageHead, fmtDate, WHO_IS_COUNTED } from "@/components/admin/admin-chrome";
 import { listInstruments, type Instrument } from "@/lib/admin-console-api";
 
 /* Assessments (admin prototype screens/assessments.js): the five instruments
@@ -49,6 +49,8 @@ export default function AssessmentsPage() {
           <div className="card__foot"><span className="t-support">They are never combined, each keeps its own dated history, and the Simple Quiz never creates or changes a Health Number.</span></div>
         </div>
       )}
+
+      <p className="t-support" style={{ marginBottom: "var(--s-5)" }} data-testid="assessments-counted-note">{WHO_IS_COUNTED}</p>
 
       {!instruments && !error && <p className="loading-row">Loading…</p>}
       {instruments && (

@@ -14,8 +14,8 @@ checked against it, so a ticked food is always a name on these lists — two
 spellings of one option once scored 0 elsewhere in this product.
 
 A food the member adds is the member's own words under the member's own label.
-Veye does not classify it, and nothing here reviews it: the prototype marks it
-"Pending Review", and no review queue exists yet (an open client question).
+It is marked "Pending Review" until the team has read it, and an approved one can
+join these lists for everyone (review.py; owner, 30 Dec 2026).
 """
 
 from __future__ import annotations

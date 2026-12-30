@@ -183,9 +183,11 @@ class AuthService:
           * a new address: the account and member profile, and the
             verification link (the welcome follows verification);
           * an account never verified: a fresh verification link, at most so
-            many an hour. With another password than the first time, neither
-            counts any more: one of the two may not own the address, so whoever
-            opens the link chooses it (`password_to_choose`);
+            many an hour. With another password than the first time the first
+            one stays as it is until the link is opened (UAT, 30 Dec 2026: two
+            sign-ups left nobody able to sign in). It is then dropped: one of
+            the two may not own the address, so whoever opens the link chooses
+            a new one (`password_to_choose`);
           * a verified account: its owner is told somebody tried, at most so
             many an hour."""
         self.check_password(data.password)
@@ -205,7 +207,7 @@ class AuthService:
         elif existing.email_verified_at is None and existing.password_hash and not existing.admin_access:
             # One piece of argon2 work, as in the other cases.
             if not verify_password(existing.password_hash, data.password):
-                existing.password_hash = ""
+                existing.password_contested = True
                 self.db.flush()
         else:
             hash_password(data.password)  # the hashing a new account costs, so both take as long
@@ -376,6 +378,8 @@ class AuthService:
         user = token.user
         if user.email_verified_at is None:
             user.email_verified_at = datetime.now(timezone.utc)
+            if user.password_contested:
+                user.password_hash, user.password_contested = "", False
             # The welcome that sign-up used to send: once the address is real.
             if user.member_id is not None:
                 self.send_welcome(user)
@@ -427,7 +431,7 @@ class AuthService:
         self.check_password(new_password)
         token = self._consume_token(raw_token, PURPOSE_RESET)
         user = token.user
-        user.password_hash = hash_password(new_password)
+        user.password_hash, user.password_contested = hash_password(new_password), False
         # Every existing session ends: whoever held the old password is out,
         # and so does every other reset link issued before this one.
         self.provider.revoke_all(self.db, user.id)

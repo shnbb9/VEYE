@@ -25,5 +25,7 @@ class Member(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     archived_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
     archive_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # When they last opened the bell (members/bell.py): what came later is new.
+    bell_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     health_number_attempts = relationship("HealthNumberAttempt", back_populates="member", cascade="all, delete-orphan")
 

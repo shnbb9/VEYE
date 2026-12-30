@@ -884,3 +884,26 @@ a.progress-hero__guide { line-height: normal; }
 .tracker-section__link, .progress-hero__guide, .fit-rec__alt, .info-i { position: relative; }
 .tracker-section__link::after, .progress-hero__guide::after, .fit-rec__alt::after { content: ""; position: absolute; inset: -12px -4px; }
 .info-i::after { content: ""; position: absolute; inset: -9px; }
+
+/* What the team said about a food the member added (Food Choices). */
+.fc-pending--yes { background: #E4F1D3; border-color: #B7D58F; color: #2F5B1C; }
+.fc-pending--no { background: #F1ECE4; border-color: #D8CDBD; color: #5B4B34; }
+.fc-custom-about { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--body-text); }
+
+/* The header stands above the page, so that the bell's list opens over the cards
+   and not behind them, nor under the seasonal snow (its layers are 2 and 8 in
+   season.css). Staging, 30 Dec 2026. */
+.main > .topbar { z-index: 9; }
+
+/* Overall Progress and Mood (tester, 30 Dec 2026): the graph stood under the
+   count and a long mood took two lines, which pushed both headings against the
+   top edge, under the snow. The graph is beside the count, and a mood keeps to
+   one line by its size. */
+.activity-line { display: flex; align-items: center; justify-content: space-between; gap: 4px; align-self: stretch; }
+.activity-line .activity-progress-graph { flex: none; margin-top: 0; }
+.activity-half { container-type: inline-size; }
+.activity-half[data-testid="mood-card"] .val { font-size: min(26px, 20cqi); white-space: nowrap; }
+.activity-half[data-testid="mood-card"] .val--long { font-size: min(26px, 14.5cqi); }
+
+/* Why Next stays off, said under the box. */
+.wizard-numeric-hint { margin: -18px auto 24px; max-width: 440px; font-size: 14px; line-height: 1.4; text-align: center; color: #9A3B26; }

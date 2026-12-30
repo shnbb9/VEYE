@@ -64,6 +64,9 @@ export function questionReached(index: number): number {
   return 0;
 }
 
+/** Said beside the box, on the website quiz and in the portal alike. */
+export const SLEEP_HOURS_HINT = "Enter hours as a number from 0 to 24, such as 7 or 7.5.";
+
 export function sleepHoursValid(hours: string): boolean {
   // Plain numbers only (7, 7.5): Number() also took "1e1" and "0x8" (human test, 26 Dec 2026).
   const text = hours.trim();

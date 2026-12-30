@@ -257,7 +257,8 @@ export type FoodChecklistGroup = { tier: string; label: string; items: string[] 
 export type FoodChecklistCategory = { key: string; label: string; info: string; tier_info: string; groups: FoodChecklistGroup[] };
 export type FoodChecklistCatalog = { categories: FoodChecklistCategory[]; custom_tiers: string[] };
 export type FoodCustomTier = "best" | "fair" | "limit";
-export type FoodCustomFood = { name: string; tier: FoodCustomTier; status: "pending" };
+/** `status`: what the Veye team said about it, and `note` their line when it was not approved. */
+export type FoodCustomFood = { name: string; tier: FoodCustomTier; status: "pending" | "approved" | "declined"; note?: string };
 export type FoodChecklist = {
   selections: Record<string, string[]>;
   custom: Record<string, FoodCustomFood[]>;
@@ -299,3 +300,9 @@ export const recordActivity = () => apiJson<void>("/api/v1/members/me/activity",
 export type InstrumentKey = "health_number" | "body_composition" | "blood_markers" | "health_assessment" | "simple_quiz";
 export const recordAssessmentStart = (instrument: InstrumentKey) =>
   postJson<void>("/api/v1/members/me/assessment-starts", { instrument }).catch(() => undefined);
+
+/** What the bell at the top holds (members/bell.py). */
+export type BellItem = { kind: string; ref: string; title: string; text: string; at: string; is_new: boolean };
+export type Bell = { items: BellItem[]; new: number };
+export const getBell = () => apiJson<Bell>("/api/v1/members/me/bell");
+export const sawBell = () => postJson<Bell>("/api/v1/members/me/bell/seen", {});

@@ -80,13 +80,15 @@ class MoodEntries(Summary):
 
 class FoodChoices(Summary):
     """What they ticked, by portal, and what they added in their own words. An
-    added food has no rating from Veye."""
+    added food has no rating from Veye, approved by the team or not."""
 
     picked: dict[str, tuple[str, ...]]
     added: tuple[str, ...] = ()
+    approved: tuple[str, ...] = ()
 
     def lines(self) -> list[str]:
         out = [f"- foods they picked, {portal}: {', '.join(foods)}" for portal, foods in self.picked.items()]
+        out += [f"- foods they added themselves, approved by Veye: {', '.join(self.approved)}"] if self.approved else []
         return out + ([f"- foods they added themselves, not rated by Veye: {', '.join(self.added)}"] if self.added else [])
 
 
@@ -189,16 +191,19 @@ def moods(db: Session, member_id: UUID, *, today: date, first_name: str | None =
 
 
 def food_choices(db: Session, member_id: UUID, *, first_name: str | None = None) -> FoodChoices | None:
+    from app.food_choices import review
     from app.food_choices.checklist import CATEGORIES
     from app.food_choices.models import MemberFoodSelection
 
     row = db.query(MemberFoodSelection).filter(MemberFoodSelection.member_id == member_id).one_or_none()
-    kept = (row.checklist or {}) if row is not None else {}
-    ticked, own = kept.get("selections") or {}, kept.get("custom") or {}
-    picked = {category.label: tuple(ticked[category.key][:MOST_FOODS]) for category in CATEGORIES if ticked.get(category.key)}
-    added = [said(food.get("name"), NAME_CHARS, first_name) for category in CATEGORIES for food in own.get(category.key) or []]
-    names = tuple(name for name in added if name)[:MOST_FOODS]
-    return FoodChoices(picked=picked, added=names) if picked or names else None
+    ticked, own = review.member_view(review.reviews(db), (row.checklist or {}) if row is not None else {})
+    picked = {category.label: tuple(ticked[category.key][:MOST_FOODS]) for category in CATEGORIES if ticked[category.key]}
+
+    def names(approved: bool) -> tuple[str, ...]:
+        written = [said(food.name, NAME_CHARS, first_name) for foods in own.values() for food in foods if (food.status == review.APPROVED) is approved]
+        return tuple(name for name in written if name)[:MOST_FOODS]
+    added, liked = names(False), names(True)
+    return FoodChoices(picked=picked, added=added, approved=liked) if picked or added or liked else None
 
 
 def meal_plans(db: Session, member_id: UUID, *, first_name: str | None = None) -> MealPlans | None:

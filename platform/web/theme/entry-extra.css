@@ -4,3 +4,9 @@ html[data-theme="dark"] .quiz__logo img { filter: brightness(0) invert(1); opaci
 /* The hexagon watermark is white at .545 over cream, which barely shows. Over
    the dark page the same white would be the loudest thing on it. */
 html[data-theme="dark"] .quiz__watermark { opacity: .05; }
+
+/* The chosen answer keeps its lime button in the dark, and the words on it were
+   light green too: 1.1 to 1 (UAT, 30 Dec 2026). Dark words on lime, 10 to 1. */
+html[data-theme="dark"] .opt.selected,
+html[data-theme="dark"] .opt--other.selected > span:first-child { color: #1D3508; }
+html[data-theme="dark"] .opt--other.selected { color: #B1D38D; }

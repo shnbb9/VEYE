@@ -579,3 +579,16 @@ export const updateFitnessVideo = (id: string, change: { title?: string; subtitl
 export const makeMainFitnessVideo = (id: string) => postJson<AdminFitnessLibrary>(`${FITNESS}/${id}/main`, {});
 export const reorderFitnessVideos = (goal: FitnessGoalKey, ids: string[]) => postJson<AdminFitnessLibrary>(`${FITNESS}/order`, { goal, ids }, "PUT");
 export const removeFitnessVideo = (id: string) => apiJson<AdminFitnessLibrary>(`${FITNESS}/${id}`, { method: "DELETE" });
+
+/* ---- Care Studio: foods that members add (api/app/food_choices/admin_routes.py) ---- */
+export type CustomFoodRow = {
+  category: string; category_label: string; name: string; members: number; status: "pending" | "approved" | "declined"; note: string;
+  decided_by: string | null; decided_at: string | null; group: string | null; groups: string[];
+};
+export type CustomFoods = { waiting: CustomFoodRow[]; reviewed: CustomFoodRow[] };
+type WhichFood = { category: string; name: string };
+const CUSTOM_FOODS = "/api/v1/admin/custom-foods";
+export const getCustomFoods = () => apiJson<CustomFoods>(CUSTOM_FOODS);
+export const decideCustomFood = (input: WhichFood & { approve: boolean; note: string }) => postJson<CustomFoods>(`${CUSTOM_FOODS}/decide`, input);
+export const listCustomFood = (input: WhichFood & { group: string }) => postJson<CustomFoods>(`${CUSTOM_FOODS}/list`, input);
+export const unlistCustomFood = (input: WhichFood) => postJson<CustomFoods>(`${CUSTOM_FOODS}/unlist`, input);

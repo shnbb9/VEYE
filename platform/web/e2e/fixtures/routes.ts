@@ -57,7 +57,7 @@ export const ADMIN_DEEP = [
   "/admin/members/trends", "/admin/members/invitations", "/admin/finance", "/admin/requests?view=awaiting_reply",
   "/admin/members/prospects", "/admin/members/deletions",
   // 15 Nov 2026: Care Studio's Fitness library.
-  "/admin/care/fitness-library",
+  "/admin/care/fitness-library", "/admin/care/custom-foods",
   ...COMPANION_NAV.map((n) => n.path), "/admin/companion/settings/guided-experiences", ...ADVANCED_NAV.map((n) => n.path),
 ];
 export const MEMBER_DEEP = [...TRACKERS, "/app/mood", "/app/food-diary", "/app/settings", "/app/companion", "/app/progress",

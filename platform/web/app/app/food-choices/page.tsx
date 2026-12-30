@@ -327,11 +327,15 @@ export default function FoodChoicesPage() {
               {custom.map((food) => (
                 <span className="fc-custom-chip" key={food.name}>{food.name}
                   <span className={`fc-food-tag fc-tag-${food.tier}`}>{customTagText(food.tier)}</span>
-                  {food.status === "pending" ? <span className="fc-pending" title="Not reviewed by the Veye team yet.">Pending Review</span> : null}
+                  {food.status === "pending" && <span className="fc-pending" title="Not reviewed by the Veye team yet.">Pending Review</span>}
+                  {food.status === "approved" && <span className="fc-pending fc-pending--yes">Approved by Veye</span>}
+                  {food.status === "declined" && <span className="fc-pending fc-pending--no">Not approved</span>}
                   <button type="button" aria-label={`Remove ${food.name}`} onClick={() => removeCustom(food.name)}>&times;</button>
                 </span>
               ))}
             </div>
+            {custom.filter((food) => food.status === "declined" && food.note).map((food) => <p className="fc-custom-note" key={food.name}>{food.name}: {food.note}</p>)}
+            <p className="fc-custom-about">The Veye team reviews the foods members add. They see the food, not who added it.</p>
           </div>
 
           <div className="fc-content-foot">

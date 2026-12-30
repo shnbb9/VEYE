@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -45,6 +45,9 @@ class UserAccount(Base):
     photo_crop_y: Mapped[int | None] = mapped_column(Integer, nullable=True)
     photo_crop_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Somebody signed up again with this unproven address and another password.
+    # Whoever opens the emailed link then chooses a new one (service.sign_up).
+    password_contested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     # An address the person asked to move to. It replaces `email` only when the
     # link sent to that address is used, so a typo can never lock them out.
     pending_email: Mapped[str | None] = mapped_column(String(320), nullable=True, index=True)

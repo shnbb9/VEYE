@@ -95,7 +95,7 @@ def test_the_checklist_saves_and_reads_back(member_client):
     assert body["selections"]["proteins"] == ["Fish", "Egg whites"]
     assert body["selections"]["fats"] == ["Avocado"]
     assert body["selections"]["favorable_carbs"] == []
-    assert body["custom"]["proteins"] == [{"name": "Venison jerky", "tier": "fair", "status": "pending"}]
+    assert body["custom"]["proteins"] == [{"name": "Venison jerky", "tier": "fair", "status": "pending", "note": ""}]
     assert body["gotit"] == {"proteins": True, "fats": False, "favorable_carbs": False, "unfavorable_carbs": False}
     assert body["saved_at"]
 
@@ -129,7 +129,7 @@ def test_duplicates_collapse(member_client):
     body = member_client.get(BASE).json()
     assert body["selections"]["proteins"] == ["Fish"]
     # The first is kept, as the prototype adds a name only once.
-    assert body["custom"]["fats"] == [{"name": "Ghee", "tier": "fair", "status": "pending"}]
+    assert body["custom"]["fats"] == [{"name": "Ghee", "tier": "fair", "status": "pending", "note": ""}]
 
 
 def test_a_food_of_your_own_needs_a_name_and_one_of_the_three_labels(member_client):
@@ -143,7 +143,7 @@ def test_a_food_of_your_own_needs_a_name_and_one_of_the_three_labels(member_clie
 def test_a_food_of_your_own_is_kept_as_written_and_its_review_is_not_the_members_to_set(member_client):
     member_client.put(BASE, json={"custom": {"proteins": [{"name": "  Bison burger ", "tier": "best"}]}})
     assert member_client.get(BASE).json()["custom"]["proteins"] == [
-        {"name": "Bison burger", "tier": "best", "status": "pending"}]
+        {"name": "Bison burger", "tier": "best", "status": "pending", "note": ""}]
     claimed = member_client.put(BASE, json={"custom": {"proteins": [
         {"name": "Bison burger", "tier": "best", "status": "approved"}]}})
     assert claimed.status_code == 422

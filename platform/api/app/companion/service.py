@@ -59,6 +59,7 @@ from app.companion.privacy import OutboundPrivacyFilter, PrivacyViolation, known
 from app.companion.prompt import PromptBuilder
 from app.companion.providers.llm import LLMProvider, LLMResponse, ProviderFailed, ProviderNotConfigured, classify_for
 from app.companion.safety import OutputSafety
+from app.food_choices import review
 from app.companion.safety_copy import SafetyWords, distress_words, urgent_words
 from app.companion.settings import get_or_create_settings, options_of
 from app.core.runtime import Runtime
@@ -726,6 +727,9 @@ class CompanionService:
         in_play = " ".join([*lately, text]) if follows_on(text) else text
         # About food, or after a reply that was: "so what should I have tomorrow".
         eating = not (only_hello or feeling) and (decision.category == FOOD or foods.about_food(in_play) or any(foods.about_food(said) for role, said in history[-1:] if role == "sprout"))
+        # What the team put on the lists for everyone (food_choices/review.py).
+        joined = [] if only_hello or feeling else review.about(self.db, in_play)
+        eating = eating or bool(joined)
         # Something may be looked up on the web only for somebody we are not
         # worried about, and only while this month still has free searches.
         may_search = calm and not only_hello and plan is None and self.options["web_lookup"] and hasattr(self.llm, "look_up") and lookup.left(self.db) > 0
@@ -736,7 +740,7 @@ class CompanionService:
             # information no context block mentions.
             classification=classify_for(principal), quoted=quoted,
             features=features.prompt_lines() if offer else None, asked=asked,
-            food_list=foods.prompt_lines(in_play) if eating else None,
+            food_list=[*joined, *foods.prompt_lines(in_play)] if eating else None,
             state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"], may_search=may_search, passing=only_hello, plan=plan, feeling=feeling,
         )
         request = compose()

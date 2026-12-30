@@ -31,6 +31,8 @@ from app.admin.qa_routes import router as admin_qa_router
 from app.admin.attention_routes import router as admin_attention_router
 from app.admin.member_lifecycle_routes import router as admin_member_lifecycle_router
 from app.members.activity import router as member_activity_router
+from app.food_choices.admin_routes import router as admin_custom_foods_router
+from app.members.bell import router as bell_router
 from app.members.invitation_routes import admin_router as admin_member_invitations_router, public_router as member_invitation_router
 from app.progress.scales import router as progress_scales_router
 from app.progress.starts import router as assessment_starts_router
@@ -240,9 +242,11 @@ app.include_router(member_account_router)
 app.include_router(mood_router)
 app.include_router(food_diary_router)
 app.include_router(food_choices_router)
+app.include_router(admin_custom_foods_router)
 app.include_router(meal_plans_router)
 app.include_router(requests_router)
 app.include_router(member_requests_router)
+app.include_router(bell_router)
 app.include_router(admin_requests_router)
 app.include_router(settings_router)
 app.include_router(admin_settings_router)

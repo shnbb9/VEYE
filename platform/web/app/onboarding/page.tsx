@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Answers, HealthResult, NO_OTHER_PLANS, SCREENS, Screen, TOTAL_QUESTIONS, YesNo,
-  initialAnswers, isAnswered, questionReached, sleepHoursValid, toApiAnswers,
+  initialAnswers, isAnswered, questionReached, SLEEP_HOURS_HINT, sleepHoursValid, toApiAnswers,
 } from "@/lib/health-number";
 import { ApiError, postJson } from "@/lib/api";
 import { ASSESSMENT_PROGRESS_KEY, PENDING_ANSWERS_KEY, PREFILL_EMAIL_KEY } from "@/lib/auth-keys";
@@ -45,7 +45,7 @@ type ResultView = {
 };
 
 const QUIZ_FONTS = "https://fonts.googleapis.com/css2?family=Teachers:wght@400;500;600;700&display=swap";
-const QUIZ_SHEETS = [...["tokens", "base", "quiz", "onboarding-app"].map((name) => `/onboarding-css/${name}.css`), "/theme/entry-dark.css?v=1"];
+const QUIZ_SHEETS = [...["tokens", "base", "quiz", "onboarding-app"].map((name) => `/onboarding-css/${name}.css`), "/theme/entry-dark.css?v=2"];
 
 export default function Onboarding() {
   const router = useRouter();
@@ -411,7 +411,7 @@ function Question({ screen, answers, update }: { screen: Screen; answers: Answer
             <input className="num-input" aria-label="Hours of sleep per night" aria-describedby="sleepHoursHint" aria-invalid={sleep.hours.trim() !== "" && !sleepHoursValid(sleep.hours)} inputMode="decimal" placeholder="Enter sleep hours" value={sleep.hours} onChange={(event) => setSleep("hours", event.target.value)} />
             {/* Why Next stays off, said beside the box (human test, 26 Dec 2026). */}
             {sleep.hours.trim() !== "" && !sleepHoursValid(sleep.hours)
-              ? <p id="sleepHoursHint" className="field-hint field-hint--error" role="status" style={{ marginTop: 8, color: "#9a3b26" }}>Enter hours as a number from 0 to 24, such as 7 or 7.5.</p>
+              ? <p id="sleepHoursHint" className="field-hint field-hint--error" role="status" style={{ marginTop: 8, color: "#9a3b26" }}>{SLEEP_HOURS_HINT}</p>
               : <span id="sleepHoursHint" hidden />}
           </div>
         </div>

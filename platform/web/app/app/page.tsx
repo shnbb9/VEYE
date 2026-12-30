@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import {
   getBloodMarkersHistory, getBodyCompositionHistory, getHealthAssessmentHistory, getHealthNumberHistory, getSimpleQuizHistory,
   type BloodMarkersHistory, type BodyCompositionHistory, type HealthAssessmentHistory, type HealthNumberHistory, type HealthNumberHistoryItem, type SimpleQuizHistory,
@@ -28,6 +28,14 @@ type HealthState =
   | { kind: "taken"; latest: HealthNumberHistoryItem };
 
 const SCALE_SENTENCE_PREFIX = "On a scale of 1 to 10, where 1 is very healthy and 10 is very unhealthy, your health number is ";
+
+/** The bell opens a reply here (/app?contact=1), where it stands with the message it answers. */
+function OpenContact({ onAsked }: { onAsked: () => void }) {
+  const asked = useSearchParams().get("contact") !== null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is asked
+  useEffect(() => { if (asked) onAsked(); }, [asked]);
+  return null;
+}
 
 export default function MemberDashboard() {
   const router = useRouter();
@@ -256,16 +264,18 @@ export default function MemberDashboard() {
         <div className="activity-card activity-card--run activity-card--split" role="group" aria-label="Overall progress and mood">
           <Link className="activity-half" href="/app/progress" aria-label="Open My Progress">
             <div className="lbl">Overall Progress</div>
-            <div className="val">{modulesDone === null || progressFailed ? "—" : `${modulesDone}/5`}</div>
+            <div className="activity-line">
+              <div className="val">{modulesDone === null || progressFailed ? "—" : `${modulesDone}/5`}</div>
+              <span className="activity-progress-graph" aria-label="Progress tracker completion graph">
+                {[0, 1, 2, 3, 4].map((i) => <i key={i} data-graph-bar={i} className={modulesDone !== null && !progressFailed && i < modulesDone ? "is-done" : undefined} />)}
+              </span>
+            </div>
             <div className="sub">{progressFailed ? "couldn't load" : modulesDone === null ? "modules updated" : modulesDone === 0 ? "no modules updated yet" : "modules with saved results"}</div>
-            <span className="activity-progress-graph" aria-label="Progress tracker completion graph">
-              {[0, 1, 2, 3, 4].map((i) => <i key={i} data-graph-bar={i} className={modulesDone !== null && !progressFailed && i < modulesDone ? "is-done" : undefined} />)}
-            </span>
           </Link>
           <span className="activity-split-divider" aria-hidden="true" />
           <Link className="activity-half" href="/app/mood" aria-label="Open the Mood Tracker" data-testid="mood-card">
             <div className="lbl">Mood</div>
-            <div className="val">{mood?.latest ? `${MOOD_EMOJI[mood.latest.mood]} ${mood.latest.mood_label}` : "—"}</div>
+            <div className={mood?.latest && mood.latest.mood_label.length > 5 ? "val val--long" : "val"}>{mood?.latest ? `${MOOD_EMOJI[mood.latest.mood]} ${mood.latest.mood_label}` : "—"}</div>
             <div className="sub">{mood?.latest ? `last logged ${mood.latest.entry_date.slice(5).replace("-", "/")}` : moodFailed ? "couldn't load" : mood ? "not logged yet" : "\u00a0"}</div>
           </Link>
         </div>
@@ -281,6 +291,7 @@ export default function MemberDashboard() {
         <TrackerCards loading={modulesDone === null} health={history} body={body} blood={blood} assessment={assessment} quiz={quiz} />
       </section>
 
+      <Suspense fallback={null}><OpenContact onAsked={() => { setContactOpen(true); router.replace("/app", { scroll: false }); }} /></Suspense>
       <ContactUsDialog open={contactOpen} supportEmail={support?.support_email ?? "contact@veye.co"} supportPhone={support?.support_phone ?? ""} requests={requests} requestsFailed={requestsFailed}
                        onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); void myRequests().then((rows) => { setRequests(rows); setRequestsFailed(false); }).catch(() => undefined); toast.flash("Thank you — your message has been sent to Veye"); }} />
     </>

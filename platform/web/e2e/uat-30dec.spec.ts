@@ -1,0 +1,122 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ADMIN, freshMember } from "./fixtures/accounts";
+import { adminSignIn, expectAdminHome, expectNoHorizontalOverflow, memberApi, open, sendAs, signUpMember } from "./fixtures/helpers";
+
+/* The tester's list of 30 December 2026: what was wrong stays right. */
+
+const luminance = (rgb: string) => {
+  const [r, g, b] = rgb.match(/[\d.]+/g)!.slice(0, 3).map((v) => { const c = Number(v) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+test("the three features on the home page are whole at every laptop width", async ({ page }) => {
+  await open(page, "/");
+  for (const width of [390, 768, 1024, 1025, 1093, 1119, 1120, 1180, 1219, 1220, 1280, 1319, 1320, 1366, 1439, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const outside = await page.evaluate(() => [...document.querySelectorAll(".feature__title, .feature__text, .feature__num")].filter((el) => {
+      const words = document.createRange(); words.selectNodeContents(el); const r = words.getBoundingClientRect();
+      return r.right > document.documentElement.clientWidth || r.left < 0;
+    }).map((el) => el.textContent!.slice(0, 30)));
+    expect(outside, `at ${width}`).toEqual([]);
+  }
+});
+
+test("the phone menu opens under the header, at the top of the page and further down", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  await open(page, "/");
+  for (const down of [0, 600]) {
+    await page.evaluate((y) => window.scrollTo(0, y), down);
+    await page.locator("#navBurger").click();
+    const [header, menu] = await Promise.all([page.locator("header.nav").boundingBox(), page.locator("#navLinks").boundingBox()]);
+    expect(Math.abs(menu!.y - (header!.y + header!.height)), `scrolled ${down}`).toBeLessThanOrEqual(2);
+    await expect(page.locator("#navLinks").getByRole("link", { name: "Help" })).toBeInViewport();
+    await page.locator("#navBurger").click();
+  }
+});
+
+test.describe("in the dark", () => {
+  test.use({ colorScheme: "dark" });
+  test("the chosen quiz answer can be read", async ({ page }) => {
+    await open(page, "/onboarding");
+    const answer = page.locator(".opt:visible:not(.opt--other)").first();
+    await answer.click();
+    await expect(answer).toHaveClass(/selected/);
+    await expect.poll(async () => {
+      const [ink, paper] = await answer.evaluate((el) => { const s = getComputedStyle(el); return [s.color, s.backgroundColor]; });
+      const [a, b] = [luminance(ink), luminance(paper)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    }).toBeGreaterThan(7);
+  });
+});
+
+async function console_(page: Page) {
+  const admin = await (await page.context().browser()!.newContext()).newPage();
+  await adminSignIn(admin, ADMIN.email, ADMIN.password);
+  await expectAdminHome(admin);
+  return admin;
+}
+
+test("the bell says what Veye is waiting for them to see, and opens it", async ({ page }) => {
+  await signUpMember(page, freshMember("e2e"));
+  await open(page, "/app");
+  const button = page.getByRole("button", { name: /^Notifications/ });
+  await expect(page.getByTestId("bell-dot")).toHaveCount(0);
+  await button.click();
+  await expect(page.getByTestId("bell-panel")).toContainText("Nothing is waiting for you");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("bell-panel")).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  const asked = await sendAs<{ id: string }>(page, "POST", "/api/v1/members/me/requests", { kind: "contact_us", subject: "Bell", message: "Is my result kept?" });
+  const me = await memberApi<{ member: { member_id: string } }>(page, "/api/v1/auth/me");
+  const admin = await console_(page);
+  expect((await sendAs(admin, "POST", `/api/v1/admin/requests/${asked.body.id}/reply`, { body: "Yes, every result is kept." })).status).toBe(200);
+  expect((await sendAs(admin, "POST", `/api/v1/admin/members/${me.member.member_id}/health-permission/request`, {})).status).toBe(200);
+  await admin.context().close();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "/app/mood");
+  await expect(page.getByRole("button", { name: "Notifications, 2 new" })).toBeVisible();
+  await button.click();
+  const panel = page.getByTestId("bell-panel");
+  await expect(panel.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByTestId("bell-dot")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: "test-output/bell-phone.png" });
+  await panel.getByRole("button", { name: /Veye replied/ }).click();
+  await expect(page.getByTestId("contact-dialog")).toContainText("Yes, every result is kept.");
+  await expect(page).toHaveURL(/\/app$/);
+  await page.getByTestId("contact-dialog").getByRole("button", { name: "Close" }).click();
+  // On a wide screen too the list lies over the cards: behind them it could not be pressed.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await button.click();
+  await panel.getByRole("button", { name: /asks to see your health results/ }).click();
+  await expect(page).toHaveURL(/\/app\/sharing-request\?request=/);
+});
+
+test("a long mood leaves both headings on the dashboard clear of the card's edge", async ({ page }) => {
+  await signUpMember(page, freshMember("e2e"));
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+  await sendAs(page, "PUT", "/api/v1/members/me/mood", { entry_date: today, mood: "stressed", note: "" });
+  await open(page, "/app");
+  await expect(page.getByTestId("mood-card")).toContainText("Stressed");
+  for (const width of [1440, 1366, 1100, 1024, 900, 800, 761, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    // The seasonal snow hangs 8.6px at most (lib/seasonal/snowbank.ts: 3 and a lump of 5.6) over a card's top edge.
+    const [tops, spare] = await page.locator(".activity-card--split").evaluate((card) => {
+      const words = document.createRange(); words.selectNodeContents(card.querySelector("[data-testid=mood-card] .val")!);
+      const edge = card.getBoundingClientRect();
+      return [[...card.querySelectorAll(".lbl")].map((el) => el.getBoundingClientRect().top - edge.top), edge.right - words.getBoundingClientRect().right];
+    });
+    expect(Math.min(...tops), `at ${width}`).toBeGreaterThanOrEqual(9);
+    expect(spare, `at ${width}`).toBeGreaterThanOrEqual(4);
+  }
+});
+
+test("the console says whose results its totals hold", async ({ page }) => {
+  await adminSignIn(page, ADMIN.email, ADMIN.password);
+  await expectAdminHome(page);
+  await expect(page.getByTestId("home-trackers-note")).toContainText("Only members who share their health records");
+  await open(page, "/admin/assessments");
+  await expect(page.getByTestId("assessments-counted-note")).toContainText("Only members who share their health records");
+});

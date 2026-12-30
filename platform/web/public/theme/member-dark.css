@@ -3577,6 +3577,22 @@ html[data-theme="dark"] .settings-appearance__opt input:focus-visible + .setting
   outline: 2px solid #446514;
   outline-offset: 2px;
 }
+html[data-theme="dark"] .fc-pending--yes {
+  background: #252A1D;
+  border-color: #B7D58F;
+  color: #A4D592;
+}
+html[data-theme="dark"] .fc-pending--no {
+  background: #292724;
+  border-color: #4B463E;
+  color: #D5C2A8;
+}
+html[data-theme="dark"] .fc-custom-about {
+  color: var(--body-text);
+}
+html[data-theme="dark"] .wizard-numeric-hint {
+  color: #FBA38E;
+}
 
 /* ---- theme/member-extra.css: written by hand ---- */
 /* The approved logo is dark green, drawn for white and cream. On the dark
