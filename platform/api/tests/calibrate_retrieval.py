@@ -27,11 +27,11 @@ from tests.retrieval_questions import RELATED, UNRELATED
 def knowledge_service(db: Session, folder: Path, embeddings):
     """The demonstration knowledge, all of it approved."""
     from app.knowledge.models import STATUS_ARCHIVED
-    from app.knowledge.object_store import LocalFileKnowledgeObjectStore
+    from app.storage.object_storage import LocalFileObjectStorage
     from app.knowledge.service import KnowledgeService
     from app.seed.knowledge import CONTENT_DIR, SEED_SOURCES
 
-    service = KnowledgeService(db, LocalFileKnowledgeObjectStore(folder), embeddings)
+    service = KnowledgeService(db, LocalFileObjectStorage(folder), embeddings)
     for spec in SEED_SOURCES:
         if spec.target_status == STATUS_ARCHIVED:
             continue

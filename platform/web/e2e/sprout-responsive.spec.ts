@@ -44,7 +44,7 @@ test("the member's Companion", async ({ page }, info) => {
   test.setTimeout(180_000);
   await signUpMember(page, freshMember("e2e"));
   await open(page, "/app/companion");
-  await sendAs(page, "POST", "/api/v1/companion/messages", { message: "How do I plan my meals from my food choices?" });
+  await sendAs(page, "POST", "/api/v1/companion/messages", { message: "Where are my food choices?" });
   await sendAs(page, "POST", "/api/v1/companion/guided-flows/first_time_user/start", {});
   const faults: string[] = [];
   for (const [width, height] of SIZES) {

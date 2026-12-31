@@ -25,6 +25,7 @@ from app.members.activity import MemberActivityDay, record_activity
 from app.members.models import Member
 from app.progress.simple_quiz.models import SimpleQuizAttempt
 from app.progress.starts import AssessmentStart
+from app.requests.models import MemberRequest, MemberRequestReply
 from tests.conftest import admin_sign_in, decide_sharing, me, sign_in, sign_up, unverified_member, verify_member_email
 
 MEMBERS = "/api/v1/admin/members"
@@ -201,11 +202,14 @@ def test_the_directory_and_home_do_no_more_work_for_more_members(admin_client):
     (0.35 ms each: seconds at ten thousand). What may grow with the members is
     what the database reads, never the queries sent nor the records loaded."""
     pages = {"directory": (MEMBERS, {"page_size": 2}), "sorted": (MEMBERS, {"page_size": 2, "sort": "last_active", "trend": "first"}),
-             "home": ("/api/v1/admin/overview", {}), "insights": ("/api/v1/admin/insights", {})}
+             "home": ("/api/v1/admin/overview", {}), "insights": ("/api/v1/admin/insights", {}),
+             "requests": ("/api/v1/admin/requests", {"page_size": 50})}
 
     def add(how_many, start):
         with SessionLocal() as db:
             for i in range(start, start + how_many):
+                db.add(MemberRequest(kind="help_question", name="Many", email=f"many.{i}@demo.veye.test", message="?",
+                                     replies=[MemberRequestReply(body="!", to_email=f"many.{i}@demo.veye.test")]))
                 row = Member(email=f"many.{i}@demo.veye.test", display_name="Many")
                 db.add(row)
                 db.flush()

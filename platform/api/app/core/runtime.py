@@ -18,11 +18,10 @@ from app.companion.providers.embeddings import EmbeddingProvider, build_embeddin
 from app.companion.providers.llm import LLMProvider, build_llm_provider
 from app.core.config import Settings, reveal, settings
 from app.human_check.verifier import HumanVerifier, build_human_verifier
-from app.knowledge.object_store import KnowledgeObjectStore, build_object_store
 from app.notifications import templates
 from app.notifications.email import EmailProvider, build_email_provider
 from app.observability.telemetry import DatabaseTraceExporter, TelemetryExporter, TelemetryRecorder
-from app.storage.object_storage import ObjectStorage, build_media_storage
+from app.storage.object_storage import ObjectStorage, build_storage
 
 log = logging.getLogger("veye.runtime")
 
@@ -38,7 +37,7 @@ class Runtime:
     email: EmailProvider
     llm: LLMProvider
     embeddings: EmbeddingProvider
-    object_store: KnowledgeObjectStore
+    object_store: ObjectStorage
     media_store: ObjectStorage
     telemetry: TelemetryRecorder
     langfuse_status: str
@@ -108,10 +107,10 @@ def build_runtime(config: Settings | None = None) -> Runtime:
     tip_llm = build_tip_llm(config)
     embeddings = build_embedding_provider(config.embedding_provider,
                                           dimensions=config.embedding_dimensions, settings=config)
-    object_store = build_object_store(config.knowledge_object_store, local_root=config.knowledge_object_root,
-                                      bucket=config.knowledge_bucket, prefix=config.knowledge_object_prefix)
-    media_store = build_media_storage(config.media_object_store, local_root=config.media_object_root,
-                                      bucket=config.media_bucket, prefix=config.media_object_prefix)
+    object_store = build_storage(config.knowledge_object_store, local_root=config.knowledge_object_root,
+                                 bucket=config.knowledge_bucket, prefix=config.knowledge_object_prefix)
+    media_store = build_storage(config.media_object_store, local_root=config.media_object_root,
+                                bucket=config.media_bucket, prefix=config.media_object_prefix)
 
     exporters: list[TelemetryExporter] = [DatabaseTraceExporter(SessionLocal)]
     langfuse_status = "disabled"

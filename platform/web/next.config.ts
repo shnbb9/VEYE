@@ -46,6 +46,10 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: contentSecurityPolicy() },
         ],
       },
+      /* The approved pictures. Without this a browser asks about every one of
+         them again on every page. A picture that changes gets a new name or a
+         new ?v=, like the styles. */
+      { source: "/assets/web/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=604800" }] },
     ];
   },
 };

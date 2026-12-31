@@ -24,7 +24,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select, union
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.auth.models import UserAccount
 from app.auth.principal import require_admin
@@ -90,7 +90,7 @@ def items(db: Session) -> list[AttentionItem]:
     gone = {mid for (mid,) in db.query(Member.id).filter(
         (Member.archived_at.is_not(None)) | (Member.erasure_requested_at.is_not(None))).all()}
     out: list[AttentionItem] = []
-    for row in db.query(MemberRequest).options(selectinload(MemberRequest.replies)).all():
+    for row in db.query(MemberRequest).all():
         if row.member_id in gone:
             continue
         person_kind = "member" if row.member_id in people else "former" if row.source == "member" else "visitor"

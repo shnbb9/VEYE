@@ -1,5 +1,5 @@
 """Food Diary routes (member portal only): a day's entries, add / update /
-remove a meal, the prototype macro estimate, the day's Save, its rule-based
+remove a meal, the prototype macro estimate, the day's Save, Sprout's
 feedback and the history of logged days — the approved prototype's daily
 entry experience (build/dashboard.html, #view-food-diary), persisted."""
 
@@ -15,6 +15,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.auth.principal import CurrentPrincipal, require_member
+from app.companion.day_feedback import COUNT, of_day
+from app.companion.routes import get_companion_service
+from app.companion.service import CompanionService
 from app.core.rate_limit import RateLimiter, client_address
 from app.core.runtime import Runtime, get_runtime
 from app.db.session import get_db
@@ -107,8 +110,13 @@ class EstimateOut(BaseModel):
 
 
 class FeedbackOut(BaseModel):
+    """`source`: written by Sprout, the fixed words when somebody may not be safe,
+    or the count of the day, with the reason Sprout did not write it."""
+
     entry_date: date
     text: str
+    source: Literal["sprout", "safety", "count"] = COUNT
+    reason: Literal["off", "unverified", "older", "later", "unavailable"] | None = None
 
 
 def _estimate_of(row: FoodDiaryEntry) -> MacroEstimate:
@@ -364,12 +372,19 @@ def save_day(entry_date: date, principal: CurrentPrincipal = Depends(require_mem
     return _day(db, principal.member_id, entry_date)
 
 
-@router.get("/feedback", response_model=FeedbackOut)
+@router.post("/feedback", response_model=FeedbackOut)
 def feedback(entry_date: date = Query(alias="date"), principal: CurrentPrincipal = Depends(require_member),
-             db: Session = Depends(get_db)) -> FeedbackOut:
-    """Give me feedback: the prototype's fixed rules over the day's saved entries."""
+             db: Session = Depends(get_db), companion: CompanionService = Depends(get_companion_service)) -> FeedbackOut:
+    """Give me feedback: Sprout's, on what they ate that day, or the short
+    count of the day with the reason why it is not (companion/day_feedback.py)."""
     assert principal.member_id is not None
     meals = _day_meals(db, principal.member_id, entry_date)
-    # The feedback quotes no figure either way; with the estimate off it is not even worked out.
+    if meals:
+        written = of_day(companion, principal, entry_date, meals)
+        db.commit()
+        if written.source != COUNT:
+            return FeedbackOut(entry_date=entry_date, text=written.text, source=written.source)
+    # The count quotes no figure either way; with the estimate off it is not even worked out.
     figures = (lambda m: _estimate_of(m)) if estimates.ESTIMATES_ON else (lambda m: MacroEstimate(0, 0, 0, 0))
-    return FeedbackOut(entry_date=entry_date, text=day_feedback([(figures(m), list(m.feelings or [])) for m in meals]))
+    return FeedbackOut(entry_date=entry_date, text=day_feedback([(figures(m), list(m.feelings or [])) for m in meals]),
+                       source=COUNT, reason=written.reason if meals else None)

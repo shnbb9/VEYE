@@ -65,7 +65,9 @@ class MemberRequest(Base):
     resolution_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     priority: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
-    replies = relationship("MemberRequestReply", back_populates="request", cascade="all, delete-orphan")
+    # selectin: a list of requests reads all their replies in one question to
+    # the database, not one for each request.
+    replies = relationship("MemberRequestReply", back_populates="request", cascade="all, delete-orphan", lazy="selectin")
 
 
 class MemberRequestReply(Base):

@@ -411,7 +411,7 @@ html[data-theme="dark"] .sidebar-logo {
   border-bottom: 1px solid var(--border-soft);
 }
 html[data-theme="dark"] .main::before {
-  background-image: url('ellipse-highlight.png');
+  background-image: url('ellipse-highlight.webp');
   background-size: contain;
   background-position: center;
   background-repeat: no-repeat;
@@ -3589,6 +3589,12 @@ html[data-theme="dark"] .fc-pending--no {
 }
 html[data-theme="dark"] .fc-custom-about {
   color: var(--body-text);
+}
+html[data-theme="dark"] #fdxFeedbackText {
+  color: var(--body-text);
+}
+html[data-theme="dark"] .fdx-feedback-out .fdx-macro-note a {
+  color: var(--dk-green);
 }
 html[data-theme="dark"] .wizard-numeric-hint {
   color: #FBA38E;

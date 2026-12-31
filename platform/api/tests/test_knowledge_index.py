@@ -29,7 +29,7 @@ from app.guided_flows.catalog import ensure_builtin_flows
 from app.guided_flows.models import STATUS_DRAFT, GuidedFlow, MemberGuidedFlowSession
 from app.jobs.runner import run_job
 from app.knowledge.models import STATUS_ACTIVE, STATUS_INACTIVE, KnowledgeChunk, KnowledgeDocument
-from app.knowledge.object_store import LocalFileKnowledgeObjectStore
+from app.storage.object_storage import LocalFileObjectStorage
 from app.knowledge.service import MOST_PASSAGES, IndexNotReady, KnowledgeError, KnowledgeService, NotAllIndexed, NotEmbedded, WrongWidth
 from app.observability.models import AiTraceEvent
 from app.seed.knowledge import seed_knowledge
@@ -74,7 +74,7 @@ def google(kind: str = "vertex", *, dimensions: int = 256):
 
 
 def service(db, tmp_path, provider=None) -> KnowledgeService:
-    return KnowledgeService(db, LocalFileKnowledgeObjectStore(tmp_path / "objects"), provider or HashingEmbeddingProvider(256))
+    return KnowledgeService(db, LocalFileObjectStorage(tmp_path / "objects"), provider or HashingEmbeddingProvider(256))
 
 
 def make(knowledge, title, *, scope="health_number", status=STATUS_ACTIVE, body="The Health Number is shown on a scale of 1 to 10 where lower is better.",

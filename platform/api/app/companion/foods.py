@@ -25,6 +25,9 @@ _MADE_FROM = {"Tahini": "It is made from sesame seeds; some people with a nut al
 STANDS = {"best": "rated Best", "fair": "rated Fair", "poor": "rated Limit", "avoid": "one to avoid"}
 # The two carbohydrate portals are named for where their foods stand.
 PORTAL_STANDS = {"favorable_carbs": "favorable", "unfavorable_carbs": "unfavorable, to eat in moderation"}
+# The same, where a member is told about a meal and not about the list.
+_PLAINLY = {STANDS["best"]: "a good choice", STANDS["fair"]: "fine now and then", STANDS["poor"]: "one to have less often", STANDS["avoid"]: "one to avoid",
+            PORTAL_STANDS["favorable_carbs"]: "a good choice", PORTAL_STANDS["unfavorable_carbs"]: "one to have less often"}
 
 # Names that share a word between their foods. Taken apart at the stroke, "Soy
 # burgers/dogs/sausage" said that any sausage is rated Best (28 Dec 2026).
@@ -112,33 +115,57 @@ def _table() -> tuple[tuple[re.Pattern[str], tuple[tuple[str, str, str], ...]], 
     return tuple((re.compile(rf"(?<![a-z]){_either_number(word)}(?![a-z])"), tuple(rows[word])) for word in sorted(rows, key=lambda word: -len(word)))
 
 
-def named(text: str) -> list[tuple[str, str, str]]:
-    """The foods of Veye's list that a message names: (name, where it stands, portal)."""
+def _found(text: str) -> list[tuple[str, str, str, str]]:
+    """The foods of Veye's list in a text: (name, where it stands, portal, the word they used)."""
     left = _NOT_THAT_FOOD.sub(" ", _NOT_A_FOOD.sub(" ", normalise(text)))
-    found: dict[str, tuple[int, str, str, str]] = {}
+    found: dict[str, tuple[int, str, str, str, str]] = {}
     for pattern, foods in _table():
         hit = pattern.search(left)
         if hit is None:
             continue
         for item, stands, label in foods:
-            found.setdefault(item, (hit.start(), item, stands, label))
+            found.setdefault(item, (hit.start(), item, stands, label, hit.group()))
         left = pattern.sub(lambda m: " " * len(m.group()), left)
-    return [(item, stands, label) for _, item, stands, label in sorted(found.values())][:MOST_NAMED]
+    return [(item, stands, label, word) for _, item, stands, label, word in sorted(found.values())][:MOST_NAMED]
+
+
+def named(text: str) -> list[tuple[str, str, str]]:
+    """The foods of Veye's list that a message names: (name, where it stands, portal)."""
+    return [(item, stands, label) for item, stands, label, _ in _found(text)]
 
 
 def about_food(text: str) -> bool:
     return bool(named(text) or _EATING.search(_NOT_A_FOOD.sub(" ", normalise(text))))
 
 
-def prompt_lines(text: str) -> list[str]:
+def _in_their_words(text: str) -> list[str]:
+    """Where the foods of a meal stand, by the word they were logged with and
+    without the list's names and ratings, because a model repeats what it is
+    given ("skinless chicken breast, rated Best" to somebody who had logged a
+    grilled chicken salad, 31 Dec 2026). One word can be several foods."""
+    stands_for: dict[str, list[str]] = {}
+    notes: dict[str, str] = {}
+    for item, stands, _, word in _found(text):
+        said = stands_for.setdefault(word, [])
+        if _PLAINLY[stands] not in said:
+            said.append(_PLAINLY[stands])
+        if item in _MADE_FROM:
+            notes[word] = f" {_MADE_FROM[item]}"
+    return [f"- {word}: {said[0] if len(said) == 1 else 'it depends on the kind, ' + ' or '.join(said)}.{notes.get(word, '')}" for word, said in stands_for.items()]
+
+
+def prompt_lines(text: str, *, plainly: bool = False) -> list[str]:
     """What the list says about the foods in play, and the foods it rates Best
-    to build an idea from."""
-    lines = [f"- {item}: {stands} ({label})." + (f" {_MADE_FROM[item]}" if item in _MADE_FROM else "")
-             for item, stands, label in named(text)]
+    to build an idea from. `plainly`: in the words of the text (`_in_their_words`),
+    and without a good choice they already had: it is no swap, and its fuller
+    name was told to them as what they ate."""
+    theirs = [word for *_, word in _found(text)] if plainly else []
+    lines = _in_their_words(text) if plainly else [f"- {item}: {stands} ({label})." + (f" {_MADE_FROM[item]}" if item in _MADE_FROM else "") for item, stands, label in named(text)]
     for category in CATEGORIES:
         good = [_plain(item) for group in category.groups if category.key == "favorable_carbs" or group.tier == "best" for item in group.items]
         if category.key == "favorable_carbs":
             good += [_plain(name) for name in _ONLY_IN_FULL if (food := catalog.find(name)) is not None and food.favorable]
+        good = [name for name in good if not any(word in name for word in theirs)]
         if good:
             lines.append(f"- Good choices, {category.label}: {', '.join(good)}.")
     # Always there: without it carrots were offered as a good snack.

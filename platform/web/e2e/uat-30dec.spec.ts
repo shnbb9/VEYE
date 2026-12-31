@@ -155,3 +155,29 @@ test("why an item cannot be published is said in its own row", async ({ page }) 
   await row.getByRole("button", { name: "Archive" }).click();
   await confirmDialog(page);
 });
+
+test("Sprout's feedback on a day is drawn as it is meant, waits in place, and goes when a meal changes", async ({ page }) => {
+  await signUpMember(page, freshMember("e2e"));
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+  await sendAs(page, "POST", "/api/v1/members/me/food-diary", { entry_date: today, meal_time: "08:30", description: "Eggs, white toast and a cola", feelings: ["Tired"], notes: "" });
+  // No model runs here: this is what the API answers when one does (tests/test_day_feedback.py).
+  let answer = () => {};
+  const held = new Promise<void>((go) => { answer = go; });
+  await page.route("**/food-diary/feedback?*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    await route.fulfill({ json: { entry_date: today, source: "sprout", reason: null, text: "A gentle start.\n- **What went well:** The eggs.\n- **Worth a change:** Water with lemon instead of the cola.\n- **A habit to build:** Cola comes back on 3 of the 4 days logged." },
+      headers: { "Access-Control-Allow-Origin": new URL(page.url()).origin, "Access-Control-Allow-Credentials": "true" } });
+  });
+  await open(page, "/app/food-diary");
+  await page.getByRole("button", { name: "Give me feedback" }).click();
+  await expect(page.getByText("Sprout is reading your day.")).toBeAttached();
+  answer();
+  const said = page.locator("#fdxFeedbackText");
+  await expect(said.getByRole("listitem")).toHaveCount(3);
+  await expect(said.locator("strong").first()).toHaveText("What went well:");
+  await expect(said).not.toContainText("**");
+  await expect(page.getByTestId("diary-feedback-note")).toContainText("Written by Sprout");
+  await expectNoHorizontalOverflow(page);
+  await page.locator("#fdxFeedbackOut").screenshot({ path: "test-output/feedback.png" });
+});

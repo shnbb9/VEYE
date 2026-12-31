@@ -911,5 +911,13 @@ a.progress-hero__guide { line-height: normal; }
 @media (min-width: 1101px) and (max-width: 1360px) { .activity-row { grid-template-columns: repeat(3, minmax(0, 320px)); } }
 @media (min-width: 1181px) and (max-width: 1360px) { .grid { grid-template-columns: repeat(3, minmax(0, 320px)); } }
 
+/* Sprout's feedback on a day: the size of the text around it, and three lines
+   of the same shape while it is written. */
+#fdxFeedbackText { font-size: 14px; line-height: 1.65; color: var(--body-text); }
+.fdx-feedback-out .fdx-macro-note { font-size: 12px; line-height: 1.5; }
+.fdx-feedback-out .fdx-macro-note a { color: #446514; }
+.fdx-feedback-line { display: block; height: 14px; margin: 6px 0; border-radius: 7px; }
+.fdx-feedback-line:last-child { width: 62%; }
+
 /* Why Next stays off, said under the box. */
 .wizard-numeric-hint { margin: -18px auto 24px; max-width: 440px; font-size: 14px; line-height: 1.4; text-align: center; color: #9A3B26; }

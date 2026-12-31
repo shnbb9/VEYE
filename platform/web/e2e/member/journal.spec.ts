@@ -141,10 +141,11 @@ test.describe.serial("Mood Tracker and Food Diary", () => {
     await expect(meals).toContainText("blueberries");
     await expect(page.getByRole("button", { name: "Add Entry" })).toBeVisible();
 
-    // Give me feedback: the prototype's fixed rules over the saved entries.
+    // Give me feedback: this member has not let Sprout use their entries, so it is the short count, and why.
     await page.getByRole("button", { name: "Give me feedback" }).click();
     await expect(page.locator("#fdxFeedbackText")).toContainText("You logged 2 meals for this day.");
     await expect(page.locator("#fdxFeedbackText")).not.toContainText("kcal");
+    await expect(page.getByTestId("diary-feedback-note").getByRole("link")).toHaveAttribute("href", "/app/settings?section=privacy");
     // Save marks the day; History says so.
     await page.getByRole("button", { name: "Save", exact: true }).click();
     // visible, not only present: the words are in the page before the server has answered

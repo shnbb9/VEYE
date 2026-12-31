@@ -11,7 +11,7 @@ import pytest
 from app.companion.providers.embeddings import HashingEmbeddingProvider
 from app.db.session import SessionLocal
 from app.knowledge.models import STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_DRAFT, STATUS_INACTIVE, KnowledgeChunk
-from app.knowledge.object_store import LocalFileKnowledgeObjectStore
+from app.storage.object_storage import LocalFileObjectStorage
 from app.knowledge.service import KnowledgeError, KnowledgeService
 from app.seed.knowledge import SEED_SOURCES, seed_knowledge
 from tests.pg import pg_sessionmaker  # noqa: F401 - fixture
@@ -20,7 +20,7 @@ CONTENT = Path("app/seed/knowledge_content")
 
 
 def _service(db, tmp_path):
-    return KnowledgeService(db, LocalFileKnowledgeObjectStore(tmp_path / "objects"), HashingEmbeddingProvider(256))
+    return KnowledgeService(db, LocalFileObjectStorage(tmp_path / "objects"), HashingEmbeddingProvider(256))
 
 
 def _make(service, title, scope, status, text=b"# Note\n\nThe Health Number is shown on a scale of 1 to 10 where lower is better.\n"):

@@ -86,7 +86,9 @@ export const removeMeal = (id: string) => apiJson<DiaryDay>(`/api/v1/members/${M
 export const estimateMacros = (description: string) =>
   postJson<{ estimate: Macros | null }>(`/api/v1/members/${ME}/food-diary/estimate`, { description });
 export const saveDiaryDay = (date: string) => postJson<DiaryDay>(`/api/v1/members/${ME}/food-diary/days/${date}/save`, {});
-export const getDiaryFeedback = (date: string) => apiJson<{ entry_date: string; text: string }>(`/api/v1/members/${ME}/food-diary/feedback?date=${date}`);
+/** On one day's meals: Sprout's, the fixed words when somebody may not be safe, or the short count and why. */
+export type DiaryFeedback = { entry_date: string; text: string; source: "sprout" | "safety" | "count"; reason: "off" | "unverified" | "older" | "later" | "unavailable" | null };
+export const getDiaryFeedback = (date: string) => postJson<DiaryFeedback>(`/api/v1/members/${ME}/food-diary/feedback?date=${date}`, {}, "POST", SLOW_TIMEOUT_MS);
 
 /* A meal's photo (15 Nov 2026): a file, a camera snapshot or a link the API
    fetches and keeps its own copy of. One per meal; a new one replaces it. */

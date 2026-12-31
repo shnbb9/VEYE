@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { ask } from "@/components/confirm-dialog";
 import { DiaryCalendar } from "@/components/member/diary-calendar";
 import { useToast } from "@/components/member/member-chrome";
+import { ReplyText } from "@/components/reply-text";
 import { useSession } from "@/components/session";
 import { useExitGhost } from "@/components/use-exit-ghost";
 import { useModalDialog } from "@/components/use-modal-dialog";
@@ -17,7 +18,7 @@ import { addDays, isDayKey, shortDay } from "@/lib/diary-dates";
 import {
   addMeal, addMealPhoto, addMealPhotoFromLink, estimateMacros, getDiaryDay, getDiaryFeedback, localDateKey, mealPhotoUrl,
   removeMeal, removeMealPhoto, saveDiaryDay, updateMeal,
-  type DiaryDay, type DiaryHistoryDay, type Macros, type Meal,
+  type DiaryDay, type DiaryFeedback, type DiaryHistoryDay, type Macros, type Meal,
 } from "@/lib/member-api";
 import { prefersReducedMotion } from "@/lib/member-format";
 import { draftKey, useDraft } from "@/lib/drafts";
@@ -135,7 +136,7 @@ function FoodDiary() {
   const [macros, setMacros] = useState<Macros | null>(null);
   const [error, setError] = useState("");
   const [savedNote, setSavedNote] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<DiaryFeedback | "reading" | null>(null);
   const [history, setHistory] = useState<HistoryView>(keptView);
   const [acting, setActing] = useState<string | null>(null);   // the button waiting for its answer
   // The photo that goes with the entry being written: a file or snapshot
@@ -407,8 +408,14 @@ function FoodDiary() {
 
   const askFeedback = () => act("feedback", async () => {
     const asked = date;
-    const { text } = await getDiaryFeedback(asked);
-    if (asked === open.current) setFeedback(text);
+    setFeedback("reading");
+    try {
+      const said = await getDiaryFeedback(asked);
+      if (asked === open.current) setFeedback(said);
+    } catch (reason) {
+      if (asked === open.current) setFeedback(null);
+      throw reason;
+    }
   }, "Feedback is not available right now.");
 
   const ready = day?.entry_date === date;
@@ -607,8 +614,12 @@ function FoodDiary() {
           <p className="fdx-savednote" id="fdxSavedNote" role="status" hidden={!savedNote}>Day saved.</p>
 
           <Fold className="fdx-feedback-out" id="fdxFeedbackOut" open={feedback !== null}>
-            <p id="fdxFeedbackText">{feedback}</p>
-            <p className="fdx-macro-note">This is a short count of what you logged. To talk about a meal, <Link href="/app/companion">ask Sprout</Link>.</p>
+            {feedback === "reading"
+              ? <div aria-busy="true"><p className="sr-only" role="status">Sprout is reading your day.</p><span className="skel fdx-feedback-line" /><span className="skel fdx-feedback-line" /><span className="skel fdx-feedback-line" /></div>
+              : feedback && <>
+                <div id="fdxFeedbackText" role="status"><ReplyText text={feedback.text} /></div>
+                <FeedbackNote about={feedback} />
+              </>}
           </Fold>
 
           <Fold className="fdx-history" id="fdxHistory" open={history.open}>
@@ -684,5 +695,21 @@ function PhotoViewer({ meal, version, onClose }: { meal: Meal; version: string; 
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Who wrote it, or why Sprout did not, and what the member can do about that. */
+function FeedbackNote({ about }: { about: DiaryFeedback }) {
+  if (about.source === "safety" || (about.source === "count" && !about.reason)) return null;
+  const sprout = <Link href="/app/companion">Ask Sprout</Link>;
+  return (
+    <p className="fdx-macro-note" data-testid="diary-feedback-note">
+      {about.source === "sprout" ? <>Written by Sprout from what you logged and what you let it use. It can be wrong, and it is not medical advice. {sprout} to talk it over.</>
+        : about.reason === "off" ? <>This is a short count. Sprout can tell you about the meals themselves and what to improve: <Link href="/app/settings?section=privacy">let Sprout use your information</Link> in Settings.</>
+        : about.reason === "unverified" ? <>This is a short count. Verify your email address, and Sprout can tell you about the meals themselves.</>
+        : about.reason === "older" ? <>This is a short count. Sprout reads your last 14 days, and this day is not one of them.</>
+        : about.reason === "later" ? <>This is a short count. Sprout has written a lot for now, so please try again later.</>
+        : <>This is a short count. Sprout could not write about your meals just now. Please try again in a moment.</>}
+    </p>
   );
 }

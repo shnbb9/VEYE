@@ -33,7 +33,7 @@ from app.usage.models import A_MEMBERS, NOT_A_MEMBERS, AiUsageDay
 
 log = logging.getLogger("veye.usage")
 
-CHAT, GUIDE, PERSONAL_TIP, DAILY_TIP, LOOKUP = "chat", "guide", "personal_tip", "daily_tip", "web_lookup"
+CHAT, GUIDE, PERSONAL_TIP, DAILY_TIP, LOOKUP, DAY_FEEDBACK = "chat", "guide", "personal_tip", "daily_tip", "web_lookup", "day_feedback"
 SEARCH, INDEXING, PREVIEW, PROVIDER_TEST, OTHER = "search", "indexing", "preview", "provider_test", "other"
 # In the words the console shows.
 PURPOSES: dict[str, tuple[str, str]] = {
@@ -41,6 +41,7 @@ PURPOSES: dict[str, tuple[str, str]] = {
     SEARCH: ("Search", "Finding the approved passage that answers a question"),
     GUIDE: ("Answers in a guide", "Reading what a member typed at a step of a guide"),
     LOOKUP: ("Looking something up", "A web search by subject, with nothing about a member in it, and the answer written from it"),
+    DAY_FEEDBACK: ("Food Diary feedback", "Sprout's feedback on a day of meals, when a member asks for it"),
     PERSONAL_TIP: ("Personal tip", "The tip written for one member on their dashboard"),
     DAILY_TIP: ("Daily Health tip", "The one tip that every member reads"),
     INDEXING: ("Preparing documents", "Making knowledge sources searchable"),

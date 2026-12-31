@@ -31,8 +31,8 @@ from app.knowledge.models import (
     KnowledgeDocument,
     KnowledgeSource,
 )
-from app.knowledge.object_store import KnowledgeObjectStore
 from app.knowledge.vector_type import Vector
+from app.storage.object_storage import ObjectStorage
 
 # Kept as re-exports: callers and tests imported these from here before the
 # readers moved into `extract`.
@@ -167,7 +167,7 @@ def _safe_filename(name: str) -> str:
 
 
 class KnowledgeService:
-    def __init__(self, db: Session, object_store: KnowledgeObjectStore, embeddings: EmbeddingProvider) -> None:
+    def __init__(self, db: Session, object_store: ObjectStorage, embeddings: EmbeddingProvider) -> None:
         self.db = db
         self.object_store = object_store
         self.embeddings = embeddings

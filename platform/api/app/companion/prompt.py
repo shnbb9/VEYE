@@ -89,7 +89,8 @@ class PromptBuilder:
               features: list[str] | None = None, state: list[str] | None = None, encourage: bool = True,
               asked: bool = True, food_list: list[str] | None = None,
               may_search: bool = False, found: list[str] | None = None, passing: bool = False,
-              plan: dict | None = None, feeling: bool = False, reach: list[str] | None = None) -> LLMRequest:
+              plan: dict | None = None, feeling: bool = False, reach: list[str] | None = None,
+              day: list[str] | None = None, day_rule: str = "", schema: dict | None = None) -> LLMRequest:
         """`classification` is required: a member's own message can carry
         health information whatever the context block says, so the prompt is
         classified by whose conversation it is, not by what it happens to
@@ -103,7 +104,9 @@ class PromptBuilder:
         came back, or an empty list when nothing did. `passing`: only a hello or
         a thank-you. `plan`: the day of meals being put together (planner.py).
         `feeling`: they said how they feel, and that is what is answered.
-        `reach`: the numbers and addresses that may be given (contacts.py)."""
+        `reach`: the numbers and addresses that may be given (contacts.py).
+        `day`: the meals of the day they want feedback on, with `day_rule` and the
+        `schema` it is answered in (day_feedback.py)."""
         knowledge_lines: list[str] = []
         for index, chunk in enumerate(passages, start=1):
             heading = f" — {as_reference(chunk.heading)}" if chunk.heading else ""
@@ -114,8 +117,8 @@ class PromptBuilder:
         context_lines = context.lines() or [NO_MEMBER_CONTEXT]
         today = date.today()
 
-        rules = "\n".join((*([distress_languages.RULE] if plan is None else []), RULES, contacts.RULE if reach else contacts.NONE_RULE, (FEATURES_RULE if asked else MAY_POINT_RULE) if features else NO_FEATURES_RULE, *([FOOD_RULE] if food_list else []), *([PHOTO_RULE] if isinstance(context.meal_photos, MealPhotos) else []), PROGRESS_RULE if encourage else NO_PROGRESS_RULE,
-                           *([OPEN_RULE] if decision.category == "conversation" else []), *([PASSING_RULE] if passing else []), *([FEELING_RULE] if feeling else []), *([planner.RULES] if plan is not None else []),
+        rules = "\n".join((*([distress_languages.RULE] if plan is None and schema is None else []), RULES, contacts.RULE if reach else contacts.NONE_RULE, (FEATURES_RULE if asked else MAY_POINT_RULE) if features else NO_FEATURES_RULE, *([FOOD_RULE] if food_list else []), *([PHOTO_RULE] if isinstance(context.meal_photos, MealPhotos) else []), PROGRESS_RULE if encourage else NO_PROGRESS_RULE,
+                           *([OPEN_RULE] if decision.category == "conversation" else []), *([PASSING_RULE] if passing else []), *([FEELING_RULE] if feeling else []), *([planner.RULES] if plan is not None else []), *([day_rule] if day else []),
                            *([lookup.RULE, *([lookup.ASKED_RULE] if lookup.wants(message) else [])] if may_search and found is None else [lookup.FOUND_RULE] if found else [lookup.NOTHING_RULE] if found is not None else [])))
         listed = "## VEYE FEATURES\n" + "\n".join(features) + "\n\n" if features else ""
         where = "## APPLICATION STATE\n" + "\n".join(state) + "\n\n" if state else ""
@@ -123,15 +126,16 @@ class PromptBuilder:
         web = "## FROM THE WEB\n" + "\n".join(found) + "\n\n" if found else ""
         foods = "## VEYE FOOD LIST\n" + "\n".join(food_list) + "\n\n" if food_list else ""
 
-        day = "## THE DAY SO FAR\n" + "\n".join(planner.lines(plan)) + "\n\n" if plan is not None else ""
+        so_far = "## THE DAY SO FAR\n" + "\n".join(planner.lines(plan)) + "\n\n" if plan is not None else ""
 
+        diary = "## THE DAY THEY ASK ABOUT\n" + "\n".join(day) + "\n\n" if day else ""
         people = "## CONTACTS\n" + "\n".join(reach) + "\n\n" if reach else ""
         system = (
             f"## ROLE\n{ROLE.replace('Sprout', self.companion_name)}\n\n"
             f"## RULES\n{rules}\n\n"
             f"## TOPIC\n{decision.category or 'general'} (policy {decision.policy_version})\n\n"
             f"## TODAY\n{today:%A} {today.day} {today:%B %Y}, or a day either side where they are\n\n"
-            f"{listed}{where}{foods}{day}{people}"
+            f"{listed}{where}{foods}{so_far}{diary}{people}"
             f"## APPROVED KNOWLEDGE\n{knowledge}\n\n"
             f"{web}"
             f"## MEMBER CONTEXT\n" + "\n".join(context_lines) + "\n"
@@ -142,7 +146,7 @@ class PromptBuilder:
         messages.append(LLMMessage(role="user", content=message))
         return LLMRequest(system=system, messages=tuple(messages), classification=classification,
                           pictures=context.meal_photos.pictures if isinstance(context.meal_photos, MealPhotos) else (),
-                          max_tokens=planner.MAX_TOKENS if plan is not None else MAX_TOKENS, schema=planner.SCHEMA if plan is not None else None,
+                          max_tokens=planner.MAX_TOKENS if plan is not None else MAX_TOKENS, schema=planner.SCHEMA if plan is not None else schema,
                           client_content=quoted or any(not chunk.synthetic for chunk in passages),
                           metadata={"topic": decision.category or "general",
                                     "policy_version": decision.policy_version})

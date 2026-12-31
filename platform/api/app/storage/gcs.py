@@ -72,7 +72,7 @@ class GcsObjectStorage:
 
     def __init__(self, bucket: str, *, prefix: str = "", client=None) -> None:
         if not bucket:
-            raise ObjectStorageNotConfigured("VEYE_MEDIA_BUCKET is required for the gcs object store.")
+            raise ObjectStorageNotConfigured("a bucket has to be named for the gcs object store.")
         self.bucket_name = bucket
         # A prefix lets staging and production share a bucket without sharing
         # objects. They should not share one, but if they must, this is how.
@@ -145,5 +145,6 @@ class GcsObjectStorage:
             "bucket": self.bucket_name,
             "prefix": self.prefix or "(none)",
             "auth": "application default credentials",
+            "external": True,
             "configured": True,
         }

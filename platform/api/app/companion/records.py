@@ -168,6 +168,12 @@ def _window(today: date) -> tuple[date, date]:
     return today - timedelta(days=DAYS - 1), today + timedelta(days=1)
 
 
+def within(day: date, today: date) -> bool:
+    """Is it one of the days a member agreed to let Sprout read?"""
+    since, until = _window(today)
+    return since <= day <= until
+
+
 def food_diary(db: Session, member_id: UUID, *, today: date, first_name: str | None = None) -> FoodDiaryEntries | None:
     from app.food.models import FoodDiaryEntry
 
@@ -265,10 +271,10 @@ def _asked_about(asking: str, rows: list, newest: date | None) -> list:
     return fit or (rows if _PICTURE_RE.search(asking) else [])
 
 
-def meal_photos(db: Session, member_id: UUID, media: ObjectStorage, *, today: date, first_name: str | None = None, asking: str = "") -> MealPhotos | None:
+def meal_photos(db: Session, member_id: UUID, media: ObjectStorage, *, today: date, first_name: str | None = None, asking: str = "", photos_of: date | None = None) -> MealPhotos | None:
     """The small copy Veye made of each: decoded and rebuilt when it was
     uploaded, so it carries no place, camera or time (food/photos.py).
-    `asking`: what the member wrote, which may name the meal."""
+    `asking`: what the member wrote, which may name the meal. `photos_of`: one day's only."""
     from app.food.models import FoodDiaryEntry
     from app.food.photos import MealPhotoError, MealPhotoService
 
@@ -277,7 +283,7 @@ def meal_photos(db: Session, member_id: UUID, media: ObjectStorage, *, today: da
                                             FoodDiaryEntry.entry_date >= since, FoodDiaryEntry.entry_date <= until)
             .order_by(FoodDiaryEntry.entry_date.desc(), FoodDiaryEntry.meal_time.desc()).all())
     newest = db.query(func.max(FoodDiaryEntry.entry_date)).filter(FoodDiaryEntry.member_id == member_id, FoodDiaryEntry.entry_date <= until).scalar()
-    rows = _asked_about(asking, rows, newest)[:MOST_PHOTOS]
+    rows = ([row for row in rows if row.entry_date == photos_of] if photos_of else _asked_about(asking, rows, newest))[:MOST_PHOTOS]
     kept, about, pictures = MealPhotoService(db, media, max_bytes=0), [], []
     for row in rows:
         words = said(row.description, MEAL_CHARS, first_name)

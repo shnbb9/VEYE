@@ -1,4 +1,4 @@
-"""ObjectStorage: where member media bytes live.
+"""ObjectStorage: where the bytes live, of member media and of the knowledge sources.
 
 The application stores only an object key (plus size, hash and content type)
 in PostgreSQL and hands the bytes to this boundary. Development keeps files
@@ -100,19 +100,16 @@ class LocalFileObjectStorage:
         return {"provider": self.name, "root": str(self.root), "external": False}
 
 
-class UnconfiguredCloudObjectStorage:
-    """Placeholder for the production bucket. It exists so configuration can
-    name the target now; every call states honestly that the cloud project is
-    not connected instead of pretending to store anything."""
+class UnconfiguredObjectStorage:
+    """Named but not usable. The API still boots and says so, rather than
+    starting with a store that fails on the first file."""
 
-    def __init__(self, kind: str) -> None:
-        self.name = kind
+    def __init__(self, name: str, reason: str) -> None:
+        self.name = name
+        self.reason = reason
 
     def _refuse(self) -> RuntimeError:
-        return RuntimeError(
-            f"The '{self.name}' object storage is not connected: the production cloud project, bucket and credentials "
-            "are client decisions that have not been made yet. Use the local store for development."
-        )
+        return RuntimeError(f"The '{self.name}' object storage is not connected: {self.reason}")
 
     def put(self, key: str, data: bytes, content_type: str) -> StoredObject:
         raise self._refuse()
@@ -130,11 +127,13 @@ class UnconfiguredCloudObjectStorage:
         raise self._refuse()
 
     def describe(self) -> dict[str, object]:
-        return {"provider": self.name, "external": True, "connected": False}
+        return {"provider": self.name, "external": True, "configured": False, "reason": self.reason}
 
 
-def build_media_storage(kind: str, *, local_root: str, bucket: str | None = None,
-                        prefix: str = "") -> ObjectStorage:
+def build_storage(kind: str, *, local_root: str, bucket: str | None = None, prefix: str = "") -> ObjectStorage:
+    """One store. Member media and the knowledge sources each get their own,
+    with their own bucket: they have different audiences and retention, and a
+    shared bucket would mean that one grant covers both."""
     if kind == "local":
         return LocalFileObjectStorage(local_root)
     if kind == "gcs":
@@ -142,12 +141,10 @@ def build_media_storage(kind: str, *, local_root: str, bucket: str | None = None
 
         try:
             return GcsObjectStorage(bucket or "", prefix=prefix)
-        except ObjectStorageNotConfigured:
-            # Named but not configured: the API still boots and says so, rather
-            # than starting with a store that fails on the first upload.
-            return UnconfiguredCloudObjectStorage("gcs")
+        except ObjectStorageNotConfigured as exc:
+            return UnconfiguredObjectStorage("gcs", str(exc))
     if kind == "s3":
         # Google Cloud is the chosen platform (9 Nov 2026). S3 stays only so an
         # old deployment value does not crash the API on start-up.
-        return UnconfiguredCloudObjectStorage("s3")
-    raise ValueError(f"Unknown media object storage '{kind}'.")
+        return UnconfiguredObjectStorage("s3", "Google Cloud Storage is the production target.")
+    raise ValueError(f"Unknown object storage '{kind}'.")

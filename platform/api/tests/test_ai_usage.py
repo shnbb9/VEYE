@@ -122,6 +122,9 @@ def test_every_purpose_is_counted_and_whose_it_was_where_a_member_caused_it(memb
     assert member.post(f"{GUIDE}/answer", json={"text": "banana"}).json()["clarification"]
     with_a_tip_to_write(member)
     assert member.get("/api/v1/companion/personal-tip").status_code == 200
+    today = date.today().isoformat()
+    assert member.post("/api/v1/members/me/food-diary", json={"entry_date": today, "meal_time": "08:30", "description": "eggs", "feelings": [], "notes": ""}).status_code == 201
+    assert member.post("/api/v1/members/me/food-diary/feedback", params={"date": today}).status_code == 200
     assert admin_client.post("/api/v1/admin/daily-tip/write").status_code == 201
     shown = admin_client.post("/api/v1/admin/companion/advanced/preview", json={"persona": "new_member", "question": "snack"})
     assert shown.json()["outcome"] == "answered", shown.text
@@ -131,7 +134,7 @@ def test_every_purpose_is_counted_and_whose_it_was_where_a_member_caused_it(memb
     # A web search has its own double (tests/test_web_lookup.py, which counts it).
     assert set(found) == set(meter.PURPOSES) - {meter.OTHER, meter.LOOKUP}, "each named, and nothing under 'Something else'"
     theirs = {purpose for purpose, row in found.items() if row.member_id is not None}
-    assert theirs == {meter.CHAT, meter.SEARCH, meter.GUIDE, meter.PERSONAL_TIP}
+    assert theirs == {meter.CHAT, meter.SEARCH, meter.GUIDE, meter.PERSONAL_TIP, meter.DAY_FEEDBACK}
     assert all(found[purpose].member_id == member.member_id for purpose in theirs)
     # Both kinds of call, counted under what they were made for.
     for purpose in (meter.PREVIEW, meter.PROVIDER_TEST):
@@ -157,7 +160,7 @@ def test_nothing_reaches_a_model_except_through_the_meter():
     assert sends["generate_content"] == {here + "gemini.py"} and sends["embed_content"] == {here + "embeddings.py"}, "Google, only through GoogleBackend.call"
     assert sends["completions"] == {here + "llm.py"}, "Groq"
     assert sends["embed"] == {"knowledge/service.py", "admin/provider_checks.py"}
-    said = {"companion/service.py", "companion/personal_tip.py", "companion/preview.py", "daily_tip/service.py", "admin/provider_checks.py", "guided_flows/interpreter.py"}
+    said = {"companion/service.py", "companion/personal_tip.py", "companion/day_feedback.py", "companion/preview.py", "daily_tip/service.py", "admin/provider_checks.py", "guided_flows/interpreter.py"}
     # The other `complete` is a finished request (core/idempotency.py).
     assert sends["complete"] == said | {"companion/routes.py", "requests/routes.py"}
     for path in said - {"guided_flows/interpreter.py"} | {"guided_flows/service.py"}:

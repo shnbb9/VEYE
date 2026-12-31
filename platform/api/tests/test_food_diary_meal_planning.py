@@ -104,18 +104,18 @@ def test_removing_the_last_meal_forgets_the_day_and_its_save(member_client):
 
 def test_feedback_is_the_prototype_text(member_client):
     day = "2026-10-06"
-    empty = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()
+    empty = member_client.post(f"{DIARY}/feedback", params={"date": day}).json()
     assert empty["text"] == "Nothing is logged for this day yet — add a meal and ask again."
     _meal(member_client, day, "08:00", "Eggs", ["Tired", "Hungry"])
     _meal(member_client, day, "12:00", "chicken", ["Hungry"])
-    text = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()["text"]
+    text = member_client.post(f"{DIARY}/feedback", params={"date": day}).json()["text"]
     # No nutrition figure: the estimate is not the food entered (owner, 22 Dec 2026).
     assert text == ('You logged 2 meals for this day. '
                     'Before eating you most often felt "hungry" — noting that pattern over time is exactly what the diary is for. '
                     'Keep logging each day and your entries build the picture your Veye plan works from.')
     single = "2026-10-07"
     _meal(member_client, single, "08:00", "Eggs")
-    assert member_client.get(f"{DIARY}/feedback", params={"date": single}).json()["text"] == (
+    assert member_client.post(f"{DIARY}/feedback", params={"date": single}).json()["text"] == (
         "You logged 1 meal for this day. "
         "Keep logging each day and your entries build the picture your Veye plan works from.")
 
@@ -127,7 +127,7 @@ def test_save_and_feedback_are_per_member(member_client):
     member_client.post(f"{DIARY}/days/{day}/save")
     theirs = other.get(DIARY, params={"date": day}).json()
     assert theirs["meals"] == [] and theirs["saved_at"] is None and theirs["history"] == []
-    assert other.get(f"{DIARY}/feedback", params={"date": day}).json()["text"].startswith("Nothing is logged")
+    assert other.post(f"{DIARY}/feedback", params={"date": day}).json()["text"].startswith("Nothing is logged")
 
 
 # ---------------------------------------------------------------- meal planning
