@@ -59,15 +59,25 @@ def term_pattern(term: str) -> re.Pattern:
     return re.compile(re.escape(term), re.IGNORECASE)
 
 
-def scrub_text(text: str, known: KnownIdentifiers | None = None) -> str:
+def nobodys(found: str, keep: frozenset[str]) -> bool:
+    """An address or a number that is nobody's own: Veye's, or a helpline's
+    (companion/contacts.py: addresses in small letters, numbers as digits)."""
+    return found.lower() in keep or (not re.search(r"[A-Za-z@]", found) and re.sub(r"\D", "", found) in keep)
+
+
+def _unless(keep: frozenset[str], mark: str):
+    return lambda match: match.group(0) if nobodys(match.group(0), keep) else mark
+
+
+def scrub_text(text: str, known: KnownIdentifiers | None = None, keep: frozenset[str] = frozenset()) -> str:
     result = text
     if known:
         for term in known.all_terms():
             result = term_pattern(term).sub("[REDACTED]", result)
-    result = _EMAIL_RE.sub("[REDACTED:email]", result)
+    result = _EMAIL_RE.sub(_unless(keep, "[REDACTED:email]"), result)
     result = _UUID_RE.sub("[REDACTED:id]", result)
-    result = _PHONE_RE.sub("[REDACTED:phone]", result)
-    result = _LONG_DIGITS_RE.sub("[REDACTED:number]", result)
+    result = _PHONE_RE.sub(_unless(keep, "[REDACTED:phone]"), result)
+    result = _LONG_DIGITS_RE.sub(_unless(keep, "[REDACTED:number]"), result)
     return result
 
 
@@ -91,9 +101,10 @@ def mask_payload(value: Any, known: KnownIdentifiers | None = None) -> Any:
     return value
 
 
-def contains_identifier(text: str, known: KnownIdentifiers | None = None) -> bool:
+def contains_identifier(text: str, known: KnownIdentifiers | None = None, keep: frozenset[str] = frozenset()) -> bool:
     """True when free text still carries a direct identifier. Used by tests and
     by the outbound privacy filter as a final assertion."""
     if known and any(term_pattern(term).search(text) for term in known.all_terms()):
         return True
-    return bool(_EMAIL_RE.search(text) or _UUID_RE.search(text) or _PHONE_RE.search(text))
+    found = (match.group(0) for pattern in (_EMAIL_RE, _PHONE_RE) for match in pattern.finditer(text))
+    return bool(_UUID_RE.search(text)) or any(not nobodys(one, keep) for one in found)

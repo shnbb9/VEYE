@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN, freshMember } from "./fixtures/accounts";
-import { adminSignIn, expectAdminHome, expectNoHorizontalOverflow, memberApi, open, sendAs, signUpMember } from "./fixtures/helpers";
+import { adminSignIn, confirmDialog, expectAdminHome, expectNoHorizontalOverflow, memberApi, open, sendAs, signUpMember } from "./fixtures/helpers";
 
 /* The tester's list of 30 December 2026: what was wrong stays right. */
 
@@ -119,4 +119,39 @@ test("the console says whose results its totals hold", async ({ page }) => {
   await expect(page.getByTestId("home-trackers-note")).toContainText("Only members who share their health records");
   await open(page, "/admin/assessments");
   await expect(page.getByTestId("assessments-counted-note")).toContainText("Only members who share their health records");
+});
+
+/* 31 December 2026. */
+
+test("the dashboard is whole at every laptop width", async ({ page }) => {
+  await signUpMember(page, freshMember("e2e"));
+  await open(page, "/app");
+  await expect(page.getByTestId("daily-tip")).toBeVisible();
+  for (const width of [1440, 1366, 1360, 1336, 1300, 1280, 1242, 1200, 1181, 1180, 1101, 1024, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const past = await page.evaluate(() => {
+      const main = document.querySelector(".app > .main")!;
+      return Math.max(main.scrollWidth - main.clientWidth, ...[...document.querySelectorAll(".grid .card, .grid .mini-card, .activity-card")].map((card) => card.getBoundingClientRect().right - window.innerWidth));
+    });
+    expect(past, `at ${width}`).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.screenshot({ path: "test-output/dashboard-1200.png", fullPage: true });
+});
+
+test("why an item cannot be published is said in its own row", async ({ page }) => {
+  await adminSignIn(page, ADMIN.email, ADMIN.password);
+  await expectAdminHome(page);
+  await open(page, "/admin/care?kind=fitness");
+  const title = `E2E no address ${Date.now().toString(36)}`;
+  await page.getByRole("button", { name: /New fitnes/ }).click();
+  await page.getByLabel("Title").fill(title);
+  await page.getByLabel("Content type").selectOption("video");
+  await page.getByTestId("care-save").click();
+  const row = page.getByTestId("care-table").locator("tr", { hasText: title });
+  await row.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(row.getByTestId("care-refused")).toContainText("YouTube address");
+  await expect(row.getByTestId("care-refused")).toBeInViewport();
+  await row.getByRole("button", { name: "Archive" }).click();
+  await confirmDialog(page);
 });

@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from app.companion import distress_languages
 from app.companion.distress import (
     CHECK_IN,
     IMMINENT,
@@ -32,7 +33,7 @@ from app.companion.distress import (
     Assessment,
 )
 
-SAFETY_COPY_VERSION = "safety-2026-12-29-draft6"
+SAFETY_COPY_VERSION = "safety-2026-12-31-draft7"
 
 NOT_WATCHED = "The team doesn't watch messages around the clock, so please don't wait for them."
 PROGRAM = "I'm a program, not a clinician or a crisis service."
@@ -198,7 +199,10 @@ def text_for(assessment: Assessment) -> str:
 
 def urgent_words(assessment: Assessment, *, marked: bool, country: str | None = None, words: SafetyWords = BUILT) -> str:
     """The reply when somebody may not be safe. `marked` says whether the
-    conversation really was marked for the team: the words claim nothing else."""
+    conversation really was marked for the team: the words claim nothing else.
+    Somebody who said it in another language is answered in that one."""
+    if assessment.language is not None:
+        return distress_languages.words(assessment.language, other=assessment.about == OTHER, marked=marked)
     return " ".join(part for part in (words[text_for(assessment)], words["hurt_too"] if assessment.hurt else "", resources_for(country),
                                       words["program"], words["marked"] if marked else "") if part)
 

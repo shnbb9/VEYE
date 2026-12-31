@@ -4,10 +4,12 @@ Every figure states its definition, because a percentage without one is how a
 dashboard misleads:
 
   joined      member accounts created in the window;
-  active      members who opened the app on at least one day in the window;
+  active      members who used Veye in the window: opened the app, saved something
+              or had a session that was still being used (members/activity.py,
+              the same count as Home shows);
   returned    of members whose sign-up is old enough to judge, those who opened
               the app again on a LATER day within the window after joining;
-  inactive    members who have not opened it in the last 30 days;
+  inactive    members who have not used it in the last 30 days;
   engagement  whole days from a member's sign-up to the last day they opened
               the app, for members old enough to judge.
 
@@ -25,7 +27,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.auth.models import UserAccount
-from app.members.activity import MemberActivityDay
+from app.members.activity import MemberActivityDay, active_since
 from app.members.models import Member
 
 RETURN_WINDOWS = (7, 30)
@@ -80,8 +82,7 @@ def retention(db: Session, *, today: date | None = None) -> RetentionOut:
             days.setdefault(member_id, set()).add(day)
 
     def active_within(n: int) -> int:
-        first = today - timedelta(days=n - 1)
-        return sum(1 for seen in days.values() if any(first <= d <= today for d in seen))
+        return len(active_since(db, today - timedelta(days=n - 1)) & joined.keys())
 
     measured = {m: at for m, at in joined.items() if since is not None and at >= since}
     rates = []

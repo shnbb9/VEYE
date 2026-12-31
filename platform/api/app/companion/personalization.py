@@ -59,7 +59,7 @@ def as_written(text: str, first_name: str | None) -> str:
 _MARK_RE = re.compile(r"\[REDACTED(?::([a-z_]+))?\]")
 # What a member reads instead. Their own identifier is, in a reply to them, their
 # first name: the token, which VEYE fills in a moment later.
-_MARK_WORDS = {"identifier": MEMBER_FIRST_NAME_TOKEN, "email": "your email address", "phone": "your phone number",
+_MARK_WORDS = {"identifier": MEMBER_FIRST_NAME_TOKEN, "email": "that email address", "phone": "that number",
                "id": "that number", "number": "that number"}
 
 

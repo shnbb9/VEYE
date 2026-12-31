@@ -302,7 +302,7 @@ class MemberContextService:
             "has_diary_entry": self.db.query(FoodDiaryEntry.id).filter(FoodDiaryEntry.member_id == member_id).first() is not None,
         }
 
-    def build(self, principal: CurrentPrincipal, requested_scopes: list[str] | tuple[str, ...], decision: PolicyDecision) -> MemberContext:
+    def build(self, principal: CurrentPrincipal, requested_scopes: list[str] | tuple[str, ...], decision: PolicyDecision, *, asking: str = "") -> MemberContext:
         if not principal.is_member or principal.member_id is None:
             return MemberContext(scopes=())
         allowed = [s for s in requested_scopes if s in decision.member_data_scopes and s in MEMBER_DATA_SCOPES]
@@ -395,10 +395,10 @@ class MemberContextService:
             context["mood"] = self._mood_summary(member_id)
         if "food_pattern_summary" in allowed:
             context["food_pattern"] = self._food_pattern_summary(member_id)
-        context.update(self._entries(principal, member_id, allowed))
+        context.update(self._entries(principal, member_id, allowed, asking))
         return MemberContext(**context)
 
-    def _entries(self, principal: CurrentPrincipal, member_id: UUID, allowed: list[str]) -> dict:
+    def _entries(self, principal: CurrentPrincipal, member_id: UUID, allowed: list[str], asking: str) -> dict:
         """What they wrote and chose, and their earlier results."""
         today, name = date.today(), principal.first_name
         read = {
@@ -407,12 +407,12 @@ class MemberContextService:
             "mood_entries": (lambda: records.moods(self.db, member_id, today=today, first_name=name), "no moods logged in the last 14 days"),
             "food_choices": (lambda: records.food_choices(self.db, member_id, first_name=name), "no foods picked in Food Choices yet"),
             "meal_plans": (lambda: records.meal_plans(self.db, member_id, first_name=name), "no meal plans saved yet"),
-            "meal_photos": (lambda: self._meal_photos(member_id, today, name), "no meal photos in the last 14 days"),
+            "meal_photos": (lambda: self._meal_photos(member_id, today, name, asking), "no meal photos in the last 14 days"),
         }
         return {FIELDS[scope]: found() or UnavailableSummary(reason=reason) for scope, (found, reason) in read.items() if scope in allowed}
 
-    def _meal_photos(self, member_id: UUID, today: date, name: str | None) -> MealPhotos | None:
-        return records.meal_photos(self.db, member_id, self.media, today=today, first_name=name) if self.media is not None else None
+    def _meal_photos(self, member_id: UUID, today: date, name: str | None, asking: str) -> MealPhotos | None:
+        return records.meal_photos(self.db, member_id, self.media, today=today, first_name=name, asking=asking) if self.media is not None else None
 
     # ---- deterministic aggregation -------------------------------------------
     # Raw rows -> VEYE arithmetic -> a short structured summary -> the model.

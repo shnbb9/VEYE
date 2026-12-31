@@ -15,7 +15,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.companion import features
+from app.companion import contacts, distress_languages, features
 from app.companion.context import (
     FIELDS,
     ApplicationState,
@@ -25,7 +25,7 @@ from app.companion.context import (
     MoodSummary,
     UnavailableSummary,
 )
-from app.companion.distress import assess
+from app.companion.distress import MEDICAL, SELF_HARM, Assessment, assess
 from app.companion.personalization import MEMBER_FIRST_NAME_TOKEN, substitute, without_marks
 from app.companion.policy import OUTCOME_ALLOW, OUTCOME_ESCALATE, OUTCOME_PROHIBIT, OUTCOME_SUPPORT, PolicyEngine
 from app.companion.privacy import OutboundPrivacyFilter, PrivacyViolation
@@ -140,7 +140,8 @@ def preview(db: Session, runtime: Runtime, companion: CompanionService, *, perso
         return shown
 
     classification = DataClassification.REAL_MEMBER if typed else DataClassification.SYNTHETIC_MEMBER
-    outbound = OutboundPrivacyFilter(KnownIdentifiers(names=(FIRST_NAME,)))
+    reach = contacts.addresses(db)
+    outbound = OutboundPrivacyFilter(KnownIdentifiers(names=(FIRST_NAME,)), keep=contacts.may_be_said(*reach))
     knowledge = KnowledgeService(db, runtime.object_store, runtime.embeddings)
     try:
         with meter.counted_as(meter.PREVIEW):
@@ -159,7 +160,8 @@ def preview(db: Session, runtime: Runtime, companion: CompanionService, *, perso
     shown.given = [line.removeprefix("- ") for line in (*lines, *context.lines())]
     request = PromptBuilder(companion_name=companion.settings.name).build(
         decision=decision, passages=passages, context=context, history=[], message=text, classification=classification,
-        features=features.prompt_lines() if options["feature_recommendations"] else None, state=lines, encourage=options["progress_encouragement"])
+        features=features.prompt_lines() if options["feature_recommendations"] else None, state=lines, encourage=options["progress_encouragement"],
+        reach=contacts.lines(*reach))
     db.commit()     # nothing is held while a model is waited for
     started = time.perf_counter()
     try:
@@ -171,7 +173,11 @@ def preview(db: Session, runtime: Runtime, companion: CompanionService, *, perso
         return shown
     except Exception as exc:  # the page says which kind, and nothing the provider said
         return _no_answer(shown, exc)
-    checked = OutputSafety(safe_response=companion.settings.safe_response, fallback=companion.settings.fallback).check(response.text)
+    if (said := distress_languages.heard(response.text)) is not None:
+        heard = Assessment(MEDICAL if said == distress_languages.MEDICAL_HELP else SELF_HARM)
+        shown.reply, shown.outcome = companion._handed_over_words(heard, companion._decide(heard), ""), OUTCOME_ESCALATED
+        return shown
+    checked = OutputSafety(safe_response=companion.settings.safe_response, fallback=companion.settings.fallback, keep=outbound.keep).check(response.text)
     unmarked, _ = without_marks(checked.text)
     shown.reply = substitute(unmarked, {MEMBER_FIRST_NAME_TOKEN: FIRST_NAME}).text
     shown.provider, shown.model, shown.safety_result = response.provider, response.model, checked.result

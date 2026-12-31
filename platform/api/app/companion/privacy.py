@@ -18,7 +18,7 @@ from typing import Protocol
 
 from app.auth.principal import CurrentPrincipal
 from app.companion.providers.llm import LLMMessage, LLMRequest
-from app.observability.masking import KnownIdentifiers, contains_identifier, term_pattern
+from app.observability.masking import KnownIdentifiers, contains_identifier, nobodys, term_pattern
 
 
 # A passage, or something a member wrote, cannot open a section of the prompt,
@@ -103,8 +103,11 @@ def known_identifiers_for(principal: CurrentPrincipal) -> KnownIdentifiers:
 
 
 class OutboundPrivacyFilter:
-    def __init__(self, known: KnownIdentifiers, detectors: list[PiiDetector] | None = None) -> None:
+    def __init__(self, known: KnownIdentifiers, detectors: list[PiiDetector] | None = None, *, keep: frozenset[str] = frozenset()) -> None:
+        """`keep`: Veye's own address and the helplines (contacts.py), which
+        are nobody's to protect. Never one of the member's own."""
         self.known = known
+        self.keep = keep - {term.lower() for term in known.all_terms()}
         self.detectors = detectors or [KnownIdentifierDetector(known), RegexPiiDetector()]
 
     def scrub(self, text: str, report: PrivacyReport | None = None) -> str:
@@ -117,7 +120,7 @@ class OutboundPrivacyFilter:
         out: list[str] = []
         cursor = 0
         for span in spans:
-            if span.start < cursor:
+            if span.start < cursor or (span.kind != "identifier" and nobodys(text[span.start:span.end], self.keep)):
                 continue
             out.append(text[cursor:span.start])
             out.append(f"[REDACTED:{span.kind}]")
@@ -137,6 +140,6 @@ class OutboundPrivacyFilter:
                               temperature=request.temperature, metadata=dict(request.metadata),
                               client_content=request.client_content, classification=request.classification, pictures=request.pictures, schema=request.schema)
         for value in (filtered.system, *(m.content for m in filtered.messages), *filtered.metadata.values()):
-            if contains_identifier(value, self.known):
+            if contains_identifier(value, self.known, self.keep):
                 raise PrivacyViolation("A direct identifier survived the outbound privacy filter; the request was not sent.")
         return filtered, report

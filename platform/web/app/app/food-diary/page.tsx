@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Fold, useListMotion } from "@/components/motion";
 import { createPortal } from "react-dom";
@@ -607,7 +608,7 @@ function FoodDiary() {
 
           <Fold className="fdx-feedback-out" id="fdxFeedbackOut" open={feedback !== null}>
             <p id="fdxFeedbackText">{feedback}</p>
-            <p className="fdx-macro-note">Prototype-generated feedback &mdash; based on fixed rules over your saved entries, not a live AI service.</p>
+            <p className="fdx-macro-note">This is a short count of what you logged. To talk about a meal, <Link href="/app/companion">ask Sprout</Link>.</p>
           </Fold>
 
           <Fold className="fdx-history" id="fdxHistory" open={history.open}>

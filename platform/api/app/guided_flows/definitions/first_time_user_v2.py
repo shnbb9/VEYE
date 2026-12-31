@@ -66,6 +66,10 @@ HOW_TO = {
 def _definition() -> dict:
     data = deepcopy(V1)
     data["version"] = 2
+    # Whoever is in the middle of version 1 goes on in this one: every step has
+    # the same name, and what version 1 says at the how-to is a note to ourselves
+    # that members were shown (tester, 31 Dec 2026).
+    data["continues"] = [1]
     data["description"] = ("Cara’s Intro Decision Tree: WHY TO Basics, WHY TO Advanced science and Tips, word for word as in version 1. "
                            "HOW TO now leads through Food Choices, Meal Planning and the Food Diary.")
     data["content_meta"]["note"] += " The HOW TO steps are connective wording for Cara to confirm; they give no nutritional advice."

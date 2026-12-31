@@ -13,10 +13,12 @@ model is never asked to answer it, and nobody is told of it either."""
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.assessments.repository import health_number_history
@@ -56,11 +58,11 @@ class FoodDiaryEntries(Summary):
     left_out: int = 0
 
     def lines(self) -> list[str]:
-        out = [f"- food_diary, the last {DAYS} days, newest first, in the member's own words:"]
+        out = [f"- food_diary, the last {DAYS} days, newest first, in the member's own words. How they felt is how they felt before they ate:"]
         for meal in self.meals:
-            felt = f"; felt {', '.join(meal.felt)}" if meal.felt else ""
+            felt = f"; felt {', '.join(meal.felt)} before eating" if meal.felt else ""
             note = f"; note {meal.note}" if meal.note else ""
-            out.append(f"  - {_day(meal.day)}, {meal.when}: {meal.ate}{felt}{note}")
+            out.append(f"  - {_day(meal.day)}, {meal.when}: {meal.ate}{felt}{'' if meal.has_photo else '; no photo'}{note}")
         return out + ([f"  - and {self.left_out} earlier"] if self.left_out else [])
 
 
@@ -128,7 +130,7 @@ class MealPhotos(Summary):
     pictures: tuple[Picture, ...] = Field(repr=False)
 
     def lines(self) -> list[str]:
-        return [f"- meal photos attached, in this order: {'; '.join(self.about)}"]
+        return [f"- meal photos attached, in this order, each of that one meal and no other: {'; '.join(f'picture {at} is {meal}' for at, meal in enumerate(self.about, 1))}"]
 
 
 def _day(day: date) -> str:
@@ -247,16 +249,35 @@ def results(db: Session, member_id: UUID) -> ResultHistory | None:
     return ResultHistory(results=kept) if kept else None
 
 
-def meal_photos(db: Session, member_id: UUID, media: ObjectStorage, *, today: date, first_name: str | None = None) -> MealPhotos | None:
+# The part of the day a meal is called by, as `meal_bucket` has it.
+_CALLED = {"breakfast": "breakfast", "brunch": "breakfast", "lunch": "lunch", "dinner": "evening", "supper": "evening"}
+_CALLED_RE = re.compile(rf"\b({'|'.join(_CALLED)})s?\b", re.IGNORECASE)
+_TODAY_RE = re.compile(r"\b(?:today|this morning|this afternoon|this evening|tonight|just (?:had|ate|now))\b", re.IGNORECASE)
+_PICTURE_RE = re.compile(r"\b(?:photos?|pictures?|pics?|images?)\b", re.IGNORECASE)
+
+
+def _asked_about(asking: str, rows: list, newest: date | None) -> list:
+    """Of the photographed meals, those the question is about. Shown the picture
+    of lunch when asked about breakfast, a model described lunch (tester, 31 Dec
+    2026). When none is of that meal none is shown, unless they asked for a photo."""
+    called = {_CALLED[word.lower()] for word in _CALLED_RE.findall(asking)}
+    fit = [row for row in rows if (not called or meal_bucket(row.meal_time) in called) and (not _TODAY_RE.search(asking) or row.entry_date == newest)]
+    return fit or (rows if _PICTURE_RE.search(asking) else [])
+
+
+def meal_photos(db: Session, member_id: UUID, media: ObjectStorage, *, today: date, first_name: str | None = None, asking: str = "") -> MealPhotos | None:
     """The small copy Veye made of each: decoded and rebuilt when it was
-    uploaded, so it carries no place, camera or time (food/photos.py)."""
+    uploaded, so it carries no place, camera or time (food/photos.py).
+    `asking`: what the member wrote, which may name the meal."""
     from app.food.models import FoodDiaryEntry
     from app.food.photos import MealPhotoError, MealPhotoService
 
     since, until = _window(today)
     rows = (db.query(FoodDiaryEntry).filter(FoodDiaryEntry.member_id == member_id, FoodDiaryEntry.photo_object_key.is_not(None),
                                             FoodDiaryEntry.entry_date >= since, FoodDiaryEntry.entry_date <= until)
-            .order_by(FoodDiaryEntry.entry_date.desc(), FoodDiaryEntry.meal_time.desc()).limit(MOST_PHOTOS).all())
+            .order_by(FoodDiaryEntry.entry_date.desc(), FoodDiaryEntry.meal_time.desc()).all())
+    newest = db.query(func.max(FoodDiaryEntry.entry_date)).filter(FoodDiaryEntry.member_id == member_id, FoodDiaryEntry.entry_date <= until).scalar()
+    rows = _asked_about(asking, rows, newest)[:MOST_PHOTOS]
     kept, about, pictures = MealPhotoService(db, media, max_bytes=0), [], []
     for row in rows:
         words = said(row.description, MEAL_CHARS, first_name)

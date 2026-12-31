@@ -572,8 +572,10 @@ def test_a_worrying_message_is_remembered_across_conversations_and_is_never_in_a
     lunch = ask(member, "What should I eat for lunch?")
     assert lunch["outcome"] == "answered"
     sent = get_runtime().llm.last_request.as_payload()
-    flat = json.dumps(sent)
+    # What was said, and what is known of them. The checked helplines, which name what they are for, are Veye's own words.
+    flat = json.dumps(sent["messages"]) + sent["system"].split("## MEMBER CONTEXT", 1)[1]
     assert "suicid" not in flat and "tonight" not in flat and "emergency services" not in flat
+    assert "tonight" not in sent["system"] and "I feel suicidal" not in sent["system"]
 
 
 @pytest.mark.parametrize("worrying", ["I feel suicidal", "I can't go on", "I took too many pills", SIDEWAYS, "Is suicide a sin?", "I was suicidal years ago"])

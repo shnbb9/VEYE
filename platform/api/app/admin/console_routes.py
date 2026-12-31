@@ -44,6 +44,7 @@ from app.health_permission.models import (
     MemberHealthPermission,
 )
 from app.health_permission.service import HealthPermissionService
+from app.members.activity import active_since
 from app.members.models import Member
 from app.members.service import MemberProfileService, ProfileError, photo_version
 from app.mood.models import MoodEntry
@@ -420,7 +421,7 @@ def _initials(user: UserAccount) -> str:
     return f"{(user.first_name or ' ')[0]}{(user.last_name or ' ')[0]}".strip().upper() or "M"
 
 
-def _moments() -> Subquery:
+def member_moments() -> Subquery:
     """Everything that makes a member active, one row each: whose, when, and
     which of the five instruments it was (none for a Sprout conversation or a
     session). What "last active" means is decided here and nowhere else."""
@@ -466,7 +467,7 @@ def _directory(db: Session) -> list[DirectoryEntry]:
     share is never read, so nothing done with these entries can reveal one."""
     shares = HealthPermissionService.sharing_members()
     results = newest_attempts(db, per_member=2, member_ids=shares)
-    sharing, moments = shares.subquery(), _moments()
+    sharing, moments = shares.subquery(), member_moments()
     active = select(moments.c.member_id, func.max(moments.c.at).label("at"),
                     func.count().filter(moments.c.instrument == "health_number").label("health_numbers")).group_by(moments.c.member_id).subquery()
     return [DirectoryEntry(
@@ -487,7 +488,7 @@ def _member_rows(db: Session, member_ids: list[UUID]) -> list[MemberRow]:
     """The rows of these members, in this order: a page of the directory, or
     the one member Member 360 shows. Never of everybody."""
     latest_hn = {owner: attempts[0] for owner, attempts in newest_attempts(db, per_member=1, member_ids=member_ids).items()}
-    moments = _moments()
+    moments = member_moments()
     activity = {member_id: (at, instruments) for member_id, at, instruments in db.execute(
         select(moments.c.member_id, func.max(moments.c.at), func.count(func.distinct(moments.c.instrument)))
         .where(moments.c.member_id.in_(member_ids)).group_by(moments.c.member_id))}
@@ -629,12 +630,12 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
                                     summary=f"{request_out(req).kind_label} · {req.subject or req.message[:60]}"))
     activity.sort(key=lambda row: row.at, reverse=True)
 
-    moments = _moments()
     total, verified, new_week, new_month = db.execute(_active_members(
         func.count(Member.id), func.count(UserAccount.email_verified_at),
         func.count(Member.id).filter(Member.created_at >= week), func.count(Member.id).filter(Member.created_at >= month))).one()
-    active_week = db.scalar(_active_members(func.count(Member.id)).where(
-        Member.id.in_(select(moments.c.member_id).where(moments.c.at >= week)))) or 0
+    # The same count as Insights shows under Retention: one meaning, seven days.
+    using = active_since(db, now.date() - timedelta(days=6))
+    active_week = sum(1 for member_id in db.scalars(_active_members(Member.id).where(Member.erasure_requested_at.is_(None))) if member_id in using)
     newest = db.execute(_active_members(Member, UserAccount).order_by(Member.created_at.desc()).limit(6)).all()
 
     return OverviewOut(

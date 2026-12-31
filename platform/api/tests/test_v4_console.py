@@ -11,7 +11,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.admin.models import AdminAuditEntry
 from app.admin.retention import retention
@@ -447,6 +447,9 @@ def joined(http, ago: int, *active: int):
     today = datetime.now(timezone.utc).date()
     with SessionLocal() as db:
         db.get(Member, UUID(http.member_id)).created_at = datetime.now(timezone.utc) - timedelta(days=ago)
+        # Their session was last used on the last of those days, not while this test signed them up.
+        db.query(AuthSession).filter(AuthSession.user_id.in_(select(UserAccount.id).where(UserAccount.member_id == UUID(http.member_id)))).update(
+            {AuthSession.last_seen_at: datetime.now(timezone.utc) - timedelta(days=min(active))}, synchronize_session=False)
         for days in active:
             record_activity(db, UUID(http.member_id), today - timedelta(days=days))
         db.commit()

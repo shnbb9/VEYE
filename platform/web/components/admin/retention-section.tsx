@@ -24,7 +24,7 @@ export function RetentionSection({ data }: { data: Insights }) {
       </p>
       <div className="kpis kpis--quad" style={{ marginTop: "var(--s-4)" }}>
         <div className="kpi"><span className="kpi__label">Joined</span><span className="kpi__value">{r.joined_last_30_days}</span><span className="kpi__note">in the last 30 days, of {r.members} members</span></div>
-        <div className="kpi"><span className="kpi__label">Active</span><span className="kpi__value" data-testid="retention-active">{r.recorded_since ? r.active_last_30_days : "—"}</span><span className="kpi__note">opened Veye in the last 30 days{r.recorded_since ? ` · ${r.active_last_7_days} in the last 7` : ""}</span></div>
+        <div className="kpi"><span className="kpi__label">Active</span><span className="kpi__value" data-testid="retention-active">{r.recorded_since ? r.active_last_30_days : "—"}</span><span className="kpi__note">used Veye in the last 30 days{r.recorded_since ? ` · ${r.active_last_7_days} in the last 7` : ""}</span></div>
         {r.returned.map((rate) => (
           <div className="kpi" key={rate.days} data-testid={`retention-return-${rate.days}`}>
             <span className="kpi__label">Came back within {rate.days} days</span>
@@ -53,7 +53,7 @@ export function RetentionSection({ data }: { data: Insights }) {
                 <p className="t-support" style={{ marginTop: "var(--s-3)" }}>{r.engagement_members} member{r.engagement_members === 1 ? "" : "s"} · half stayed {r.engagement_median_days} day{r.engagement_median_days === 1 ? "" : "s"} or longer.</p>
               </>
             )}
-            <p className="t-support" style={{ marginTop: "var(--s-3)" }}>Inactive: {r.inactive === null ? "not measurable until 30 days have been recorded" : `${r.inactive} member${r.inactive === 1 ? " has" : "s have"} not opened Veye in the last 30 days`}.</p>
+            <p className="t-support" style={{ marginTop: "var(--s-3)" }}>Inactive: {r.inactive === null ? "not measurable until 30 days have been recorded" : `${r.inactive} member${r.inactive === 1 ? " has" : "s have"} not used Veye in the last 30 days`}.</p>
           </div>
         </div>
         <div className="card" data-testid="getting-started">

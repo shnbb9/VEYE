@@ -44,6 +44,18 @@ def record_activity(db: Session, member_id: uuid.UUID, day: date | None = None) 
     return True
 
 
+def active_since(db: Session, first: date) -> set[uuid.UUID]:
+    """Members who have used Veye on `first` or since: on a day it was opened, or
+    at a moment something of theirs was saved or their session was last seen.
+    Home and Insights each counted one of the two and differed (tester, 31 Dec 2026)."""
+    from app.admin.console_routes import member_moments
+
+    at = member_moments()
+    start = datetime(first.year, first.month, first.day, tzinfo=timezone.utc)
+    opened = db.query(MemberActivityDay.member_id).filter(MemberActivityDay.day >= first)
+    return {member_id for (member_id,) in opened} | {member_id for (member_id,) in db.query(at.c.member_id).filter(at.c.at >= start)}
+
+
 @router.post("", status_code=204)
 def opened_the_app(principal: CurrentPrincipal = Depends(require_member), db: Session = Depends(get_db)) -> Response:
     assert principal.member_id is not None

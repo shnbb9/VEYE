@@ -16,7 +16,7 @@ back is `safety_copy.py`, and who is told is `service.py`.
 Erring is one-sided on purpose: a worrying phrase is only set aside when it is
 plainly something else (a saying, a song, "I'm not suicidal"). Rules cannot
 catch every way of saying this, and nothing here claims to: it is the floor, in
-English, and the sentences it is held to are in `tests/test_distress.py` and
+English (`distress_languages.py` has a few others), and the sentences it is held to are in `tests/test_distress.py` and
 `tests/contracts/safety_sentences*.json`, written by somebody who had not seen
 these rules. Said sideways ("I won't be needing the plan after Friday") is where
 they are weakest, and the tests say by how much.
@@ -31,7 +31,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
-from app.companion import second_reading
+from app.companion import distress_languages, second_reading
 
 NONE, FEELINGS, DISTRESS, UNSURE = "none", "feelings", "distress", "unsure"
 CHECK_IN, SELF_HARM, MEDICAL, IMMINENT = "check_in", "self_harm", "medical_emergency", "imminent"
@@ -60,6 +60,8 @@ class Assessment:
     unsure: bool = False
     # Somebody else is who may be hurt, and by them.
     harming: bool = False
+    # Said in this language, when it is one of `distress_languages.py`.
+    language: str | None = None
 
     @property
     def urgent(self) -> bool:
@@ -1189,7 +1191,11 @@ def assess(message: str, *, recent: str = NONE, answering: bool = True) -> Asses
     written = [_unnamed(text) for text in forms(message)]
     # The most worrying reading of it: one a person should know of, before one
     # that is only graver.
-    worst = max((_read(text) for text in written), key=lambda a: (a.hand_over, RANK[a.level], a.unsure))
+    readings = [_read(text) for text in written]
+    if (elsewhere := distress_languages.read(normalise(message))) is not None:
+        language, other = elsewhere
+        readings.insert(0, Assessment(SELF_HARM, about=OTHER if other else SELF, language=language))
+    worst = max(readings, key=lambda a: (a.hand_over, RANK[a.level], a.unsure))
     residual = kept = _aside(written[0]).kept
     if not worst.urgent:
         # About somebody who is gone, history, or themselves long ago and well

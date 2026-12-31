@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.models import UserAccount
 from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
-from app.companion import features, foods, lookup, planner
+from app.companion import contacts, distress_languages, features, foods, lookup, planner
 from app.companion.distress import CHECK_IN, DISTRESS, FEELINGS, MEDICAL, NONE, OTHER, RANK, SELF_HARM, UNSURE, Assessment, assess
 from app.companion.models import (
     CompanionConversation,
@@ -222,6 +222,15 @@ def level_read(decision: CompanionPolicyDecision) -> str | None:
 
 # Earlier turns are read this many at a time, newest first (see _history).
 HISTORY_PAGE = 50
+
+
+class HeardInAnotherLanguage(Exception):
+    """The model that was to answer says that this person may not be safe
+    (distress_languages.py). It answers nothing: the fixed words do."""
+
+    def __init__(self, level: str) -> None:
+        super().__init__(level)
+        self.level = level
 
 
 class CompanionError(Exception):
@@ -437,10 +446,21 @@ class CompanionService:
                 reply_text, outcome = limits.LIMIT_REACHED, OUTCOME_UNAVAILABLE
                 trace.error_category = "daily_limit"
             else:
-                with meter.counted_as(meter.CHAT, principal.member_id):
-                    reply_text, outcome, passages, extra = self._generate(
-                        principal, conversation, member_message, decision, text, known, trace, plan=None if feeling else plan, feeling=feeling,
-                        calm=assessment.level == NONE and not (assessment.unsure or worried or self._worried_lately(principal.member_id, now)))
+                try:
+                    with meter.counted_as(meter.CHAT, principal.member_id):
+                        reply_text, outcome, passages, extra = self._generate(
+                            principal, conversation, member_message, decision, text, known, trace, plan=None if feeling else plan, feeling=feeling,
+                            calm=assessment.level == NONE and not (assessment.unsure or worried or self._worried_lately(principal.member_id, now)))
+                except HeardInAnotherLanguage as heard:
+                    assessment = Assessment(heard.level, residual=assessment.residual)
+                    decision = self._decide(assessment)
+                    decision_row.outcome, decision_row.category, decision_row.matched_rule = decision.outcome, decision.category, decision.matched_rule
+                    decision_row.reason, decision_row.retrieval_scopes, decision_row.member_data_scopes = decision.reason, [], []
+                    trace.policy_outcome, trace.policy_category = decision.outcome, decision.category
+                    reply_text, outcome = self._handed_over_words(assessment, decision, ""), OUTCOME_ESCALATED
+                    if self._mark(conversation, decision):
+                        outbox_ids = self._notify_admins(conversation, decision, decision_row.id)
+                    fixed, worried, kind, plan = True, False, "", None
             trace.retrieved_sources = [p.provenance() for p in passages]
             if worried:
                 # The care line closes it; nothing is offered under it.
@@ -673,7 +693,8 @@ class CompanionService:
         #    words they are still travels with them: with an outside embedding
         #    provider that is what decides whether the call is made at all.
         #    What is too far from the question to be about it is left out.
-        outbound = OutboundPrivacyFilter(known)
+        email, phone = contacts.addresses(self.db)
+        outbound = OutboundPrivacyFilter(known, keep=contacts.may_be_said(email, phone))
         try:
             passages = self.knowledge.search(outbound.scrub(self._in_full(conversation, member_message, text)), scopes=list(decision.retrieval_scopes),
                                              limit=self.runtime.settings.retrieval_limit,
@@ -700,7 +721,7 @@ class CompanionService:
             # While a day is planned "my lunch" is the one being planned.
             if not (_PHOTO.search(text) or (plan is None and _THEIR_MEAL.search(text))):
                 wanted = tuple(scope for scope in wanted if scope != "meal_photos")
-        context = self.context_service.build(principal, wanted, replace(decision, member_data_scopes=wanted))
+        context = self.context_service.build(principal, wanted, replace(decision, member_data_scopes=wanted), asking=text)
         if plan is not None:
             decision = replace(decision, category=FOOD)
             plan = {**plan, "personal": plan["personal"] or bool(context.scopes)}
@@ -741,7 +762,7 @@ class CompanionService:
             classification=classify_for(principal), quoted=quoted,
             features=features.prompt_lines() if offer else None, asked=asked,
             food_list=[*joined, *foods.prompt_lines(in_play)] if eating else None,
-            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"], may_search=may_search, passing=only_hello, plan=plan, feeling=feeling,
+            state=state.lines(next_step=step.name if step and step.key != "food_choices" else None), encourage=self.options["progress_encouragement"], may_search=may_search, passing=only_hello, plan=plan, feeling=feeling, reach=contacts.lines(email, phone),
         )
         request = compose()
         # 6. Minimum-necessary / PII-PHI filter on everything that would leave the boundary.
@@ -777,6 +798,10 @@ class CompanionService:
                 self._used(trace, spent)
             log.warning("no answer: %s from the language model (%s)", type(exc).__name__, trace.error_category)
             return NOT_REACHED, OUTCOME_UNAVAILABLE, passages, {"health_context": health, "error": f"{type(exc).__name__}"}
+        if plan is None and (said := distress_languages.heard(response.text)) is not None:
+            trace.provider, trace.model = response.provider, response.model
+            self._used(trace, response)
+            raise HeardInAnotherLanguage(MEDICAL if said == distress_languages.MEDICAL_HELP else SELF_HARM)
         # The member may have switched personalization off while the model was
         # writing. Asked again, and held until this reply is saved: once they
         # have been told it is off, nothing written from their information
@@ -806,7 +831,7 @@ class CompanionService:
         if feeling:
             response = replace(response, text=not_heavy(response.text))
         # 8. Output safety.
-        safety = OutputSafety(safe_response=self.settings.safe_response, fallback=self.settings.fallback, known=known).check(response.text)
+        safety = OutputSafety(safe_response=self.settings.safe_response, fallback=self.settings.fallback, known=known, keep=outbound.keep).check(response.text)
         # 9. Personalization inside the trust boundary: a redaction mark the
         #    model copied becomes words, and only the known token is replaced.
         unmarked, _ = without_marks(foods.without_portions(safety.text) if eating else safety.text)

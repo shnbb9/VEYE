@@ -346,7 +346,21 @@ class GuidedFlowService:
         return reply, self._render(session)
 
     # ---- rendering ----------------------------------------------------------------------------
+    def _carry_on(self, session: MemberGuidedFlowSession) -> None:
+        """A version may say that it continues an earlier one. A session on that
+        one moves over, once the newer is Active and has the step it is at. Any
+        other stays with the version it was started on."""
+        if session.status not in (SESSION_IN_PROGRESS, SESSION_PAUSED):
+            return
+        active = db_active(self.db, session.flow_key)
+        if active is None or active.id == session.flow_id or session.flow_version not in active.definition.get("continues", []):
+            return
+        if session.current_node in active.definition["nodes"]:
+            session.flow, session.flow_version = active, active.version
+            self.db.flush()
+
     def _render(self, session: MemberGuidedFlowSession, *, resumed: bool = False) -> Step:
+        self._carry_on(session)
         flow = session.flow
         definition = self.definition_for(flow)
         step = Step(session_id=session.id, flow_key=flow.key, flow_title=flow.title, flow_version=flow.version, status=session.status,

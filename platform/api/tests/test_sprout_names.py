@@ -51,7 +51,7 @@ def test_a_mark_the_model_writes_never_reaches_the_member(aditya):  # noqa: F811
     response = aditya.post(MESSAGES, json={"message": QUESTION})
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body["reply"] == ("Hello Aditya, we never see your email address or that detail. "
+    assert body["reply"] == ("Hello Aditya, we never see that email address or that detail. "
                              "Your Health Number runs from 1 to 10; a lower number is better.")
     kept = aditya.get("/api/v1/companion/session").json()["conversation"]["messages"]
     assert not any("[REDACTED" in m["content"] for m in kept), "nor what is kept and shown again"
@@ -73,7 +73,7 @@ def test_as_written_puts_back_only_the_name_that_was_filled_in():
 def test_without_marks_turns_every_mark_into_words():
     text, count = without_marks("[REDACTED:identifier] [REDACTED:email] [REDACTED:phone] [REDACTED:id] [REDACTED:number] "
                                 "[REDACTED] [REDACTED:something_new] [redacted] [REDACTED:Email]")
-    assert text == (f"{MEMBER_FIRST_NAME_TOKEN} your email address your phone number that number that number "
+    assert text == (f"{MEMBER_FIRST_NAME_TOKEN} that email address that number that number that number "
                     "that detail that detail [redacted] [REDACTED:Email]")
     assert count == 7
     assert without_marks("Nothing to see.") == ("Nothing to see.", 0)

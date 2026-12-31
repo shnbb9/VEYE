@@ -905,5 +905,11 @@ a.progress-hero__guide { line-height: normal; }
 .activity-half[data-testid="mood-card"] .val { font-size: min(26px, 20cqi); white-space: nowrap; }
 .activity-half[data-testid="mood-card"] .val--long { font-size: min(26px, 14.5cqi); }
 
+/* Three fixed columns of 320px need 1336px beside the menu; below that the page
+   scrolled sideways and the right side was cut off (tester, 31 Dec 2026). They
+   give way together until the two-column layout takes over at 1180px. */
+@media (min-width: 1101px) and (max-width: 1360px) { .activity-row { grid-template-columns: repeat(3, minmax(0, 320px)); } }
+@media (min-width: 1181px) and (max-width: 1360px) { .grid { grid-template-columns: repeat(3, minmax(0, 320px)); } }
+
 /* Why Next stays off, said under the box. */
 .wizard-numeric-hint { margin: -18px auto 24px; max-width: 440px; font-size: 14px; line-height: 1.4; text-align: center; color: #9A3B26; }

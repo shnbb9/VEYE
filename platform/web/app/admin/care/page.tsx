@@ -45,6 +45,8 @@ function CareStudio() {
   const [editing, setEditing] = useState<{ item: CareItem | null; form: CareItemInput } | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  // Why one item was not changed, said in its own row: the top of the page is out of sight from there (tester, 31 Dec 2026).
+  const [refused, setRefused] = useState<{ id: string; why: string } | null>(null);
 
   const load = useCallback(() => {
     getCareSummary().then(setSummary).catch(() => setSummary(null));
@@ -57,13 +59,13 @@ function CareStudio() {
 
   async function act(item: CareItem, action: LifecycleAction) {
     if (!(await confirmed(item.title, action))) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setRefused(null);
     try {
       const saved = await transitionCareItem(item.id, action);
       setItems((current) => current ? current.map((i) => (i.id === saved.id ? saved : i)) : current);
       load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That change could not be saved.");
+      setRefused({ id: item.id, why: reason instanceof Error ? reason.message : "That change could not be saved." });
     } finally { setBusy(false); }
   }
 
@@ -82,7 +84,7 @@ function CareStudio() {
     };
     try {
       if (editing.item) await updateCareItem(editing.item.id, form); else await createCareItem(form);
-      setEditing(null);
+      setEditing(null); setRefused(null);
       load();
     } catch (reason) {
       setFormError(reason instanceof Error ? reason.message : "The item could not be saved.");
@@ -131,7 +133,8 @@ function CareStudio() {
                 {items.map((item) => (
                   <tr key={item.id}>
                     <td className="t-num">{item.display_order}</td>
-                    <td><div className="cell-primary">{item.title}</div><div className="cell-sub">{item.category ?? "—"}{item.youtube_url ? ` · ${item.youtube_url}` : item.external_url ? ` · ${item.external_url}` : ""}</div></td>
+                    <td><div className="cell-primary">{item.title}</div><div className="cell-sub">{item.category ?? "—"}{item.youtube_url ? ` · ${item.youtube_url}` : item.external_url ? ` · ${item.external_url}` : ""}</div>
+                      <div role="alert">{refused?.id === item.id && <p className="field__error" style={{ margin: "6px 0 0" }} data-testid="care-refused">{refused.why}</p>}</div></td>
                     <td data-col-priority="medium">{CONTENT_TYPE_LABEL[item.content_type]}</td>
                     <td data-col-priority="low">{fmtDate(item.updated_at)}<div className="cell-sub">{item.updated_by ?? ""}</div></td>
                     <td><Chip label={item.status} /></td>

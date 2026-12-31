@@ -26,7 +26,7 @@ const MEMBER_FONTS =
 
 // The last is generated from the first two (theme/build.mjs) and applies only
 // under html[data-theme="dark"]: the approved sheets are untouched.
-const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=8", "/theme/member-dark.css?v=4"];
+const MEMBER_SHEETS = ["/member-css/dashboard.css", "/member-css/member.css?v=9", "/theme/member-dark.css?v=4"];
 
 type ToastApi = { message: string; flash: (message: string) => void };
 const ToastContext = createContext<ToastApi | null>(null);
