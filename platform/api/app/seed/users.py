@@ -104,6 +104,9 @@ def _ensure_member(db: Session, account: DemoAccount, *, admin_access: bool = Fa
         SignUpInput(first_name=account.first_name, last_name=account.last_name, email=account.email, password=account.password),
         synthetic=True, email_verified=True, admin_access=admin_access,
     )
+    # Somebody with a history is coming back: the dashboard greets an account
+    # of the last hour as a new one.
+    user.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
     return user, True
 
 
