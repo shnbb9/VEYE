@@ -407,6 +407,19 @@ def request_received(kind: str, source: str, received_at, link: str) -> Rendered
     )
 
 
+def system_alert(found: list[tuple[str, str, int]], link: str) -> Rendered:
+    """To the team when Veye itself is not well. One email for everything that is
+    new: what, where and how often; nothing of any person."""
+    lines = [f"{what} ({place}{f', {times} times' if times > 1 else ''})" for what, place, times in found]
+    subject = f"Veye: {found[0][0][0].lower()}{found[0][0][1:]}" + (f" and {len(found) - 1} more" if len(found) > 1 else "")
+    return Rendered(
+        subject=subject[:240],
+        text="Veye noticed this:\n\n" + "\n".join(f"- {line}" for line in lines) + f"\n\nWhat to do about it is in the console:\n{link}\n\nYou get one email when something new goes wrong, and another a day later if it still does.\n",
+        html=_wrap("Veye noticed a problem", [escape(line) for line in lines] + ["You get one email when something new goes wrong, and another a day later if it still does."],
+                   ("See what to do", link)),
+    )
+
+
 def _date(value) -> str:
     return value.strftime("%d %B %Y").lstrip("0") if value else ""
 

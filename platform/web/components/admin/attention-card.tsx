@@ -38,7 +38,7 @@ export function AttentionCard() {
   const pages = page ? Math.max(1, Math.ceil(page.total / page.page_size)) : 1;
 
   return (
-    <section className="card" data-testid="attention" aria-labelledby="attentionTitle" style={{ marginTop: "var(--s-6)" }}>
+    <section className="card" id="attention" data-testid="attention" aria-labelledby="attentionTitle" style={{ marginTop: "var(--s-6)" }}>
       <div className="card__head">
         <div><h2 className="card__title" id="attentionTitle"><Icon name="inbox" /> Needs your attention</h2>
           <p className="t-support">Messages nobody has answered and questions Sprout handed to a person. Importance first, then the oldest.</p></div>

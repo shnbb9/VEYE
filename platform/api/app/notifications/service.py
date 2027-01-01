@@ -33,7 +33,7 @@ from app.notifications.models import Notification, NotificationOutbox, Notificat
 NOTIFICATION_KINDS = ("welcome", "email_verification", "password_reset", "companion_escalation",
                       "admin_invitation", "email_change", "email_changed", "password_changed", "account_deactivated",
                       "prospect_confirmation", "health_sharing_request", "erasure_receipt", "member_invitation",
-                      "request_received", "account_exists")
+                      "request_received", "account_exists", "system_alert")
 # Security messages are always delivered regardless of preference: nobody may
 # switch off the message that activates their console account, confirms a new
 # address, tells the old address that the account moved, or tells them their
@@ -66,9 +66,9 @@ MAX_CONSECUTIVE_FAILURES = 5
 
 
 # The daily cap (settings.email_daily_cap) never holds these: the email that
-# tells a person somebody may be at risk now, and the notice that tells an
-# account's owner its password changed.
-CAP_EXEMPT_KINDS = frozenset({"companion_escalation", "password_changed"})
+# tells a person somebody may be at risk now, the notice that tells an
+# account's owner its password changed, and the one that says Veye is not well.
+CAP_EXEMPT_KINDS = frozenset({"companion_escalation", "password_changed", "system_alert"})
 # A message held by the cap is looked at again after this long.
 CAP_HOLD = timedelta(hours=1)
 CAP_HELD_NOTE = "Held: the daily email cap was reached. It is sent once the last 24 hours allow it."

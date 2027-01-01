@@ -13,6 +13,7 @@ import { SeasonalLookCard } from "@/components/seasonal/seasonal-look-card";
 import { LegalPagesCard } from "@/components/admin/legal-pages-card";
 import { SafetyWords } from "@/components/admin/safety-words";
 import { AUDIT_AREAS, AuditTable } from "@/components/admin/audit-table";
+import { AlertsSection } from "@/components/admin/alerts-section";
 import type { AuditArea } from "@/lib/admin-api";
 import { ConsoleAppearanceCard } from "@/components/appearance";
 import dynamic from "next/dynamic";
@@ -59,6 +60,7 @@ const MODES = [
   { key: "account", label: "Your account", href: "/admin/settings?section=account" },
   { key: "administrators", label: "Administrators", href: "/admin/settings?section=administrators" },
   { key: "product", label: "Product settings", href: "/admin/settings?section=product" },
+  { key: "alerts", label: "Notifications and alerts", href: "/admin/settings?section=alerts" },
   { key: "seasonal", label: "Seasonal look", href: "/admin/settings?section=seasonal" },
   { key: "legal", label: "Privacy and Terms", href: "/admin/settings?section=legal" },
   { key: "words", label: "Safety and permission words", href: "/admin/settings?section=words" },
@@ -105,6 +107,7 @@ function Settings() {
       {mode === "account" && <AccountSection />}
       {mode === "administrators" && <AdministratorsSection />}
       {mode === "product" && <ProductSection />}
+      {mode === "alerts" && <AlertsSection />}
       {mode === "seasonal" && <SeasonalLookCard />}
       {mode === "legal" && <LegalPagesCard />}
       {mode === "words" && <SafetyWords open={search.get("text")} />}

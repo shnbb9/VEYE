@@ -268,17 +268,27 @@ def _create_administrator(db: Session, dry_run: bool) -> dict:
     return {"invited": 1, "new_account": int(created), "delivery": delivery.status if delivery else "failed"}
 
 
+def _watch(db: Session, dry_run: bool) -> dict:
+    """Is Veye itself well? After the other jobs, so that it sees how they went,
+    and before the delivery, which sends what it has to say."""
+    from app.alerts.service import watch
+    from app.core.runtime import get_runtime
+
+    return watch(db, get_runtime())
+
+
 JOBS: dict[str, JobFn] = {
     "daily-tip": _daily_tip,
     "purge-prospects": _purge_prospects,
     "deliver-outbox": _deliver_outbox,
     "process-erasures": _process_erasures,
     "housekeeping": _housekeeping,
+    "watch": _watch,
 }
 # The order `run all` and the local loop use. Privacy work first; email last,
 # because the one job that waits on somebody else's server (an SMTP relay that
 # hangs) must not be able to keep erasures, retention or housekeeping waiting.
-SCHEDULE: tuple[str, ...] = ("process-erasures", "purge-prospects", "housekeeping", "daily-tip", "deliver-outbox")
+SCHEDULE: tuple[str, ...] = ("process-erasures", "purge-prospects", "housekeeping", "daily-tip", "watch", "deliver-outbox")
 assert set(SCHEDULE) == set(JOBS), "every scheduled job has a place in SCHEDULE"
 # Run on demand (`python -m app.jobs run replay-erasures`) as part of every
 # restore runbook, not on a schedule: it reads the whole ledger.

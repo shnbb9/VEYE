@@ -318,6 +318,14 @@ export const restoreMember = (memberId: string) => postJson<ArchiveResult>(`${CO
 
 export type SupportDetails = { support_email: string; support_phone: string; updated_at: string | null; updated_by: string | null };
 export type FeatureState = { key: string; label: string; state: "available" | "holding" | "client_input" | "phase_2"; state_label: string; note: string };
+/* ---- notifications and alerts (api/app/alerts) ---- */
+export type SystemAlert = { id: string; title: string; advice: string; opens: string; place: string; detail: string; times: number; first_at: string; last_at: string; settled_at: string | null; settled_by: string | null; closes_itself: boolean };
+export type Alerts = { open: SystemAlert[]; settled: SystemAlert[]; waiting: number; email_on: boolean; email: string };
+export const getAlerts = () => apiJson<Alerts>(`${CONSOLE}/alerts`);
+export const settleAlert = (id: string) => postJson<Alerts>(`${CONSOLE}/alerts/${id}/settle`, {});
+export const saveAlertSettings = (input: { email_on: boolean; email: string }) => postJson<Alerts>(`${CONSOLE}/alerts/settings`, input, "PUT");
+export const sendTestAlert = () => postJson<{ to: string }>(`${CONSOLE}/alerts/test`, {});
+
 export const getSupportSettings = () => apiJson<SupportDetails>(`${CONSOLE}/settings/product`);
 export const saveSupportSettings = (input: { support_email: string; support_phone: string }) => postJson<SupportDetails>(`${CONSOLE}/settings/product`, input, "PUT");
 export const getFeatureStates = () => apiJson<FeatureState[]>(`${CONSOLE}/settings/features`);

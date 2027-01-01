@@ -3,6 +3,7 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError as PoolTimeout
@@ -29,6 +30,8 @@ from app.human_check.guard import HEADER as HUMAN_CHECK_HEADER, router as human_
 from app.human_check.verifier import misconfigured as human_check_misconfigured
 from app.admin.qa_routes import router as admin_qa_router
 from app.admin.attention_routes import router as admin_attention_router
+from app.alerts.routes import router as admin_alerts_router
+from app.alerts.service import note_failure
 from app.admin.member_lifecycle_routes import router as admin_member_lifecycle_router
 from app.members.activity import router as member_activity_router
 from app.food_choices.admin_routes import router as admin_custom_foods_router
@@ -182,6 +185,8 @@ async def csrf_and_headers(request: Request, call_next):
             response = await call_next(request)
         except Exception as exc:  # recorded and answered in words, never with what broke
             response = _unexpected(request, exc)
+            if response.status_code == 500:     # without its database Veye cannot note anything
+                await run_in_threadpool(note_failure, request.method, request.url.path, type(exc).__name__)
     issue_csrf(response, request, secure=settings.session_cookie_secure)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -220,6 +225,7 @@ app.include_router(admin_ai_usage_router)
 app.include_router(admin_console_router)
 app.include_router(admin_member_lifecycle_router)
 app.include_router(admin_attention_router)
+app.include_router(admin_alerts_router)
 app.include_router(admin_member_invitations_router)
 app.include_router(member_invitation_router)
 app.include_router(member_activity_router)

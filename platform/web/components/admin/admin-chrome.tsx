@@ -12,6 +12,7 @@ import { ConsoleSkeleton } from "@/components/skeleton";
 import { RequirePortal, useSession } from "@/components/session";
 import { usePageFade } from "@/components/use-page-fade";
 import { isLocalBuild } from "@/lib/environment";
+import { AlertsBell } from "@/components/admin/alerts-bell";
 
 /* The Veye Admin Console shell, ported from admin-panel/prototype-client
    (rail + top utility bar + page canvas). Its stylesheets are the prototype's
@@ -206,6 +207,7 @@ function AdminFrame({ children }: { children: ReactNode }) {
             <div className="topbar__spacer" />
             <div className="topbar__tools">
               {isLocalBuild && <span className="chip chip--lime">Local development · synthetic data</span>}
+              <AlertsBell />
               <Link className="who" style={{ padding: "2px 8px 2px 2px", textDecoration: "none" }} href="/admin/settings" aria-label="Your account settings">
                 {account?.photo_version
                   ? <span className="avatar avatar--photo" data-testid="admin-chrome-photo"><img src={myConsolePhotoUrl(account.photo_version)} alt="" crossOrigin="use-credentials" /></span>

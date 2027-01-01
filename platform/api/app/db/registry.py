@@ -8,6 +8,7 @@ opens a session (migrations, jobs, seeding).
 """
 
 from app.admin import models as admin_models  # noqa: F401
+from app.alerts import models as alert_models  # noqa: F401
 from app.assessments import models as assessment_models  # noqa: F401
 from app.auth import models as auth_models  # noqa: F401
 from app.auth import throttle as auth_throttle  # noqa: F401
