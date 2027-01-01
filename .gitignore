@@ -126,3 +126,6 @@ Desktop.ini
 .DS_Store
 *.swp
 *~
+
+# client and design material, all in one place (1 Jan 2027)
+reference/

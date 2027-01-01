@@ -1,7 +1,7 @@
 # VEYE API on Cloud Run — TEMPLATE, never applied by this repository.
 #
 # Placeholders: PROJECT_ID, REGION, ENV (staging|production), IMAGE_SHA.
-# One project per environment (docs: platform/docs/PRODUCTION_INFRASTRUCTURE.md).
+# One project per environment (docs/architecture-and-operations.md).
 # Render with envsubst (or by hand), review, then:
 #   gcloud run services replace api.service.yaml --region=${REGION} --project=${PROJECT_ID}
 # ...only after the owner has created the project, approved the BAA/covered

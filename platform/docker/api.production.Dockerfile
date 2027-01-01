@@ -6,7 +6,7 @@
 #
 # Nothing here is deployed by this file. It builds an artifact; where it runs
 # and with what identity is a Cloud Run decision, documented in
-# platform/docs/PRODUCTION_INFRASTRUCTURE.md.
+# docs/architecture-and-operations.md.
 
 # ---- build ---------------------------------------------------------------
 FROM python:3.12-slim AS build
