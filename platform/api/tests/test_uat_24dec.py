@@ -30,7 +30,7 @@ def test_with_the_estimate_off_no_figure_is_calculated_stored_returned_or_export
 
     edited = member_client.put(f"{DIARY}/{meal['id']}", json={"entry_date": day, "meal_time": "08:15", "description": "Salmon"}).json()
     assert all(edited["meals"][0][f] is None for f in FIGURES)
-    feedback = member_client.get(f"{DIARY}/feedback", params={"date": day}).json()["text"]
+    feedback = member_client.post(f"{DIARY}/feedback", params={"date": day}).json()["text"]
     assert "kcal" not in feedback and "You logged 1 meal" in feedback
 
     exported = member_client.get(EXPORT).json()["food_diary"][0]

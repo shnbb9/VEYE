@@ -374,34 +374,7 @@ class CompanionService:
         self.db.flush()
 
         # 2. Policy gate (deterministic, audited).
-        decision = self._decide(assessment)
-        if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
-            decision = self._follow_up(conversation.id, text, now) or decision
-        elif decision.outcome == OUTCOME_ALLOW and decision.matched_rule in SAYS_HOW and decision.hits == {USING_VEYE: 1} and not features.asked_about(text):
-            # "How do I ..." alone is not about the app: "how do I make broccoli less boring".
-            decision = self._follow_up(conversation.id, text, now) or PolicyEngine(self.settings.policy).said_otherwise(text) or decision
-        # Anything else is still answered in conversation, by the model, without
-        # the member's data (owner, 26 Dec 2026) -- unless the address is not
-        # proved yet, or somebody was worried about them a moment ago, when the
-        # fixed words stay.
-        # In the half hour after a worry it is still answered, and the care
-        # line follows the answer (owner, 26 Dec 2026).
-        # A short reply then ("no", "idk", "ok") answers what Sprout asked, and
-        # keeps the fixed words: a model never answers a bare "no" to a crisis.
-        worried = False
-        if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified:
-            worried = self._worried_lately(principal.member_id, now)
-            if not (worried and follows_on(text)):
-                engine = PolicyEngine(self.settings.policy)
-                decision = engine.said_otherwise(text) or engine.open_conversation()
-        # Somebody who is sad, and nothing worse, is answered in Sprout's own words
-        # after the one kind sentence (owner, 29 Dec 2026). Not while somebody
-        # was worried about them a moment ago: then the fixed words stay.
-        feeling = (assessment.level == FEELINGS and not (assessment.unsure or assessment.steadier) and principal.email_verified
-                   and (decision.outcome == OUTCOME_SUPPORT or (decision.outcome == OUTCOME_ALLOW and about_a_body(text)))
-                   and not self._worried_lately(principal.member_id, now))
-        if feeling:
-            decision = PolicyEngine(self.settings.policy).open_conversation()
+        decision, feeling, worried = self._decision_for(principal, conversation.id, text, assessment, now)
         decision_row = CompanionPolicyDecision(
             conversation_id=conversation.id, member_id=principal.member_id, outcome=decision.outcome,
             category=decision.category, matched_rule=decision.matched_rule, retrieval_scopes=list(decision.retrieval_scopes),
@@ -462,14 +435,8 @@ class CompanionService:
                         outbox_ids = self._notify_admins(conversation, decision, decision_row.id)
                     fixed, worried, kind, plan = True, False, "", None
             trace.retrieved_sources = [p.provenance() for p in passages]
-            if worried:
-                # The care line closes it; nothing is offered under it.
-                # A model shown its earlier replies copies the care line; it is said once, by Veye.
-                care = self.words["still_here_after"]
-                for sentence in re.split(r"(?<=[.!?])\s+", care):
-                    reply_text = reply_text.replace(sentence, "")
-                reply_text = re.sub(r"[ \t]{2,}", " ", reply_text).strip()
-                reply_text = f"{reply_text} {care}" if outcome == OUTCOME_ANSWERED else self.words["still_here"]
+            if worried:     # the care line closes it; nothing is offered under it
+                reply_text = self._closed_with_care(reply_text) if outcome == OUTCOME_ANSWERED else self.words["still_here"]
                 extra = {**extra, "actions": []}
             if kind:
                 # They said how they feel, so that comes first; and if the model
@@ -486,6 +453,49 @@ class CompanionService:
         self.runtime.telemetry.record(trace, known, session=self.db)
         level = UNSURE if assessment.unsure and RANK[assessment.level] < RANK[UNSURE] else assessment.level
         return replace(reply, plan=planner.shown(conversation.plan), safety_level=level if level != NONE else None, outbox_ids=outbox_ids)
+
+    def _decision_for(self, principal: CurrentPrincipal, conversation_id: UUID, text: str, assessment: Assessment,
+                      now: datetime) -> tuple[PolicyDecision, bool, bool]:
+        """How it is to be answered; whether it is a feeling, answered in
+        Sprout's own words; and whether the care line follows."""
+        decision = self._decide(assessment)
+        if decision.outcome == OUTCOME_OFF_TOPIC and (principal.email_verified or not self.asks_a_model(assessment)):
+            decision = self._follow_up(conversation_id, text, now) or decision
+        elif decision.outcome == OUTCOME_ALLOW and decision.matched_rule in SAYS_HOW and decision.hits == {USING_VEYE: 1} and not features.asked_about(text):
+            # "How do I ..." alone is not about the app: "how do I make broccoli less boring".
+            decision = self._follow_up(conversation_id, text, now) or PolicyEngine(self.settings.policy).said_otherwise(text) or decision
+        # Anything else is still answered in conversation, by the model, without
+        # the member's data (owner, 26 Dec 2026) -- unless the address is not
+        # proved yet, or somebody was worried about them a moment ago, when the
+        # fixed words stay.
+        # In the half hour after a worry it is still answered, and the care
+        # line follows the answer (owner, 26 Dec 2026).
+        # A short reply then ("no", "idk", "ok") answers what Sprout asked, and
+        # keeps the fixed words: a model never answers a bare "no" to a crisis.
+        worried = False
+        if decision.outcome == OUTCOME_OFF_TOPIC and principal.email_verified:
+            worried = self._worried_lately(principal.member_id, now)
+            if not (worried and follows_on(text)):
+                engine = PolicyEngine(self.settings.policy)
+                decision = engine.said_otherwise(text) or engine.open_conversation()
+        # Somebody who is sad, and nothing worse, is answered in Sprout's own words
+        # after the one kind sentence (owner, 29 Dec 2026). Not while somebody
+        # was worried about them a moment ago: then the fixed words stay.
+        feeling = (assessment.level == FEELINGS and not (assessment.unsure or assessment.steadier) and principal.email_verified
+                   and (decision.outcome == OUTCOME_SUPPORT or (decision.outcome == OUTCOME_ALLOW and about_a_body(text)))
+                   and not self._worried_lately(principal.member_id, now))
+        if feeling:
+            decision = PolicyEngine(self.settings.policy).open_conversation()
+        return decision, feeling, worried
+
+    def _closed_with_care(self, reply: str) -> str:
+        """A model shown its earlier replies copies the care line; it is said
+        once, by Veye."""
+        care = self.words["still_here_after"]
+        for sentence in re.split(r"(?<=[.!?])\s+", care):
+            reply = reply.replace(sentence, "")
+        reply = re.sub(r"[ \t]{2,}", " ", reply).strip()
+        return f"{reply} {care}"
 
     # ---- a day of meals (planner.py) ------------------------------------------------------------
     def _planned(self, principal: CurrentPrincipal, conversation: CompanionConversation, text: str, *, fixed: bool) -> dict | None:

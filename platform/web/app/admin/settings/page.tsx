@@ -45,6 +45,7 @@ import {
   type FeatureState,
   type SupportDetails,
 } from "@/lib/admin-console-api";
+import { PHOTO_ACCEPT, photoProblem } from "@/lib/photo-file";
 
 /* Settings (admin prototype screens/settings.js): the small set of account
    and product controls the Beta needs — your own account, who may use the
@@ -139,8 +140,8 @@ function AccountSection() {
     if (fileRef.current) fileRef.current.value = "";
     if (!file) return;
     setPhotoNote(null);
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { setPhotoNote({ tone: "error", text: "Please choose a JPG, PNG or WebP image." }); return; }
-    if (file.size > 10_000_000) { setPhotoNote({ tone: "error", text: "The photo is too large. Please use an image under 10 MB." }); return; }
+    const problem = photoProblem(file);
+    if (problem) { setPhotoNote({ tone: "error", text: problem }); return; }
     setCropping({ src: URL.createObjectURL(file), file });
   }
 
@@ -229,7 +230,7 @@ function AccountSection() {
             : <span className="avatar avatar--lg" data-testid="settings-admin-initials">{initials}</span>}</div>
         <div className="card__body stack gap-5">
           <div className="row gap-2 wrap" style={{ alignItems: "center" }}>
-            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => choosePhoto(event.target.files?.[0])} data-testid="admin-photo-input" />
+            <input ref={fileRef} type="file" accept={PHOTO_ACCEPT} hidden onChange={(event) => choosePhoto(event.target.files?.[0])} data-testid="admin-photo-input" />
             <button className="btn btn--secondary btn--sm" type="button" disabled={photoBusy} onClick={() => fileRef.current?.click()} data-testid="admin-photo-change">{photoBusy ? "Saving…" : account.photo_version ? "Change picture" : "Add a picture"}</button>
             {account.photo_version && account.photo_crop && <button className="btn btn--ghost btn--sm" type="button" disabled={photoBusy} onClick={adjustPhoto} data-testid="admin-photo-adjust">Adjust</button>}
             {account.photo_version && <button className="btn btn--ghost btn--sm" type="button" disabled={photoBusy} onClick={() => void dropPhoto()} data-testid="admin-photo-remove">Remove</button>}

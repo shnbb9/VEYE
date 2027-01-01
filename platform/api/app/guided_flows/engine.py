@@ -119,64 +119,66 @@ class GuidedFlowDefinition:
 
     # ---- validation -----------------------------------------------------------------------
     def validate(self) -> None:
-        problems: list[str] = []
-        for required in ("key", "title", "version", "start", "nodes"):
-            if required not in self.data:
-                problems.append(f"missing '{required}'")
-        if problems:
-            raise FlowDefinitionError("; ".join(problems))
-        nodes = self.nodes
-        if self.start not in nodes:
-            problems.append(f"start node '{self.start}' is undefined")
-        for node_id, node in nodes.items():
-            kind = node.get("type")
-            if kind not in NODE_TYPES:
-                problems.append(f"{node_id}: unknown type '{kind}'"); continue
-            if kind != CHECK_MEMBER_STATE and not str(node.get("text", "")).strip():
-                problems.append(f"{node_id}: empty text")
-            if kind in (MESSAGE, QUESTION, KNOWLEDGE, NAVIGATION):
-                if node.get("next") not in nodes:
-                    problems.append(f"{node_id}: next '{node.get('next')}' is undefined")
-            if kind in (CHOICE, AI_TASK):
-                choices = node.get("choices", [])
-                if len(choices) < (2 if kind == CHOICE else 1):
-                    problems.append(f"{node_id}: needs at least {'two options' if kind == CHOICE else 'one option'}")
-                keys = [c.get("key") for c in choices]
-                if len(set(keys)) != len(keys):
-                    problems.append(f"{node_id}: duplicate option keys")
-                for choice in choices:
-                    if not choice.get("label"):
-                        problems.append(f"{node_id}: option '{choice.get('key')}' has no label")
-                    if choice.get("next") not in nodes:
-                        problems.append(f"{node_id}: option '{choice.get('key')}' leads to undefined '{choice.get('next')}'")
-            if kind == CHECK_MEMBER_STATE:
-                check = node.get("check", {})
-                if check.get("state") not in MEMBER_STATES:
-                    problems.append(f"{node_id}: unknown member state '{check.get('state')}'")
-                for branch in ("if_true", "if_false"):
-                    if check.get(branch) not in nodes:
-                        problems.append(f"{node_id}: {branch} '{check.get(branch)}' is undefined")
-            if kind == NAVIGATION:
-                problems.extend(f"{node_id}: {p}" for p in self._action_problems(node.get("action")))
-            if kind == KNOWLEDGE and not str(node.get("query", "")).strip():
-                problems.append(f"{node_id}: KNOWLEDGE node needs a query")
-            if kind == COMPLETE and node.get("next"):
-                problems.append(f"{node_id}: COMPLETE must not have a next")
-        # reachability: every node is reachable from start, and every node can reach a COMPLETE
-        reachable = self._reachable_from(self.start)
-        for node_id in nodes:
-            if node_id not in reachable:
-                problems.append(f"{node_id}: unreachable from start")
-        terminal = {n for n, node in nodes.items() if node.get("type") == COMPLETE}
-        if not terminal:
-            problems.append("no COMPLETE node")
-        for node_id in nodes:
-            if node_id in terminal:
-                continue
-            if not (self._reachable_from(node_id) & terminal):
-                problems.append(f"{node_id}: dead branch — cannot reach a COMPLETE node")
+        missing = [f"missing '{required}'" for required in ("key", "title", "version", "start", "nodes") if required not in self.data]
+        if missing:
+            raise FlowDefinitionError("; ".join(missing))
+        problems = [] if self.start in self.nodes else [f"start node '{self.start}' is undefined"]
+        for node_id, node in self.nodes.items():
+            problems.extend(f"{node_id}: {problem}" for problem in self._node_problems(node))
+        problems.extend(self._path_problems())
         if problems:
             raise FlowDefinitionError(f"Flow '{self.data.get('key')}' v{self.data.get('version')}: " + "; ".join(problems))
+
+    def _node_problems(self, node: dict) -> list[str]:
+        """What is wrong with one step by itself."""
+        kind = node.get("type")
+        if kind not in NODE_TYPES:
+            return [f"unknown type '{kind}'"]
+        problems = []
+        if kind != CHECK_MEMBER_STATE and not str(node.get("text", "")).strip():
+            problems.append("empty text")
+        if kind in (MESSAGE, QUESTION, KNOWLEDGE, NAVIGATION) and node.get("next") not in self.nodes:
+            problems.append(f"next '{node.get('next')}' is undefined")
+        if kind in (CHOICE, AI_TASK):
+            problems.extend(self._option_problems(node.get("choices", []), at_least=2 if kind == CHOICE else 1))
+        elif kind == CHECK_MEMBER_STATE:
+            problems.extend(self._check_problems(node.get("check", {})))
+        elif kind == NAVIGATION:
+            problems.extend(self._action_problems(node.get("action")))
+        elif kind == KNOWLEDGE and not str(node.get("query", "")).strip():
+            problems.append("KNOWLEDGE node needs a query")
+        elif kind == COMPLETE and node.get("next"):
+            problems.append("COMPLETE must not have a next")
+        return problems
+
+    def _option_problems(self, choices: list[dict], *, at_least: int) -> list[str]:
+        problems = []
+        if len(choices) < at_least:
+            problems.append(f"needs at least {'two options' if at_least == 2 else 'one option'}")
+        keys = [choice.get("key") for choice in choices]
+        if len(set(keys)) != len(keys):
+            problems.append("duplicate option keys")
+        for choice in choices:
+            if not choice.get("label"):
+                problems.append(f"option '{choice.get('key')}' has no label")
+            if choice.get("next") not in self.nodes:
+                problems.append(f"option '{choice.get('key')}' leads to undefined '{choice.get('next')}'")
+        return problems
+
+    def _check_problems(self, check: dict) -> list[str]:
+        problems = [] if check.get("state") in MEMBER_STATES else [f"unknown member state '{check.get('state')}'"]
+        return problems + [f"{branch} '{check.get(branch)}' is undefined" for branch in ("if_true", "if_false") if check.get(branch) not in self.nodes]
+
+    def _path_problems(self) -> list[str]:
+        """Every step can be reached from the start, and leads to an end."""
+        reachable = self._reachable_from(self.start)
+        problems = [f"{node_id}: unreachable from start" for node_id in self.nodes if node_id not in reachable]
+        ends = {node_id for node_id, node in self.nodes.items() if node.get("type") == COMPLETE}
+        if not ends:
+            problems.append("no COMPLETE node")
+        problems.extend(f"{node_id}: dead branch — cannot reach a COMPLETE node" for node_id in self.nodes
+                        if node_id not in ends and not self._reachable_from(node_id) & ends)
+        return problems
 
     def _action_problems(self, action: dict | None) -> list[str]:
         if not isinstance(action, dict) or action.get("type") not in ACTION_TYPES:

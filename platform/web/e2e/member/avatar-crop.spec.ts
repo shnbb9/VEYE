@@ -142,7 +142,7 @@ test("the crop editor is a proper dialog: Escape and Cancel leave the old pictur
   await expect(page.getByTestId("settings-photo")).toHaveAttribute("data-has-photo", "false");
 
   // Too large is said before anything is uploaded.
-  await page.getByTestId("settings-photo-input").setInputFiles({ name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(10_000_001) });
-  await expect(page.getByTestId("settings-profile-note")).toHaveText("The photo is too large. Please use an image under 10 MB.");
+  await page.getByTestId("settings-photo-input").setInputFiles({ name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(40_000_001) });
+  await expect(page.getByTestId("settings-profile-note")).toHaveText("The photo is too large. Please use an image under 40 MB.");
   await expect(page.getByTestId("crop-dialog")).toBeHidden();
 });

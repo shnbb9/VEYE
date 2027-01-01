@@ -45,7 +45,7 @@ test("Snap a photo: take it, use it, and it is kept with the meal", async ({ pag
     return { status: response.status, type: response.headers.get("content-type"), width: bitmap.width };
   }, { api: API_URL, id: meal.id });
   expect(kept.status).toBe(200);
-  expect(kept.type).toBe("image/jpeg");
+  expect(kept.type).toBe("image/webp");
   expect(kept.width).toBeGreaterThan(0);
 });
 

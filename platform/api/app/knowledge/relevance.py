@@ -25,8 +25,9 @@ MEASURED: dict[str, float] = {
     # 25 Dec 2026: keeps the answering passage for 33 of 33 questions, and
     # leaves out everything for 13 of 20 that have no answer. It matches words
     # and not meaning, so the rest share a word; most of those are off topic
-    # and never get as far as a search.
-    "veye-hashing-256": 0.17,
+    # and never get as far as a search. 31 Dec 2026, with the guide on planning
+    # a day: 0.17 let one more through; this keeps every answer and does not.
+    "veye-hashing-256": 0.18,
     # 28 Dec 2026, on Vertex AI as the staging service itself: finds the
     # answering passage for 45 of 45 questions, twelve of them as people type
     # ("im new here what now"), and first for 39. This keeps all 45 and leaves

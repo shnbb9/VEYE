@@ -155,11 +155,6 @@ test.describe("two separate choices", () => {
     await page.context().close();
   });
 
-  // An unproved address can no longer hold a member session (owner, 24 Dec
-  // 2026), so there is no screen on which to try. The API's own tests keep
-  // the refusal of a grant for an unverified account.
-  test.skip("an unproved address cannot turn it on, on the screen or past it, and can always turn it off", async () => {});
-
   test("only the member, only the current words, only with their own session", async ({ browser, request }) => {
     const { page } = await member(browser);
     const other = await member(browser);

@@ -25,7 +25,11 @@ os.environ["VEYE_WEB_BASE_URL"] = "http://web.test"
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
+from argon2 import PasswordHasher
+
+from app.auth import password as passwords
 from app.core.runtime import get_runtime, reset_runtime
 from app.db.base import Base
 from app.db.session import engine
@@ -56,13 +60,37 @@ TestClient.request = _request_with_csrf
 MEMBER_PASSWORD = "correct-horse-battery"
 
 
-@pytest.fixture(autouse=True)
-def clean_database():
-    Base.metadata.drop_all(bind=engine)
+# A password is slow to hash on purpose, and nearly every test makes a member.
+# The app's own strength is held by test_auth_flows.py.
+# Kept on the module, because this file is imported under two names.
+APP_HASHER = passwords.__dict__.setdefault("APP_HASHER", passwords._hasher)
+passwords._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+
+if engine.dialect.name == "sqlite":
+    # The file is thrown away: nothing waits for the disk to have it.
+    @event.listens_for(engine, "connect")
+    def _nothing_to_keep(connection, _):
+        connection.execute("PRAGMA synchronous=OFF")
+        connection.execute("PRAGMA journal_mode=MEMORY")
+
+
+@pytest.fixture(scope="session")
+def tables():
+    Base.metadata.drop_all(bind=engine)      # what an interrupted run left
     Base.metadata.create_all(bind=engine)
-    reset_runtime()
     yield
     Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture(autouse=True)
+def clean_database(tables):
+    """The tables are made once and emptied for each test: making all of them
+    again took a second or more, over a thousand times."""
+    with engine.begin() as connection:
+        for table in reversed(Base.metadata.sorted_tables):
+            connection.execute(table.delete())
+    reset_runtime()
+    yield
     reset_runtime()
     shutil.rmtree(KNOWLEDGE_ROOT, ignore_errors=True)
     shutil.rmtree(MEDIA_ROOT, ignore_errors=True)

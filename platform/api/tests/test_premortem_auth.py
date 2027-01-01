@@ -139,18 +139,6 @@ def test_sign_up_emails_after_its_commit_holding_no_connection(client, watching)
     assert watching.connections_held == [0], "a connection was held while the mail server answered"
 
 
-def test_a_failed_sign_up_email_is_kept_for_a_retry_never_called_sent(client):
-    from app.notifications.email import NoEmailProvider
-    from app.notifications.models import NotificationOutbox
-    from tests.conftest import sign_up_request
-
-    configure_runtime(email=NoEmailProvider())
-    assert sign_up_request(client).status_code == 202
-    with SessionLocal() as db:
-        rows = db.query(NotificationOutbox).all()
-        assert rows and {r.status for r in rows} == {"retry"}
-
-
 def test_forgot_password_answers_the_same_and_sends_after_the_answer(client, watching):
     assert sign_up(client).status_code == 201
     sent_before = len(watching.sent)

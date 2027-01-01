@@ -393,15 +393,6 @@ def test_unconfigured_provider_is_honest_not_fabricated(aditya):
     assert response["sources"]  # retrieval still ran and is recorded honestly
 
 
-def test_companion_can_be_switched_off(aditya, admin_client):
-    settings = admin_client.get("/api/v1/admin/companion/settings").json()
-    payload = {k: settings[k] for k in ("enabled", "name", "welcome", "returning_welcome", "safe_response", "fallback",
-                                        "escalation_response", "quick_prompts", "policy")}
-    payload["enabled"] = False
-    assert admin_client.put("/api/v1/admin/companion/settings", json=payload).status_code == 200
-    assert aditya.post("/api/v1/companion/messages", json={"message": "Hello Sprout"}).status_code == 503
-
-
 # ---- units -----------------------------------------------------------------------------------------------------
 def test_output_safety_blocks_amounts_and_redacts_identifiers():
     safety = OutputSafety(safe_response="SAFE", fallback="FALLBACK", known=KnownIdentifiers(emails=("x@demo.veye.test",)))

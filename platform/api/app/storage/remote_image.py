@@ -32,6 +32,7 @@ import socket
 import ssl
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import SplitResult, quote, urljoin, urlsplit
@@ -45,6 +46,7 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 REDIRECTS = {301, 302, 303, 307, 308}
 ACCEPTED_TYPES = {"image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp"}
 USER_AGENT = "VeyeImageFetch/1.0"
+TOO_SLOW = "That website took too long to send the picture."
 
 
 class LinkRefused(Exception):
@@ -92,6 +94,38 @@ class _Target:
     default_port: int
     path: str
     trusted: bool
+
+
+class _Deadline:
+    """The per-read timeout restarts with every byte that arrives, so it bounds
+    nothing on its own. This does: at the deadline the connection is shut,
+    whatever it was in the middle of. It is closed on the way out in any case."""
+
+    def __init__(self, sock: socket.socket, deadline: float) -> None:
+        self.sock = sock
+        self._expired = threading.Event()
+        self._timer = threading.Timer(max(0.1, deadline - time.monotonic()), self._out_of_time)
+        self._timer.daemon = True
+
+    @property
+    def passed(self) -> bool:
+        return self._expired.is_set()
+
+    def _out_of_time(self) -> None:
+        self._expired.set()
+        with suppress(OSError):
+            self.sock.shutdown(socket.SHUT_RDWR)
+        with suppress(OSError):
+            self.sock.close()
+
+    def __enter__(self) -> _Deadline:
+        self._timer.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._timer.cancel()
+        with suppress(OSError):
+            self.sock.close()
 
 
 @dataclass
@@ -170,95 +204,72 @@ class RemoteImageFetcher:
 
     # ---- the request ------------------------------------------------------------
     def _get(self, target: _Target, deadline: float) -> tuple[int, str | None, bytes]:
-        address = self._addresses(target)[0]
         timeout = max(0.5, min(READ_TIMEOUT, deadline - time.monotonic()))
+        sock = self._reach(self._addresses(target)[0], target.port, timeout)
+        with _Deadline(sock, deadline) as limit:
+            try:
+                if target.scheme == "https":
+                    context = self.tls or ssl.create_default_context()
+                    limit.sock = context.wrap_socket(sock, server_hostname=target.host)
+                response = self._ask(limit.sock, target, timeout)
+                if response.status in REDIRECTS:
+                    return response.status, response.getheader("Location"), b""
+                self._refuse_unless_a_picture(response)
+                body = self._read(response, deadline)
+                if limit.passed:
+                    raise LinkRefused(504, TOO_SLOW)
+                return response.status, None, body
+            except (LinkRefused, OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+                # A socket closed under a read surfaces as any of these.
+                if limit.passed:
+                    raise LinkRefused(504, TOO_SLOW) from exc
+                if isinstance(exc, (LinkRefused, AttributeError)):
+                    raise
+                if isinstance(exc, TimeoutError):      # socket.timeout is this
+                    raise LinkRefused(504, TOO_SLOW) from exc
+                if isinstance(exc, (ssl.SSLError, ssl.CertificateError)):
+                    raise LinkRefused(422, "That website's secure connection could not be verified.") from exc
+                raise LinkRefused(422, "That website could not be reached.") from exc
+
+    def _reach(self, address: str, port: int, timeout: float) -> socket.socket:
         try:
-            sock = self.connect(address, target.port, timeout)
-        except (socket.timeout, TimeoutError) as exc:
+            return self.connect(address, port, timeout)
+        except TimeoutError as exc:
             raise LinkRefused(504, "That website took too long to answer.") from exc
         except OSError as exc:
             raise LinkRefused(422, "That website could not be reached.") from exc
-        # The per-read timeout restarts with every byte that arrives, so it
-        # bounds nothing on its own. This does: at the deadline the connection
-        # is shut, whatever it was in the middle of.
-        live, expired = [sock], threading.Event()
 
-        def out_of_time() -> None:
-            expired.set()
-            try:
-                live[0].shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            try:
-                live[0].close()
-            except OSError:
-                pass
+    @staticmethod
+    def _ask(sock: socket.socket, target: _Target, timeout: float) -> http.client.HTTPResponse:
+        conn = http.client.HTTPConnection(target.host, target.port, timeout=timeout)
+        conn.sock = sock  # already connected to the address that was checked
+        host = f"[{target.host}]" if ":" in target.host else target.host
+        conn.putrequest("GET", target.path, skip_host=True, skip_accept_encoding=True)
+        for name, value in (("Host", host if target.port == target.default_port else f"{host}:{target.port}"), ("User-Agent", USER_AGENT),
+                            ("Accept", "image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.5"), ("Accept-Encoding", "identity"), ("Connection", "close")):
+            conn.putheader(name, value)
+        conn.endheaders()
+        return conn.getresponse()
 
-        watchdog = threading.Timer(max(0.1, deadline - time.monotonic()), out_of_time)
-        watchdog.daemon = True
-        watchdog.start()
-        try:
-            if target.scheme == "https":
-                context = self.tls or ssl.create_default_context()
-                sock = context.wrap_socket(sock, server_hostname=target.host)
-                live[0] = sock
-            conn = http.client.HTTPConnection(target.host, target.port, timeout=timeout)
-            conn.sock = sock  # already connected to the address that was checked
-            host_header = f"[{target.host}]" if ":" in target.host else target.host
-            if target.port != target.default_port:
-                host_header += f":{target.port}"
-            conn.putrequest("GET", target.path, skip_host=True, skip_accept_encoding=True)
-            conn.putheader("Host", host_header)
-            conn.putheader("User-Agent", USER_AGENT)
-            conn.putheader("Accept", "image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.5")
-            conn.putheader("Accept-Encoding", "identity")
-            conn.putheader("Connection", "close")
-            conn.endheaders()
-            response = conn.getresponse()
-            if response.status in REDIRECTS:
-                return response.status, response.getheader("Location"), b""
-            if response.status != 200:
-                raise LinkRefused(422, f"That link did not return a picture (the website answered {response.status}).")
-            kind = (response.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
-            if kind.startswith("text/") or kind in {"application/xhtml+xml", "application/json"}:
-                raise LinkRefused(415, "That link opens a web page, not a picture. Open the picture itself and copy its address.")
-            if kind.startswith("image/") and kind not in ACCEPTED_TYPES:
-                raise LinkRefused(415, "Please use a JPG, PNG or WebP picture.")
-            length = response.getheader("Content-Length")
-            if length and length.isascii() and length.isdigit() and int(length) > self.max_bytes:
-                raise LinkRefused(413, self._too_large())
-            body = self._read(response, deadline)
-            if expired.is_set():
-                raise LinkRefused(504, "That website took too long to send the picture.")
-            return response.status, None, body
-        except LinkRefused:
-            if expired.is_set():
-                raise LinkRefused(504, "That website took too long to send the picture.") from None
-            raise
-        except (socket.timeout, TimeoutError) as exc:
-            raise LinkRefused(504, "That website took too long to send the picture.") from exc
-        except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
-            # A socket closed under a read surfaces as any of these.
-            if expired.is_set():
-                raise LinkRefused(504, "That website took too long to send the picture.") from exc
-            if isinstance(exc, (ssl.SSLError, ssl.CertificateError)):
-                raise LinkRefused(422, "That website's secure connection could not be verified.") from exc
-            if isinstance(exc, AttributeError):
-                raise
-            raise LinkRefused(422, "That website could not be reached.") from exc
-        finally:
-            watchdog.cancel()
-            try:
-                sock.close()
-            except OSError:
-                pass
+    def _refuse_unless_a_picture(self, response: http.client.HTTPResponse) -> None:
+        """What the headers already say, before anything is read."""
+        if response.status != 200:
+            raise LinkRefused(422, f"That link did not return a picture (the website answered {response.status}).")
+        kind = (response.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if kind.startswith("text/") or kind in {"application/xhtml+xml", "application/json"}:
+            raise LinkRefused(415, "That link opens a web page, not a picture. Open the picture itself and copy its address.")
+        if kind.startswith("image/") and kind not in ACCEPTED_TYPES:
+            raise LinkRefused(415, "Please use a JPG, PNG or WebP picture.")
+        length = response.getheader("Content-Length")
+        if length and length.isascii() and length.isdigit() and int(length) > self.max_bytes:
+            raise LinkRefused(413, self._too_large())
 
     def _read(self, response: http.client.HTTPResponse, deadline: float) -> bytes:
         chunks: list[bytes] = []
         total = 0
         while True:
             if time.monotonic() > deadline:
-                raise LinkRefused(504, "That website took too long to send the picture.")
+                raise LinkRefused(504, TOO_SLOW)
             chunk = response.read1(CHUNK)  # what has arrived, not "until 64 KB"
             if not chunk:
                 break

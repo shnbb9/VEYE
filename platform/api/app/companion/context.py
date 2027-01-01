@@ -247,6 +247,11 @@ def _month(value: datetime) -> str:
     return value.strftime("%Y-%m")
 
 
+def _went(now: float, before: float | None) -> ResultTrend:
+    """Lower is better; the same is exactly the same."""
+    return "first" if before is None else "improved" if now < before else "higher" if now > before else "unchanged"
+
+
 class MemberContextService:
     def __init__(self, db: Session, *, llm: LLMProvider | None = None, media: ObjectStorage | None = None) -> None:
         """`llm`: who the prompt this context goes into is for. `media`: where
@@ -329,75 +334,68 @@ class MemberContextService:
                     context[FIELDS[scope]] = not_agreed
             allowed = [scope for scope in allowed if scope in agreed]
             context["scopes"] = tuple(allowed)
-        if "health_number_summary" in allowed:
-            history = health_number_history(self.db, member_id)
-            if history:
-                latest = history[0]
-                previous = history[1] if len(history) > 1 else None
-                trend: ResultTrend
-                if previous is None:
-                    trend = "first"
-                elif float(latest.displayed_score) < float(previous.displayed_score):
-                    trend = "improved"
-                elif float(latest.displayed_score) > float(previous.displayed_score):
-                    trend = "higher"
-                else:
-                    trend = "unchanged"
-                context["health_number"] = HealthNumberSummary(
-                    displayed_score=float(latest.displayed_score), status=latest.status, category=latest.category,
-                    completed_month=_month(latest.completed_at), attempts=len(history), trend=trend,
-                )
-            else:
-                context["health_number"] = UnavailableSummary(reason="no Health Number saved yet")
-        if "body_composition_summary" in allowed:
-            bodies = body_composition_history(self.db, member_id)
-            if bodies:
-                body = bodies[0]
-                context["body_composition"] = BodyCompositionSummary(
-                    bmi=float(body.bmi) if body.bmi is not None else None, body_fat_percent=body.body_fat_percent,
-                    body_fat_available=body.body_fat_percent is not None, completed_month=_month(body.completed_at),
-                    attempts=len(bodies),
-                )
-            else:
-                context["body_composition"] = UnavailableSummary(reason="no Body Composition saved yet")
-        if "blood_marker_summary" in allowed:
-            bloods = blood_markers_history(self.db, member_id)
-            if bloods:
-                blood = bloods[0]
-                context["blood_markers"] = BloodMarkerSummary(
-                    in_range=dict(blood.results.get("in_range", {})), classification=dict(blood.results.get("classification", {})),
-                    recommendation_state=str(blood.results.get("recommendation", {}).get("state", "none")),
-                    completed_month=_month(blood.completed_at), attempts=len(bloods),
-                )
-            else:
-                context["blood_markers"] = UnavailableSummary(reason="no Blood Test Markers saved yet")
-        if "health_assessment_summary" in allowed:
-            longer = health_assessment_history(self.db, member_id)
-            if longer:
-                now, before = longer[0], (longer[1] if len(longer) > 1 else None)
-                went: ResultTrend = ("first" if before is None else "improved" if now.total < before.total
-                                     else "higher" if now.total > before.total else "unchanged")
-                context["health_assessment"] = HealthAssessmentSummary(
-                    total=int(now.total), status=now.status, completed_month=_month(now.completed_at),
-                    attempts=len(longer), trend=went)
-            else:
-                context["health_assessment"] = UnavailableSummary(reason="no Health Assessment saved yet")
-        if "simple_quiz_summary" in allowed:
-            quizzes = simple_quiz_history(self.db, member_id)
-            if quizzes:
-                quiz = quizzes[0]
-                context["simple_quiz"] = SimpleQuizSummary(
-                    yes_count=int(quiz.yes_count), no_count=int(quiz.no_count),
-                    previous_yes_count=int(quizzes[1].yes_count) if len(quizzes) > 1 else None,
-                    completed_month=_month(quiz.completed_at), attempts=len(quizzes))
-            else:
-                context["simple_quiz"] = UnavailableSummary(reason="no Simple Quiz taken yet")
-        if "mood_summary" in allowed:
-            context["mood"] = self._mood_summary(member_id)
-        if "food_pattern_summary" in allowed:
-            context["food_pattern"] = self._food_pattern_summary(member_id)
+        context.update(self._figures(member_id, allowed))
         context.update(self._entries(principal, member_id, allowed, asking, photos_of))
         return MemberContext(**context)
+
+    def _figures(self, member_id: UUID, allowed: list[str]) -> dict:
+        """What Veye worked out from their results and days."""
+        read = {
+            "health_number_summary": (self._health_number, "no Health Number saved yet"),
+            "body_composition_summary": (self._body_composition, "no Body Composition saved yet"),
+            "blood_marker_summary": (self._blood_markers, "no Blood Test Markers saved yet"),
+            "health_assessment_summary": (self._health_assessment, "no Health Assessment saved yet"),
+            "simple_quiz_summary": (self._simple_quiz, "no Simple Quiz taken yet"),
+            "mood_summary": (self._mood_summary, ""),               # these two say themselves what is missing
+            "food_pattern_summary": (self._food_pattern_summary, ""),
+        }
+        return {FIELDS[scope]: found(member_id) or UnavailableSummary(reason=reason) for scope, (found, reason) in read.items() if scope in allowed}
+
+    def _health_number(self, member_id: UUID) -> HealthNumberSummary | None:
+        history = health_number_history(self.db, member_id)
+        if not history:
+            return None
+        latest = history[0]
+        return HealthNumberSummary(
+            displayed_score=float(latest.displayed_score), status=latest.status, category=latest.category,
+            completed_month=_month(latest.completed_at), attempts=len(history),
+            trend=_went(float(latest.displayed_score), float(history[1].displayed_score) if len(history) > 1 else None))
+
+    def _body_composition(self, member_id: UUID) -> BodyCompositionSummary | None:
+        bodies = body_composition_history(self.db, member_id)
+        if not bodies:
+            return None
+        body = bodies[0]
+        return BodyCompositionSummary(
+            bmi=float(body.bmi) if body.bmi is not None else None, body_fat_percent=body.body_fat_percent,
+            body_fat_available=body.body_fat_percent is not None, completed_month=_month(body.completed_at), attempts=len(bodies))
+
+    def _blood_markers(self, member_id: UUID) -> BloodMarkerSummary | None:
+        bloods = blood_markers_history(self.db, member_id)
+        if not bloods:
+            return None
+        blood = bloods[0]
+        return BloodMarkerSummary(
+            in_range=dict(blood.results.get("in_range", {})), classification=dict(blood.results.get("classification", {})),
+            recommendation_state=str(blood.results.get("recommendation", {}).get("state", "none")),
+            completed_month=_month(blood.completed_at), attempts=len(bloods))
+
+    def _health_assessment(self, member_id: UUID) -> HealthAssessmentSummary | None:
+        longer = health_assessment_history(self.db, member_id)
+        if not longer:
+            return None
+        now = longer[0]
+        return HealthAssessmentSummary(total=int(now.total), status=now.status, completed_month=_month(now.completed_at), attempts=len(longer),
+                                       trend=_went(now.total, longer[1].total if len(longer) > 1 else None))
+
+    def _simple_quiz(self, member_id: UUID) -> SimpleQuizSummary | None:
+        quizzes = simple_quiz_history(self.db, member_id)
+        if not quizzes:
+            return None
+        quiz = quizzes[0]
+        return SimpleQuizSummary(yes_count=int(quiz.yes_count), no_count=int(quiz.no_count),
+                                 previous_yes_count=int(quizzes[1].yes_count) if len(quizzes) > 1 else None,
+                                 completed_month=_month(quiz.completed_at), attempts=len(quizzes))
 
     def _entries(self, principal: CurrentPrincipal, member_id: UUID, allowed: list[str], asking: str, photos_of: date | None) -> dict:
         """What they wrote and chose, and their earlier results."""

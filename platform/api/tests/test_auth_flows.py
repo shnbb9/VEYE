@@ -321,3 +321,10 @@ def test_sign_up_can_attach_the_onboarding_answers(client):
     assert response.status_code == 201
     history = client.get("/api/v1/members/me/health-number").json()
     assert history["latest"]["attempt_id"]
+
+
+def test_the_app_hashes_passwords_at_full_strength():
+    """The suite uses a light hasher (conftest.py); this is the one members get."""
+    from tests.conftest import APP_HASHER
+
+    assert APP_HASHER.type.name == "ID" and APP_HASHER.memory_cost >= 64 * 1024 and APP_HASHER.time_cost >= 3

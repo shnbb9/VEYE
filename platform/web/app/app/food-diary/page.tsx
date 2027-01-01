@@ -22,6 +22,7 @@ import {
 } from "@/lib/member-api";
 import { prefersReducedMotion } from "@/lib/member-format";
 import { draftKey, useDraft } from "@/lib/drafts";
+import { PHOTO_ACCEPT, photoProblem } from "@/lib/photo-file";
 import "../prototype-type.css";
 
 /* The approved Food Diary (build/dashboard.html, #view-food-diary), reproduced
@@ -49,8 +50,6 @@ const EMPTY = { what: "", time: "", notes: "" };
 /** The meal being written, kept in this tab until it is saved (lib/drafts.ts). */
 type MealDraft = { date: string; editing: string | null; form: typeof EMPTY; feelings: string[] };
 const noMealDraft = (draft: MealDraft) => !draft.form.what.trim() && !draft.form.notes.trim() && draft.feelings.length === 0;
-const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const PHOTO_MAX_BYTES = 10_000_000;
 
 type PendingPhoto = { blob: Blob; name: string; url: string };
 
@@ -293,8 +292,8 @@ function FoodDiary() {
 
   function takePhoto(blob: Blob, name: string) {
     setError("");
-    if (!PHOTO_TYPES.includes(blob.type)) { setError("That file is not a JPG, PNG or WebP picture. Please choose a photo in one of those formats."); return; }
-    if (blob.size > PHOTO_MAX_BYTES) { setError("The photo is too large. Please use an image under 10 MB."); return; }
+    const problem = photoProblem(blob);
+    if (problem) { setError(problem); return; }
     clearPending();
     setPending({ blob, name, url: URL.createObjectURL(blob) });
     setLink("");          // the last thing chosen is the photo
@@ -466,9 +465,9 @@ function FoodDiary() {
               <input className="fdx-input" id="fdxPhotoUrl" type="url" inputMode="url" autoComplete="off" placeholder="Paste a link to a picture"
                      maxLength={2048} value={link} onChange={(event) => onLink(event.target.value)} data-testid="diary-photo-link" />
               <button className="fdx-file-btn" type="button" onClick={() => fileInput.current?.click()}>Choose file</button>
-              <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden
+              <input ref={fileInput} type="file" accept={PHOTO_ACCEPT} hidden
                      onChange={(event) => fromInput(event.currentTarget)} data-testid="diary-photo-file" />
-              <input ref={captureInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden
+              <input ref={captureInput} type="file" accept={PHOTO_ACCEPT} capture="environment" hidden
                      onChange={(event) => fromInput(event.currentTarget)} data-testid="diary-photo-capture" />
             </div>
             {(pending || link.trim() || (editingMeal?.photo_version && !dropPhoto) || dropPhoto) && (

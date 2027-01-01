@@ -205,13 +205,12 @@ class GuidedFlowService:
         # Every typed reply is read for that first, before anything about the
         # guide: "I can't go on" is not "yes, continue", and a guide that was
         # finished on another device must not refuse to hear it.
-        unsure = listed = False
+        assessment = None
         if text is not None and companion is not None:
             assessment = self._assess(principal, key, text, companion)
             # "No" to what Sprout just asked is not "no" to the step.
             if RANK[assessment.level] >= RANK[DISTRESS] or assessment.steadier:
                 return self._heard(principal, key, text, companion, assessment)
-            unsure, listed = assessment.unsure, companion.hands_over(assessment)
         session = self._open_session(principal, key)
         taken = len(session.answers.get("history", []))
         if seen is not None and seen != taken:
@@ -219,52 +218,24 @@ class GuidedFlowService:
         definition = self.definition_for(session.flow)
         node = definition.node(session.current_node)
         kind = node["type"]
-        via = "choice"
         if kind == COMPLETE:
             raise GuidedFlowError(409, "This guided experience is complete. Start it again if you would like to review it.")
         if kind in (CHOICE, AI_TASK):
-            keys = [c["key"] for c in node.get("choices", [])]
             if choice is not None:
-                if choice not in keys:
+                if choice not in [c["key"] for c in node.get("choices", [])]:
                     raise GuidedFlowError(422, "That is not one of the options for this step.")
+                via = "choice"
             elif text is not None:
-                asked_at, asked = session.current_node, []
-                if kind == AI_TASK and is_a_question(text):
-                    result = Interpretation(None, "unclear")
-                else:
-                    # At a step where Sprout may be asked anything, a model is
-                    # not asked which option was meant and then asked again.
-                    # Nor when the day's spending limit is used up: they choose.
-                    with meter.counted_as(meter.GUIDE, principal.member_id):
-                        result = interpret(text, node.get("choices", []), provider=None if kind == AI_TASK else self.runtime.llm,
-                                           classification=classify_for(principal),
-                                           may_ask=lambda: not limits.all_spent(self.db) and self._may_ask(principal, asked),
-                                           scrub=OutboundPrivacyFilter(known_identifiers_for(principal)).scrub)
-                if result.choice_key is None and kind == AI_TASK and companion is not None:
-                    return self._heard(principal, key, text, companion, assessment)
-                if result.choice_key is None and (unsure or listed):
-                    return self._heard(principal, key, text, companion, assessment)
-                if any(asked):
-                    # A model was waited for, with nothing held. If the guide was
-                    # answered elsewhere meanwhile, this was not its step; what
-                    # was said was said all the same.
-                    self.db.refresh(session)
-                    if session.current_node != asked_at or session.status != SESSION_IN_PROGRESS:
-                        return self._heard(principal, key, text, companion, assessment) if unsure or listed else self._render(session)
-                if result.choice_key is None and companion is not None and plainly_asks(text):
-                    # "What is body fat?" at a yes or no: it is answered, and the
-                    # step waits (staging, 29 Dec 2026).
-                    return self._heard(principal, key, text, companion, assessment)
-                if result.choice_key is None:
-                    step = self._render(session)
-                    step.clarification = CLARIFICATION
-                    return step
-                choice, via = result.choice_key, result.via
+                meant = self._meant(principal, key, text, node, session, companion, assessment)
+                if isinstance(meant, Step):
+                    return meant
+                choice, via = meant
             else:
                 raise GuidedFlowError(422, "Choose an option or type a reply.")
         elif kind == QUESTION:
-            if listed:  # what the team asked to be handed is, wherever it is said
-                return self._heard(principal, key, text, companion, assessment)
+            if companion is not None and assessment is not None and companion.hands_over(assessment):
+                # What the team asked to be handed is, wherever it is said.
+                return self._heard(principal, key, text or "", companion, assessment)
             choice, via = None, "response"  # every response advances; the text itself is not stored
         else:  # MESSAGE / NAVIGATION / CHECK never wait for input; treat as continue
             choice, via = None, "continue"
@@ -286,8 +257,46 @@ class GuidedFlowService:
             session.current_node = transition.next_node
             self.db.flush()
             step = self._render(session)
-        if unsure and companion is not None:  # it was an answer, so the guide goes on, and this is said as well
+        if assessment is not None and assessment.unsure and companion is not None:  # it was an answer, so the guide goes on, and this is said as well
             step.messages = [companion.words["unsure_line"], *step.messages]
+        return step
+
+    def _meant(self, principal: CurrentPrincipal, key: str, text: str, node: dict, session: MemberGuidedFlowSession,
+               companion: CompanionService | None, assessment: Assessment | None) -> Step | tuple[str, str]:
+        """Which option a typed reply is, and how that was known; or the step to
+        show instead: Sprout's answer to something else, or the same step again."""
+        ai_task, asked_at = node["type"] == AI_TASK, session.current_node
+        asked: list[bool] = []
+        if ai_task and is_a_question(text):
+            result = Interpretation(None, "unclear")
+        else:
+            # At a step where Sprout may be asked anything, a model is
+            # not asked which option was meant and then asked again.
+            # Nor when the day's spending limit is used up: they choose.
+            with meter.counted_as(meter.GUIDE, principal.member_id):
+                result = interpret(text, node.get("choices", []), provider=None if ai_task else self.runtime.llm,
+                                   classification=classify_for(principal),
+                                   may_ask=lambda: not limits.all_spent(self.db) and self._may_ask(principal, asked),
+                                   scrub=OutboundPrivacyFilter(known_identifiers_for(principal)).scrub)
+        # They wrote something Sprout should hear, whatever it was for the step.
+        to_hear = companion is not None and assessment is not None and (assessment.unsure or companion.hands_over(assessment))
+        if companion is not None and assessment is not None and result.choice_key is None and (ai_task or to_hear):
+            return self._heard(principal, key, text, companion, assessment)
+        if any(asked):
+            # A model was waited for, with nothing held. If the guide was
+            # answered elsewhere meanwhile, this was not its step; what
+            # was said was said all the same.
+            self.db.refresh(session)
+            if session.current_node != asked_at or session.status != SESSION_IN_PROGRESS:
+                return self._heard(principal, key, text, companion, assessment) if companion is not None and assessment is not None and to_hear else self._render(session)
+        if result.choice_key is not None:
+            return result.choice_key, result.via
+        if companion is not None and assessment is not None and plainly_asks(text):
+            # "What is body fat?" at a yes or no: it is answered, and the
+            # step waits (staging, 29 Dec 2026).
+            return self._heard(principal, key, text, companion, assessment)
+        step = self._render(session)
+        step.clarification = CLARIFICATION
         return step
 
     def _may_ask(self, principal: CurrentPrincipal, asked: list[bool]) -> bool:

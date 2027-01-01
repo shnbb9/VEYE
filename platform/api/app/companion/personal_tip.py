@@ -30,9 +30,10 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.auth.principal import CurrentPrincipal
 from app.companion.context import MemberContext, MemberContextService
@@ -184,18 +185,12 @@ class PersonalTipService:
             # takes effect for tips already in the database.
             log.info("cached personal tip no longer passes the current rules; regenerating")
         elif row is not None and not force and row.context_fingerprint == stamp and not self._stale(row):
-            return PersonalTip(text=row.text, generated=True, generated_at=row.generated_at,
-                               context_version=row.tip_version, source="companion")
+            return self._as_kept(row)
 
         if self.limiter is not None and self.subject:
             refusal = self.limiter.check("personal_tip", subject=self.subject)
             if refusal is not None or limits.all_spent(self.db):
-                # Keep whatever they have rather than failing the dashboard
-                # over a nicety.
-                if row is not None and self._acceptable(row.text):
-                    return PersonalTip(text=row.text, generated=True, generated_at=row.generated_at,
-                                       context_version=row.tip_version, source="companion")
-                return self._fallback(FALLBACK_NO_TIP)
+                return self._kept_or_none(row)
             self.limiter.record("personal_tip", subject=self.subject)
 
         self.db.commit()                                # no connection is held while a model is asked
@@ -206,51 +201,41 @@ class PersonalTipService:
             permission.forget_kept(member_id)
             return self._fallback(FALLBACK_OFF)
         row = kept.one_or_none()  # switched off and on again meanwhile: the old one is gone
-        if text is None:
-            # Keep the previous tip rather than replacing a good one with a
-            # fallback because today's attempt did not work — but only if it
-            # still passes the current rules.
-            if row is not None and self._acceptable(row.text):
-                return PersonalTip(text=row.text, generated=True, generated_at=row.generated_at,
-                                   context_version=row.tip_version, source="companion")
-            # They have the history; the provider just did not produce anything
-            # usable. Saying "come back when you have some history" would be
-            # wrong and a little insulting.
-            return self._fallback(FALLBACK_NO_TIP)
-
-        now = datetime.now(timezone.utc)
-        provider = getattr(self.llm, "name", "unknown")
-        if row is None:
-            # One row per member, and two first requests can arrive at once.
-            # The loser of that race re-reads the winner's row instead of
-            # failing the dashboard on a unique-constraint violation.
-            #
-            # Every column is set before the flush: `text` is NOT NULL, so a
-            # bare row would hit a constraint on the way in and the recovery
-            # path would swallow it as though the race had happened.
-            try:
-                with self.db.begin_nested():
-                    self.db.add(MemberPersonalTip(member_id=member_id, text=text, context_fingerprint=stamp,
-                                                  tip_version=TIP_VERSION, provider=provider, generated_at=now))
-            except IntegrityError:
-                row = kept.one_or_none()
-                if row is None:  # pragma: no cover - the row must exist for the constraint to have fired
-                    return self._fallback(FALLBACK_NO_TIP)
-                if self._acceptable(row.text):
-                    return PersonalTip(text=row.text, generated=True, generated_at=row.generated_at,
-                                       context_version=row.tip_version, source="companion")
-                return self._fallback(FALLBACK_NO_TIP)
-        else:
-            row.text = text
-            row.context_fingerprint = stamp
-            row.tip_version = TIP_VERSION
-            row.provider = provider
-            row.generated_at = now
-            self.db.flush()
-        return PersonalTip(text=text, generated=True, generated_at=now,
-                           context_version=TIP_VERSION, source="companion")
+        return self._kept_or_none(row) if text is None else self._save(member_id, kept, row, text, stamp)
 
     # ---- internals -----------------------------------------------------------
+    @staticmethod
+    def _as_kept(row: MemberPersonalTip) -> PersonalTip:
+        return PersonalTip(text=row.text, generated=True, generated_at=row.generated_at, context_version=row.tip_version, source="companion")
+
+    def _kept_or_none(self, row: MemberPersonalTip | None) -> PersonalTip:
+        """No new tip today. What they have stays, rather than failing the
+        dashboard over a nicety, but only if it still passes the current rules.
+        Without one it says that no tip was made: they have the history, and
+        "come back when you have some" would be wrong and a little insulting."""
+        return self._as_kept(row) if row is not None and self._acceptable(row.text) else self._fallback(FALLBACK_NO_TIP)
+
+    def _save(self, member_id: UUID, kept: Query[MemberPersonalTip], row: MemberPersonalTip | None, text: str, stamp: str) -> PersonalTip:
+        # Every column is set before the flush: `text` is NOT NULL, so a bare
+        # row would hit a constraint on the way in and the recovery below would
+        # swallow it as though the race had happened.
+        now = datetime.now(timezone.utc)
+        values = {"text": text, "context_fingerprint": stamp, "tip_version": TIP_VERSION, "provider": getattr(self.llm, "name", "unknown"), "generated_at": now}
+        if row is not None:
+            for name, value in values.items():
+                setattr(row, name, value)
+            self.db.flush()
+        else:
+            # One row per member, and two first requests can arrive at once. The
+            # loser of that race re-reads the winner's row instead of failing
+            # the dashboard on a unique-constraint violation.
+            try:
+                with self.db.begin_nested():
+                    self.db.add(MemberPersonalTip(member_id=member_id, **values))
+            except IntegrityError:
+                return self._kept_or_none(kept.one_or_none())
+        return PersonalTip(text=text, generated=True, generated_at=now, context_version=TIP_VERSION, source="companion")
+
     def _context(self, principal: CurrentPrincipal) -> MemberContext:
         decision = PolicyDecision(outcome="allow", category=None, matched_rule="personal_tip",
                                   reason="dashboard personal tip", retrieval_scopes=(),

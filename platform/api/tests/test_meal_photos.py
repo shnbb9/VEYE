@@ -76,6 +76,7 @@ def test_a_meal_keeps_one_photo_rebuilt_without_its_metadata(member_client):
     assert full.status_code == thumb.status_code == 200
     assert full.headers["cache-control"].startswith("private") and full.headers["x-content-type-options"] == "nosniff"
     assert max(decode(full.content).size) == 1600 and max(decode(thumb.content).size) == 400
+    assert full.headers["content-type"] == thumb.headers["content-type"] == "image/webp"
     assert not decode(full.content).getexif() and b"Kitchen Camera" not in full.content
     assert len(keys(member_client.account["member_id"])) == 2  # the photo and its thumbnail, nothing else
 
@@ -90,7 +91,8 @@ def test_a_new_photo_replaces_the_old_and_removing_it_leaves_nothing(member_clie
     assert len(after) == 2 and not set(before) & set(after), "the earlier photo's files are gone"
     version = lambda day: next(m for m in day["meals"] if m["id"] == meal["id"])["photo_version"]  # noqa: E731
     assert version(first) != version(second)
-    assert decode(member_client.get(f"{DIARY}/{meal['id']}/photo").content).getpixel((10, 10))[:3] == (10, 10, 200)
+    seen = decode(member_client.get(f"{DIARY}/{meal['id']}/photo").content).getpixel((10, 10))[:3]
+    assert all(abs(one - other) < 8 for one, other in zip(seen, (10, 10, 200))), "the second photo, as near as a compressed one is"
 
     removed = member_client.delete(f"{DIARY}/{meal['id']}/photo")
     assert removed.status_code == 200 and version(removed.json()) is None

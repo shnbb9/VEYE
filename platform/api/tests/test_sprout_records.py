@@ -192,7 +192,7 @@ def test_the_photos_go_when_they_talk_of_a_meal_and_not_otherwise(known):
     answer = ask(known, "What do you think of my breakfast photos?")
     request = get_runtime().llm.last_request
     assert "meal_photos" in answer["context_scopes"] and len(request.pictures) == records.MOST_PHOTOS
-    assert all(picture.content_type == "image/jpeg" and picture.data[:2] == b"\xff\xd8" for picture in request.pictures)
+    assert all(picture.content_type == "image/webp" and picture.data[8:12] == b"WEBP" for picture in request.pictures)
     assert "meal photos attached, in this order" in context_section() and request.as_payload()["pictures"] == 3
     assert PHOTO_RULE in request.system
     ask(known, "Explain what my Health Number means")

@@ -567,8 +567,13 @@ def explain(exc: Exception, backend: GoogleBackend) -> GoogleCallFailed | Provid
         return Unreachable(f"Could not reach {where}.")
 
     code = getattr(exc, "code", None)
-    if not isinstance(code, int):
-        return GoogleCallFailed(f"{type(exc).__name__} from {where}.")
+    if isinstance(code, int):
+        return _refused(exc, code, backend, where)
+    return GoogleCallFailed(f"{type(exc).__name__} from {where}.")
+
+
+def _refused(exc: Exception, code: int, backend: GoogleBackend, where: str) -> GoogleCallFailed:
+    """Google answered, and the answer was no."""
     details = _errors_details(exc)
     reasons = _reasons(details)
     status = str(getattr(exc, "status", "") or "")

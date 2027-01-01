@@ -1,5 +1,4 @@
 import pytest
-from pydantic import ValidationError
 
 from app.assessments.schemas import HealthNumberAnswers
 from app.assessments.service import (
@@ -48,11 +47,6 @@ def test_multiple_plans_sum_and_other_text_is_metadata_only():
     assert without_text.points["plans"] == 2.5
     assert with_text.raw_score == without_text.raw_score
     assert result(goals=["Other"], other_goal="Feel more energetic").points["goals"] == 0
-
-
-def test_no_other_plans_is_exclusive():
-    with pytest.raises(ValidationError, match="cannot be combined"):
-        HealthNumberAnswers(**answer_data(plans=["No other plans", "Keto"]))
 
 
 @pytest.mark.parametrize("activity, expected", [

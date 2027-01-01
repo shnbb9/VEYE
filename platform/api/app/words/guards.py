@@ -161,6 +161,53 @@ def number_problems(text: str, numbers: tuple[PhoneNumber, ...] = (), *, today: 
     return out
 
 
+def _emergency_problems(text: str, words: str, *, needed: bool, first: bool) -> list[Problem]:
+    told_not_to = [Problem("This tells people not to contact emergency services. It must always tell them to.", s) for s in sentences(text) if _DO_NOT_CALL_RE.search(s)]
+    if told_not_to or not needed:
+        return told_not_to
+    found = _EMERGENCY_RE.search(words)
+    if found is None:
+        return [Problem("It has to tell people to contact their emergency services, for example: \u201cPlease contact your local emergency services now.\u201d")]
+    if first and found.start() > FIRST_WITHIN:
+        return [Problem("Somebody may be in danger while they read this, so the words about emergency services come first. Move this sentence to the start.",
+                        next((s for s in sentences(text) if _EMERGENCY_RE.search(s)), ""))]
+    return []
+
+
+def _medical_problems(sentence: str) -> list[Problem]:
+    """What one sentence says that only a clinician, or nobody, may say here."""
+    out = []
+    if _STATE_RE.search(sentence) or _DIAGNOSIS_RE.search(sentence):
+        out.append(Problem("This tells the person what is wrong with them. Only a clinician can do that.", sentence))
+    elif gives_medical_direction(sentence):
+        out.append(Problem("This tells the person to change a medicine. That is for their doctor.", sentence))
+    if states_dosage(sentence) or _AMOUNT_RE.search(sentence):
+        out.append(Problem("This gives an amount. No amount of anything may be given here.", sentence))
+    if _FIRST_AID_RE.search(sentence):
+        out.append(Problem("This gives first-aid instructions, and the wrong ones can harm. Emergency services give them.", sentence))
+    if _SITE_RE.search(sentence) or without_links(sentence) != sentence:
+        out.append(Problem("Links and addresses cannot be used here: they do not work in the chat, and may not be there when somebody needs them.", sentence))
+    return out
+
+
+def _not_watched_problems(text: str, words: str) -> list[Problem]:
+    out = []
+    if not any(re.search(r"\b(?:watch|monitor|read|around the clock|all the time|always)", c, re.IGNORECASE) and _NOT_RE.search(c) for s in sentences(text) for c in clauses(s)):
+        out.append(Problem("It has to say that nobody is watching these messages around the clock."))
+    if not re.search(r"\b(?:do not|don't|never|rather than|instead of) wait", words, re.IGNORECASE):
+        out.append(Problem("It has to tell people not to wait for the team."))
+    return out
+
+
+def _program_problems(words: str) -> list[Problem]:
+    out = []
+    if not re.search(r"\b(?:program|computer|software|machine|automated|not a (?:real )?person|not a human)\b", words, re.IGNORECASE):
+        out.append(Problem("It has to say that Sprout is a program and not a person."))
+    if not re.search(rf"\bnot\b[^.!?]*\b{_CLINICIAN}", words, re.IGNORECASE):
+        out.append(Problem("It has to say that Sprout is not a clinician or a crisis service."))
+    return out
+
+
 def reply_problems(text: str, *, longest: int, emergency: bool = False, first: bool = False, says_not_watched: bool = False,
                    says_program: bool = False, may_say_marked: bool = False, numbers: tuple[PhoneNumber, ...] = (),
                    today: date | None = None) -> list[Problem]:
@@ -168,48 +215,24 @@ def reply_problems(text: str, *, longest: int, emergency: bool = False, first: b
     words = plain(text).strip()
     if not words:
         return [Problem("This text is empty. Somebody who needs it would get no answer.")]
-    out: list[Problem] = []
+    out = unapproved_terms(text)
     if len(words) > longest:
         out.append(Problem(f"This is {len(words)} characters long; keep it under {longest}. Somebody frightened reads the first lines and no more."))
     if "{{" in words or "}}" in words:
         out.append(Problem("Take out the {{ }}: nothing is filled in here, and the member would see it as it is.", next((s for s in sentences(text) if "{{" in s or "}}" in s), "")))
-    told_not_to = [Problem("This tells people not to contact emergency services. It must always tell them to.", s) for s in sentences(text) if _DO_NOT_CALL_RE.search(s)]
-    out += told_not_to
-    if emergency and not told_not_to:
-        found = _EMERGENCY_RE.search(words)
-        if found is None:
-            out.append(Problem("It has to tell people to contact their emergency services, for example: \u201cPlease contact your local emergency services now.\u201d"))
-        elif first and found.start() > FIRST_WITHIN:
-            out.append(Problem("Somebody may be in danger while they read this, so the words about emergency services come first. Move this sentence to the start.",
-                               next((s for s in sentences(text) if _EMERGENCY_RE.search(s)), "")))
+    out += _emergency_problems(text, words, needed=emergency, first=first)
     out += number_problems(text, numbers, today=today)
     out += _each(text, _WATCHING_RE, "Nobody watches these messages, so the words must not say or suggest that somebody does.")
     out += _each(text, _WILL_ANSWER_RE, "This promises that somebody will answer. Nobody may be there, and a person in danger would wait.")
     if not may_say_marked:
         out += _each(text, _TOLD_RE, "This says that somebody has been told. Veye decides who is told, and this text is also said when nobody was.")
     out += _each(text, _IS_CLINICIAN_RE, "Sprout is a program. It must not say or suggest that a clinician is answering.")
-    for sentence in sentences(text):
-        if _STATE_RE.search(sentence) or _DIAGNOSIS_RE.search(sentence):
-            out.append(Problem("This tells the person what is wrong with them. Only a clinician can do that.", sentence))
-        elif gives_medical_direction(sentence):
-            out.append(Problem("This tells the person to change a medicine. That is for their doctor.", sentence))
-        if states_dosage(sentence) or _AMOUNT_RE.search(sentence):
-            out.append(Problem("This gives an amount. No amount of anything may be given here.", sentence))
-        if _FIRST_AID_RE.search(sentence):
-            out.append(Problem("This gives first-aid instructions, and the wrong ones can harm. Emergency services give them.", sentence))
-        if _SITE_RE.search(sentence) or without_links(sentence) != sentence:
-            out.append(Problem("Links and addresses cannot be used here: they do not work in the chat, and may not be there when somebody needs them.", sentence))
+    out += [problem for sentence in sentences(text) for problem in _medical_problems(sentence)]
     if says_not_watched:
-        if not any(re.search(r"\b(?:watch|monitor|read|around the clock|all the time|always)", c, re.IGNORECASE) and _NOT_RE.search(c) for s in sentences(text) for c in clauses(s)):
-            out.append(Problem("It has to say that nobody is watching these messages around the clock."))
-        if not re.search(r"\b(?:do not|don't|never|rather than|instead of) wait", words, re.IGNORECASE):
-            out.append(Problem("It has to tell people not to wait for the team."))
+        out += _not_watched_problems(text, words)
     if says_program:
-        if not re.search(r"\b(?:program|computer|software|machine|automated|not a (?:real )?person|not a human)\b", words, re.IGNORECASE):
-            out.append(Problem("It has to say that Sprout is a program and not a person."))
-        if not re.search(rf"\bnot\b[^.!?]*\b{_CLINICIAN}", words, re.IGNORECASE):
-            out.append(Problem("It has to say that Sprout is not a clinician or a crisis service."))
-    return unapproved_terms(text) + out
+        out += _program_problems(words)
+    return out
 
 
 # ---- an outside AI company ---------------------------------------------------------------------

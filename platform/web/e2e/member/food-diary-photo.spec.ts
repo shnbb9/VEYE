@@ -69,7 +69,7 @@ test.describe("Food Diary photos", () => {
 
     const [meal] = await dayMeals(page);
     expect(meal.photo_version).toBeTruthy();
-    expect(await photoSize(page, meal.id)).toEqual({ status: 200, type: "image/jpeg", width: 1600 });
+    expect(await photoSize(page, meal.id)).toEqual({ status: 200, type: "image/webp", width: 1600 });
 
     await thumb.click();
     const viewer = page.getByTestId("diary-photo-view");
@@ -104,7 +104,7 @@ test.describe("Food Diary photos", () => {
     expect(meals[0].photo_version).toBeTruthy();
     const kept = await photoSize(page, meals[0].id);
     expect(kept.status).toBe(200);
-    expect(kept.type).toBe("image/png");
+    expect(kept.type).toBe("image/webp");
   });
 
   test("editing a meal can replace or remove its photo", async ({ page }) => {
@@ -149,7 +149,31 @@ test.describe("Food Diary photos", () => {
     await expect(page.getByTestId("diary-photo-pending").locator("img")).toBeVisible();
   });
 
-  test("only pictures under 10 MB are offered for upload", async ({ page }) => {
+  test("a 24-megapixel phone photo is made small before it is sent, and is kept", async ({ page }) => {
+    await page.addInitScript(() => {
+      const append = FormData.prototype.append;
+      FormData.prototype.append = function (this: FormData, ...parts: [string, Blob, string?]) {
+        if (parts[0] === "file") (window as unknown as { sentFile: Blob }).sentFile = parts[1];
+        return append.apply(this, parts as Parameters<typeof append>);
+      } as typeof append;
+    });
+    await signUpMember(page, freshMember("photo"));
+    await open(page, "/app/food-diary");
+    await page.getByTestId("diary-photo-file").setInputFiles({ name: "phone.jpg", mimeType: "image/jpeg", buffer: await jpeg(page, [200, 120, 40], 5712, 4284) });
+    await expect(page.getByTestId("diary-photo-pending").locator("img")).toBeVisible();
+    await logMeal(page, "Lentil soup");
+    await page.locator("#fdxAdd").click();
+    await expect(page.getByTestId("diary-meal-photo")).toBeVisible();
+    // What left the page, not only what was kept: the API would refuse the original.
+    expect(await page.evaluate(async () => {
+      const bitmap = await createImageBitmap((window as unknown as { sentFile: Blob }).sentFile);
+      return [bitmap.width, bitmap.height];
+    })).toEqual([1600, 1200]);
+    const [meal] = await dayMeals(page);
+    expect(await photoSize(page, meal.id)).toEqual({ status: 200, type: "image/webp", width: 1600 });
+  });
+
+  test("only pictures, and none beyond reason, are offered for upload", async ({ page }) => {
     await signUpMember(page, freshMember("photo"));
     await open(page, "/app/food-diary");
     await page.getByTestId("diary-photo-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
@@ -158,8 +182,8 @@ test.describe("Food Diary photos", () => {
     await page.getByTestId("diary-photo-file").setInputFiles({ name: "fake.jpg", mimeType: "image/jpeg", buffer: Buffer.from("this is not a picture") });
     await expect(page.locator("#fdxErr")).toContainText("could not be opened as a picture");
     await expect(page.getByTestId("diary-photo-pending")).toHaveCount(0);
-    await page.getByTestId("diary-photo-file").setInputFiles({ name: "huge.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(10_000_001) });
-    await expect(page.locator("#fdxErr")).toHaveText("The photo is too large. Please use an image under 10 MB.");
+    await page.getByTestId("diary-photo-file").setInputFiles({ name: "huge.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(40_000_001) });
+    await expect(page.locator("#fdxErr")).toHaveText("The photo is too large. Please use an image under 40 MB.");
     await expect(page.getByTestId("diary-photo-pending")).toHaveCount(0);
   });
 });

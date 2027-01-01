@@ -1,5 +1,6 @@
 import { SLOW_TIMEOUT_MS, apiJson, postJson } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
+import { portraitForm } from "@/lib/photo-file";
 import type { SeasonalSettings } from "@/lib/seasonal/settings";
 
 /* Production console client: Home, Members, Member 360, Assessments,
@@ -539,14 +540,7 @@ export const administratorPhotoUrl = (userId: string, version: string) =>
   apiPath(`/api/v1/admin/administrators/${userId}/photo?size=thumb&v=${encodeURIComponent(version)}`);
 /** A new picture; the avatar is cut from `crop` (the centred square without one). */
 export async function uploadMyConsolePhoto(file: File, crop?: { x: number; y: number; size: number }) {
-  const body = new FormData();
-  body.append("file", file);
-  if (crop) {
-    body.append("crop_x", String(crop.x));
-    body.append("crop_y", String(crop.y));
-    body.append("crop_size", String(crop.size));
-  }
-  return apiJson<import("@/lib/auth-api").Account>("/api/v1/admin/account/photo", { method: "POST", body });
+  return apiJson<import("@/lib/auth-api").Account>("/api/v1/admin/account/photo", { method: "POST", body: await portraitForm(file, crop) });
 }
 /** Cut the avatar again from the kept original — no new upload. */
 export const recropMyConsolePhoto = (crop: { x: number; y: number; size: number }) =>

@@ -7,6 +7,7 @@ import type { Account } from "@/lib/auth-api";
 import { apiJson, ME, postJson, SLOW_TIMEOUT_MS } from "@/lib/api";
 import { apiPath } from "@/lib/api-base";
 import type { HumanHeaders } from "@/lib/human-check";
+import { MEAL_SIDE, portraitForm, smallerPhoto } from "@/lib/photo-file";
 
 /* ---- profile ------------------------------------------------------------- */
 
@@ -25,14 +26,7 @@ export type PhotoCrop = { x: number; y: number; size: number };
 
 /** A new picture; the avatar is cut from `crop` (the centred square without one). */
 export async function uploadPhoto(file: File, crop?: PhotoCrop): Promise<Account> {
-  const body = new FormData();
-  body.append("file", file, file.name);
-  if (crop) {
-    body.append("crop_x", String(crop.x));
-    body.append("crop_y", String(crop.y));
-    body.append("crop_size", String(crop.size));
-  }
-  return apiJson<Account>(`/api/v1/members/${ME}/photo`, { method: "POST", body });
+  return apiJson<Account>(`/api/v1/members/${ME}/photo`, { method: "POST", body: await portraitForm(file, crop) });
 }
 
 /** Cut the avatar again from the kept original — no new upload. */
@@ -94,7 +88,7 @@ export const getDiaryFeedback = (date: string) => postJson<DiaryFeedback>(`/api/
    fetches and keeps its own copy of. One per meal; a new one replaces it. */
 export async function addMealPhoto(mealId: string, photo: Blob, name = "meal.jpg"): Promise<DiaryDay> {
   const body = new FormData();
-  body.append("file", photo, name);
+  body.append("file", (await smallerPhoto(photo, MEAL_SIDE)).photo, name);
   return apiJson<DiaryDay>(`/api/v1/members/${ME}/food-diary/${mealId}/photo`, { method: "PUT", body });
 }
 export const addMealPhotoFromLink = (mealId: string, url: string) =>

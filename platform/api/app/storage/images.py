@@ -127,8 +127,11 @@ def _decode(data: bytes, *, max_bytes: int) -> tuple[Image.Image, str]:
 
 
 def normalise_photo(data: bytes, *, max_bytes: int, full_side: int = FULL_SIDE, thumb_side: int = THUMB_SIDE) -> ProcessedPhoto:
+    """Always a WebP, whatever came: half of the same photo as a JPEG and a
+    tenth of it as a PNG, and there is one of these for every meal."""
+    fmt = "WEBP"
     with _WORK:
-        full, fmt = _decode(data, max_bytes=max_bytes)
+        full, _ = _decode(data, max_bytes=max_bytes)
         full.thumbnail((full_side, full_side), Image.Resampling.LANCZOS)  # in place: one copy, not three
         thumb = full.copy()
         thumb.thumbnail((thumb_side, thumb_side), Image.Resampling.LANCZOS)

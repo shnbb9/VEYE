@@ -25,6 +25,7 @@ import {
   type MemberSession,
 } from "@/lib/auth-api";
 import { exportUrl, myOriginalPhotoUrl, recropPhoto, removePhoto, updateProfile, uploadPhoto, type PhotoCrop } from "@/lib/member-api";
+import { PHOTO_ACCEPT, photoProblem } from "@/lib/photo-file";
 import dynamic from "next/dynamic";
 
 /* The approved Settings view (build/dashboard.html, #view-settings): four
@@ -34,8 +35,6 @@ import dynamic from "next/dynamic";
 
 // The API's own limits, checked here first so a wrong file is named before
 // anything is uploaded (the API checks again, from the bytes).
-const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const PHOTO_MAX_BYTES = 10_000_000;
 
 const AvatarCropDialog = dynamic(() => import("@/components/avatar-crop-dialog").then((m) => m.AvatarCropDialog), { ssr: false });
 
@@ -141,8 +140,8 @@ function SettingsView() {
     if (fileRef.current) fileRef.current.value = "";
     if (!file) return;
     setProfileNote(null);
-    if (!PHOTO_TYPES.includes(file.type)) { setProfileNote({ tone: "error", text: "Please choose a JPG, PNG or WebP image." }); return; }
-    if (file.size > PHOTO_MAX_BYTES) { setProfileNote({ tone: "error", text: "The photo is too large. Please use an image under 10 MB." }); return; }
+    const problem = photoProblem(file);
+    if (problem) { setProfileNote({ tone: "error", text: problem }); return; }
     setCropping({ src: URL.createObjectURL(file), file });
   }
 
@@ -213,7 +212,7 @@ function SettingsView() {
           <form className="settings-profile" data-testid="settings-profile" method="post" onSubmit={(event) => void saveProfile(event)}>
             <div className="settings-photo-wrap">
               <MemberAvatar account={account} className="settings-photo" size="large" testId="settings-photo" />
-              <input ref={fileRef} id="settingsPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden
+              <input ref={fileRef} id="settingsPhotoInput" type="file" accept={PHOTO_ACCEPT} hidden
                      onChange={(event) => choosePhoto(event.target.files?.[0])} data-testid="settings-photo-input" />
               <button className="settings-photo-btn" type="button" disabled={busy === "photo"} onClick={(event) => { photoOpener.current = event.currentTarget; fileRef.current?.click(); }}>
                 {busy === "photo" ? "Saving…" : "Change photo"}
