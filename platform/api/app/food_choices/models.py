@@ -1,6 +1,4 @@
-"""Food Choices storage: what the member says they eat, and a HOW TO plan.
-
-Two rows, both belonging to exactly one member.
+"""Food Choices storage: what the member says they eat. One row for each member.
 
 `member_food_selections` is the four checklists — "Please check the foods you
 commonly eat" — which is what the client's `* Food Choices*.xlsx` templates
@@ -14,10 +12,8 @@ kept so Cara can see what people are adding, and so the member's list is their
 own. It never reaches the rules engine.
 
 The step-by-step meal builder was removed on 28 Dec 2026 (owner). It alone
-wrote `member_how_to_plans` and the fields `sex`, `selections` and `write_ins`
-below. The fields are still read, exported and erased, because an old account may
-hold something. Nothing reads the table since 1 Jan 2027; it goes in the release
-after that one, so that no running version misses it.
+wrote the fields `sex`, `selections` and `write_ins` below. They are still read,
+exported and erased, because an old account may hold something.
 
 `member_food_selections.checklist` is the screen the member actually uses
 since 14 Nov 2026: the approved prototype's four checklists (`checklist.py`),
@@ -87,25 +83,6 @@ class CustomFoodReview(Base):
     last_label: Mapped[str | None] = mapped_column(String(16), nullable=True)
     listed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
     listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-
-class MemberHowToPlan(Base):
-    """One HOW TO conversation.
-
-    Nothing writes this any more (see above). The newest row with no `completed_at`
-    is the plan in progress; there is at most one, because starting a new one
-    finishes the old.
-    """
-
-    __tablename__ = "member_how_to_plans"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    member_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("members.id", ondelete="CASCADE"), index=True, nullable=False)
-    state: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 def has_food_choices(db, member_id) -> bool:
