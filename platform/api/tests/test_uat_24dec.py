@@ -70,7 +70,6 @@ def test_the_download_carries_food_choices_and_sprout_conversations_as_the_membe
 
     export = member_client.get(EXPORT).json()
     assert export["food_choices"]["selections"][0]["checklist"]["selections"]["proteins"] == ["Fish"]
-    assert "how_to_plans" in export["food_choices"]
     [conversation] = export["sprout_conversations"]
     said = conversation["messages"]
     assert said[0] == {**said[0], "from": "you", "text": "What is a good breakfast?"}

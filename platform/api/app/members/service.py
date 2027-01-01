@@ -22,7 +22,7 @@ from app.companion.models import (CompanionConversation, CompanionFeedback, Comp
                                   MemberPersonalTip)
 from app.food import estimate as food_estimates
 from app.food.models import FoodDiaryDay, FoodDiaryEntry
-from app.food_choices.models import MemberFoodSelection, MemberHowToPlan
+from app.food_choices.models import MemberFoodSelection
 from app.guided_flows.models import MemberGuidedFlowSession
 from app.health_permission.models import MemberHealthPermission, MemberHealthPermissionEvent
 from app.meal_plans.models import MealPlanDay
@@ -286,8 +286,6 @@ class MemberProfileService:
             "food_choices": {
                 "selections": [plain(s, ("sex", "selections", "write_ins", "checklist", "created_at", "updated_at"))
                                for s in rows(MemberFoodSelection, MemberFoodSelection.created_at)],
-                "how_to_plans": [plain(p, ("state", "created_at", "updated_at", "completed_at"))
-                                 for p in rows(MemberHowToPlan, MemberHowToPlan.created_at)],
             },
             "sprout_conversations": self._sprout_conversations_export(member_id),
         }

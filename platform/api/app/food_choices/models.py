@@ -15,9 +15,9 @@ own. It never reaches the rules engine.
 
 The step-by-step meal builder was removed on 28 Dec 2026 (owner). It alone
 wrote `member_how_to_plans` and the fields `sex`, `selections` and `write_ins`
-below. They are still read, exported and erased, because an old account may hold
-something; the table and the fields go in a migration once staging is known to
-have none.
+below. The fields are still read, exported and erased, because an old account may
+hold something. Nothing reads the table since 1 Jan 2027; it goes in the release
+after that one, so that no running version misses it.
 
 `member_food_selections.checklist` is the screen the member actually uses
 since 14 Nov 2026: the approved prototype's four checklists (`checklist.py`),
@@ -111,8 +111,8 @@ class MemberHowToPlan(Base):
 def has_food_choices(db, member_id) -> bool:
     """Has this member used Food Choices at all?
 
-    Any part counts: ticking or adding foods on the checklists, or building a
-    plan.
+    Any part counts: ticking or adding foods on the checklists, or what the
+    old meal builder kept.
     The guided flows ask this to avoid offering a section the member has
     already filled in.
     """
@@ -125,4 +125,4 @@ def has_food_choices(db, member_id) -> bool:
         return True
     if row is not None and (row.write_ins or {}):
         return True
-    return db.query(MemberHowToPlan).filter(MemberHowToPlan.member_id == member_id).count() > 0
+    return False

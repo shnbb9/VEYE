@@ -67,7 +67,7 @@ from app.erasure.models import (
     ErasureRequest,
 )
 from app.food.models import FoodDiaryDay, FoodDiaryEntry
-from app.food_choices.models import MemberFoodSelection, MemberHowToPlan
+from app.food_choices.models import MemberFoodSelection
 from app.guided_flows.models import MemberGuidedFlowSession
 from app.health_permission.models import MemberHealthPermission, MemberHealthPermissionEvent
 from app.meal_plans.models import MealPlanDay
@@ -311,7 +311,7 @@ class ErasureService:
         out["meal_photo_objects"] = MealPhotoService(self.db, self.media, max_bytes=0).purge_member(m)
         for name, model in (("mood_entries", MoodEntry), ("food_diary_entries", FoodDiaryEntry),
                             ("food_diary_days", FoodDiaryDay), ("meal_plans", MealPlanDay),
-                            ("food_choices", MemberFoodSelection), ("how_to_plans", MemberHowToPlan)):
+                            ("food_choices", MemberFoodSelection)):
             out[name] = int(self.db.query(model).filter(model.member_id == m).delete(synchronize_session=False) or 0)
         return out
 
